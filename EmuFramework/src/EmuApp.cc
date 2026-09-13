@@ -822,7 +822,7 @@ void EmuApp::printScreenshotResult(bool success)
 
 void EmuApp::createSystemWithMedia(IO io, CStringView path, std::string_view displayName,
 	const Input::Event &e, EmuSystemCreateParams params, ViewAttachParams attachParams,
-	CreateSystemCompleteDelegate onComplete)
+	CreateSystemCompleteDelegate onComplete, GameBrowserView *loadingBackground)
 {
 	assume(std::strlen(path));
 	if(!EmuApp::hasArchiveExtension(displayName) && !AppMeta::defaultFsFilter(displayName))
@@ -849,9 +849,9 @@ void EmuApp::createSystemWithMedia(IO io, CStringView path, std::string_view dis
 		return;
 	}
 	closeSystem();
-	auto loadProgressView = std::make_unique<LoadProgressView>(attachParams, e, onComplete);
+	auto loadProgressView = std::make_unique<LoadProgressView>(attachParams, e, onComplete, loadingBackground);
 	auto &msgPort = loadProgressView->messagePort();
-	pushAndShowModalView(std::move(loadProgressView), e);
+	viewController().pushAndShowModal(std::move(loadProgressView), e, loadingBackground != nullptr);
 	gameManager.setGameState({.mode = GameStateMode::None, .isLoading = true});
 	makeDetachedThread(
 		[this, io{std::move(io)}, pathStr, nameStr, &msgPort, params]() mutable

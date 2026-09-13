@@ -14,6 +14,7 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/LoadProgressView.hh>
+#include <emuframework/GameBrowserView.hh>
 import imagine;
 
 namespace EmuEx
@@ -21,12 +22,12 @@ namespace EmuEx
 
 constexpr SystemLogger log{"LoadProgressView"};
 
-LoadProgressView::LoadProgressView(ViewAttachParams attach, const Input::Event &e, EmuApp::CreateSystemCompleteDelegate onComplete):
+LoadProgressView::LoadProgressView(ViewAttachParams attach, const Input::Event &e, EmuApp::CreateSystemCompleteDelegate onComplete, GameBrowserView *background):
 	View{attach},
 	onComplete{onComplete},
 	text{attach.rendererTask, "Loading...", &attach.viewManager.defaultFace},
 	progessBarQuads{attach.rendererTask, {.size = 1}},
-	originalEvent{e}
+	originalEvent{e}, background{background}
 {
 	msgPort.attach(
 		[this](auto msgs)
@@ -99,8 +100,8 @@ LoadProgressView::LoadProgressView(ViewAttachParams attach, const Input::Event &
 void LoadProgressView::updateProgressRect()
 {
 	int barHeight = text.height() * 1.5f;
-	auto bar = WRect::makeRel(displayRect().pos(LC2DO) - WPt{0, barHeight/2},
-		{int(remap(int64_t(pos), 0, max, 0, displayRect().xSize())), barHeight});
+	auto bar = WRect::makeRel(progressRect.pos(LC2DO) - WPt{0, barHeight/2},
+		{int(remap(int64_t(pos), 0, max, 0, progressRect.xSize())), barHeight});
 	progessBarQuads.write(0, {.bounds = bar.as<int16_t>()});
 }
 
@@ -122,16 +123,39 @@ void LoadProgressView::setPos(int val)
 
 void LoadProgressView::place()
 {
+	progressRect = displayRect();
+	if(background)
+	{
+		background->setViewRect(viewRect(), displayRect());
+		background->place();
+		progressRect = background->previewBounds();
+	}
 	text.compile();
 	updateProgressRect();
 }
 
+void LoadProgressView::prepareDraw()
+{
+	if(background)
+		background->prepareDraw();
+}
+
+std::u16string_view LoadProgressView::name() const
+{
+	return background ? background->name() : std::u16string_view{};
+}
+
 void LoadProgressView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) const
 {
+	if(background)
+		background->draw(cmds, {});
 	if(!text.isVisible())
 		return;
 	using namespace Gfx;
 	auto &basicEffect = cmds.basicEffect();
+	basicEffect.setModelView(cmds, Mat4::ident());
+	cmds.setClipRect(renderer().makeClipRect(window(), progressRect));
+	cmds.setClipTest(true);
 	cmds.set(BlendMode::OFF);
 	if(max)
 	{
@@ -140,7 +164,8 @@ void LoadProgressView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawPar
 		cmds.drawQuad(progessBarQuads, 0);
 	}
 	basicEffect.enableAlphaTexture(cmds);
-	text.draw(cmds, displayRect().center(), C2DO, ColorName::WHITE);
+	text.draw(cmds, progressRect.center(), C2DO, ColorName::WHITE);
+	cmds.setClipTest(false);
 }
 
 LoadProgressView::MessagePortType &LoadProgressView::messagePort()

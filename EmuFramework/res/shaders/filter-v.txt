@@ -1,0 +1,9 @@
+// Shared vertex shader for the built-in display filters.
+in vec2 texUV;
+out mediump vec2 texUVOut;
+
+void main()
+{
+    texUVOut = texUV;
+    gl_Position = POS;
+}

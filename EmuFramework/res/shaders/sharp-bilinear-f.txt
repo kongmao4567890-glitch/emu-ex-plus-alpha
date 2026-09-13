@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Four-tap sharp bilinear resampling. Samples texel centers explicitly so
+// interpolation does not depend on the source texture's nearest sampler.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+void main()
+{
+    vec2 pixel = texUVOut * srcPixels - 0.5;
+    vec2 base = floor(pixel);
+    vec2 weight = clamp((fract(pixel) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    vec2 uv = (base + 0.5) / srcPixels;
+    vec2 stepUV = 1.0 / srcPixels;
+    vec4 top = mix(TEXTURE(TEX, uv), TEXTURE(TEX, uv + vec2(stepUV.x, 0.0)), weight.x);
+    vec4 bottom = mix(TEXTURE(TEX, uv + vec2(0.0, stepUV.y)), TEXTURE(TEX, uv + stepUV), weight.x);
+    FRAGCOLOR = mix(top, bottom, weight.y);
+}

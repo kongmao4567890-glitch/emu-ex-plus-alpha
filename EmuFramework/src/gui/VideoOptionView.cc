@@ -258,6 +258,10 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"预缩放 2倍", attach, {.id = ImageEffectId::PRESCALE2X}},
 		{"预缩放 3倍", attach, {.id = ImageEffectId::PRESCALE3X}},
 		{"预缩放 4倍", attach, {.id = ImageEffectId::PRESCALE4X}},
+		{"锐利双线性", attach, {.id = ImageEffectId::SHARP_BILINEAR}},
+		{"CRT 扫描线（轻量）", attach, {.id = ImageEffectId::CRT_SCANLINES}},
+		{"CRT Lottes（曲面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES}},
+		{"CRT Lottes（快速 / 平面）", attach, {.id = ImageEffectId::CRT_LOTTES_FAST}},
 	},
 	imgEffect
 	{

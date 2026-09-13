@@ -42,6 +42,8 @@ public:
 	bool inputEvent(const Input::Event&, ViewInputEventParams) final;
 	std::u16string_view name() const final { return u"游戏列表"; }
 
+	WRect previewBounds() const { return previewRect; }
+
 private:
 	struct GameEntry
 	{

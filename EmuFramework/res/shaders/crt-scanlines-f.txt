@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Static scanlines in source-pixel space; no frame-dependent flicker.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+void main()
+{
+    vec3 color = TEXTURE(TEX, texUVOut).rgb;
+    float beam = 0.80 + 0.20 * cos(6.28318530718 * (texUVOut.y * srcPixels.y - 0.5));
+    FRAGCOLOR = vec4(color * beam, 1.0);
+}

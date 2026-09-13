@@ -20,6 +20,28 @@ See doc/INSTALL in Imagine and EmuFramework
 
 ## Android builds
 
+### 本分支：游戏列表与滤镜
+
+点击列表中的新游戏会在上方预览区显示加载进度，列表、滚动位置和选中项保持可见。
+加载期间暂停接收点击、返回键和导航栏操作，避免重复加载或提前关闭加载任务。
+再次点击已加载的游戏仍会进入游戏。
+
+在 **视频 → 图像效果** 中可以选择：
+
+- **锐利双线性**：平滑像素边缘，同时保留较清晰的像素轮廓。
+- **CRT 扫描线（轻量）**：固定扫描线，无逐帧闪烁。
+- **CRT Lottes（曲面 / 辉光）**：扫描线、RGB 荫罩、屏幕曲率及辉光。
+- **CRT Lottes（快速 / 平面）**：保留 Lottes 扫描线和荫罩，关闭曲率及辉光以减少计算量。
+
+CRT-Lottes 改编自 Timothy Lottes 的公有领域算法，来源为
+[libretro/glsl-shaders](https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes.glsl)。
+这些是内置显示滤镜，使用三倍分辨率中间纹理，并沿用现有的图像插值设置。
+原有 hq2x、Scale2x、预缩放及遮罩选项继续可用，已有配置编号保持不变。
+这次实现不包含导入 DuckStation / ReShade / Slang 滤镜包的功能。
+
+构建产物请使用[本仓库的 Actions](https://github.com/kongmao4567890-glitch/emu-ex-plus-alpha/actions/workflows/build.yml)
+或[预发布下载](https://github.com/kongmao4567890-glitch/emu-ex-plus-alpha/releases/tag/Pre-release)。
+
 ### Google Play
 
 The latest stable builds are available on the Play Store via my [developer page](https://play.google.com/store/apps/collection/cluster?gsr=SktqGFp2dmEzNmZEOXhIaXV4b2ZkYXBaTHc9PbICKwoOCgpjb20uUGNlRW11EAcSFwgCEhM1MDUxMDg2NTA4NjQ2MzQ4OTg2GACwEgA%3D:S:ANO1ljKaDG4&hl) 

@@ -26,13 +26,18 @@ constexpr SystemLogger log{"VideoImageEffect"};
 
 constexpr VideoImageEffect::EffectDesc directDesc{"direct-v.txt", "direct-f.txt", {1, 1}};
 
-constexpr VideoImageEffect::EffectDesc hq2xDesc{"hq2x-v.txt", "hq2x-f.txt", {2, 2}};
+constexpr VideoImageEffect::EffectDesc hq2xDesc{"hq2x-v.txt", "hq2x-f.txt", {2, 2}, true};
 
-constexpr VideoImageEffect::EffectDesc scale2xDesc{"scale2x-v.txt", "scale2x-f.txt", {2, 2}};
+constexpr VideoImageEffect::EffectDesc scale2xDesc{"scale2x-v.txt", "scale2x-f.txt", {2, 2}, true};
 
 constexpr VideoImageEffect::EffectDesc prescale2xDesc{"direct-v.txt", "direct-f.txt", {2, 2}};
 constexpr VideoImageEffect::EffectDesc prescale3xDesc{"direct-v.txt", "direct-f.txt", {3, 3}};
 constexpr VideoImageEffect::EffectDesc prescale4xDesc{"direct-v.txt", "direct-f.txt", {4, 4}};
+
+constexpr VideoImageEffect::EffectDesc sharpBilinearDesc{"filter-v.txt", "sharp-bilinear-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-scanlines-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n"};
 
 static constexpr const char *effectName(ImageEffectId id)
 {
@@ -44,6 +49,10 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::PRESCALE2X: return "Prescale 2X";
 		case ImageEffectId::PRESCALE3X: return "Prescale 3X";
 		case ImageEffectId::PRESCALE4X: return "Prescale 4X";
+		case ImageEffectId::SHARP_BILINEAR: return "Sharp Bilinear";
+		case ImageEffectId::CRT_SCANLINES: return "CRT Scanlines";
+		case ImageEffectId::CRT_LOTTES: return "CRT Lottes";
+		case ImageEffectId::CRT_LOTTES_FAST: return "CRT Lottes Fast";
 	}
 	return nullptr;
 }
@@ -58,6 +67,10 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::PRESCALE2X: return prescale2xDesc;
 		case ImageEffectId::PRESCALE3X: return prescale3xDesc;
 		case ImageEffectId::PRESCALE4X: return prescale4xDesc;
+		case ImageEffectId::SHARP_BILINEAR: return sharpBilinearDesc;
+		case ImageEffectId::CRT_SCANLINES: return crtScanlinesDesc;
+		case ImageEffectId::CRT_LOTTES: return crtLottesDesc;
+		case ImageEffectId::CRT_LOTTES_FAST: return crtLottesFastDesc;
 	}
 	return {};
 }
@@ -75,12 +88,13 @@ static Gfx::Shader makeEffectVertexShader(Gfx::Renderer &r, std::string_view src
 	return r.makeCompatShader(shaderSrc, Gfx::ShaderType::VERTEX);
 }
 
-static Gfx::Shader makeEffectFragmentShader(Gfx::Renderer &r, std::string_view src)
+static Gfx::Shader makeEffectFragmentShader(Gfx::Renderer &r, std::string_view src, std::string_view defines)
 {
 	std::string_view shaderSrc[]
 	{
 		"#define TEXTURE texture\n",
 		"uniform sampler2D TEX;\n",
+		defines,
 		src
 	};
 	return r.makeCompatShader(shaderSrc, Gfx::ShaderType::FRAGMENT);
@@ -140,6 +154,11 @@ void VideoImageEffect::compile(Gfx::Renderer &r, EffectDesc desc, Gfx::TextureSa
 	}
 	catch(std::exception &err)
 	{
+		if(!desc.hasFallback)
+		{
+			EmuApp::get(r.appContext()).postErrorMessage(5, err.what());
+			return;
+		}
 		try
 		{
 			compileEffect(r, desc, true);
@@ -170,7 +189,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, EffectDesc desc, bool use
 
 	auto fShader = makeEffectFragmentShader(r,
 		ctx.openAsset(IG::format<FS::PathString>("shaders/{}{}", fallbackStr, desc.fShaderFilename),
-		{.accessHint = IOAccessHint::All}).buffer().stringView());
+		{.accessHint = IOAccessHint::All}).buffer().stringView(), desc.fragmentDefines);
 	if(!fShader)
 	{
 		throw std::runtime_error{"GPU rejected shader (fragment compile error)"};

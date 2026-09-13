@@ -66,6 +66,8 @@ class BasicNavView;
 namespace EmuEx
 {
 
+class GameBrowserView;
+
 struct MainWindowData;
 class EmuMainMenuView;
 class EmuViewController;
@@ -111,7 +113,7 @@ public:
 
 	void mainInitCommon(ApplicationInitParams, ApplicationContext);
 	void createSystemWithMedia(IO, CStringView path, std::string_view displayName,
-		const Input::Event &, EmuSystemCreateParams, ViewAttachParams, CreateSystemCompleteDelegate);
+		const Input::Event &, EmuSystemCreateParams, ViewAttachParams, CreateSystemCompleteDelegate, GameBrowserView *loadingBackground = nullptr);
 	void closeSystem();
 	void closeSystemWithoutSave();
 	void reloadSystem(EmuSystemCreateParams params = {});

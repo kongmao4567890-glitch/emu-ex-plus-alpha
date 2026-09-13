@@ -194,7 +194,7 @@ void GameBrowserView::onGameClicked(int idx, const Input::Event &e)
 			{
 				app().setRunSpeed(app().altSpeedAsDouble(AltSpeedMode::fast));
 			}
-		});
+		}, this);
 }
 
 void GameBrowserView::place()

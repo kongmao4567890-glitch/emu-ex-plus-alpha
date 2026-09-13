@@ -151,6 +151,9 @@ bool ViewStack::inputEvent(const Input::Event &e)
 {
 	if(!view.size())
 		return false;
+	// Modal views own input even when they retain the navigation bar visually.
+	if(hasModalView())
+		return top().inputEvent(e);
 	if(e.motionEvent() && e.motionEvent()->isPointer())
 	{
 		auto &motionEv = *e.motionEvent();

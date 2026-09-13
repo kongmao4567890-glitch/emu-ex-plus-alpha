@@ -20,6 +20,9 @@
 #include <imagine/gfx/Program.hh>
 #include <imagine/gfx/Quads.hh>
 #endif
+#ifndef IG_USE_MODULE_STD
+#include <string_view>
+#endif
 
 namespace EmuEx
 {
@@ -33,7 +36,11 @@ enum class ImageEffectId: uint8_t
 	SCALE2X = 2,
 	PRESCALE2X = 3,
 	PRESCALE3X = 4,
-	PRESCALE4X = 5
+	PRESCALE4X = 5,
+	SHARP_BILINEAR = 6,
+	CRT_SCANLINES = 7,
+	CRT_LOTTES = 8,
+	CRT_LOTTES_FAST = 9
 };
 
 class VideoImageEffect
@@ -46,6 +53,8 @@ public:
 		const char *vShaderFilename;
 		const char *fShaderFilename;
 		WSize scale;
+		bool hasFallback{};
+		std::string_view fragmentDefines{};
 	};
 
 	constexpr	VideoImageEffect() = default;
