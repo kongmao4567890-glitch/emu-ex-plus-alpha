@@ -39,6 +39,8 @@ constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-sca
 constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}};
 constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n"};
 
+constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}};
+
 static constexpr const char *effectName(ImageEffectId id)
 {
 	switch(id)
@@ -53,6 +55,7 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::CRT_SCANLINES: return "CRT Scanlines";
 		case ImageEffectId::CRT_LOTTES: return "CRT Lottes";
 		case ImageEffectId::CRT_LOTTES_FAST: return "CRT Lottes Fast";
+		case ImageEffectId::DOT_CLEAR: return "Dot Clear";
 	}
 	return nullptr;
 }
@@ -71,6 +74,7 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::CRT_SCANLINES: return crtScanlinesDesc;
 		case ImageEffectId::CRT_LOTTES: return crtLottesDesc;
 		case ImageEffectId::CRT_LOTTES_FAST: return crtLottesFastDesc;
+		case ImageEffectId::DOT_CLEAR: return dotClearDesc;
 	}
 	return {};
 }

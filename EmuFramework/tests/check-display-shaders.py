@@ -5,6 +5,7 @@ Run on Linux with libEGL.so.1 and libGL.so.1 installed. Exercises Imagine's
 GLSL 100, 300 es and 330 compatibility prefixes on a surfaceless context.
 """
 import ctypes as C
+import math
 from pathlib import Path
 
 EGL = C.CDLL('libEGL.so.1')
@@ -63,7 +64,7 @@ delete_program = bind(GL, 'glDeleteProgram', None, U)
 
 SHADERS = Path(__file__).resolve().parents[1] / 'res' / 'shaders'
 FILTERS = [('sharp-bilinear-f.txt', ''), ('crt-scanlines-f.txt', ''),
-           ('crt-lottes-f.txt', ''), ('crt-lottes-f.txt', '#define CRT_LOTTES_FAST\n')]
+           ('crt-lottes-f.txt', ''), ('crt-lottes-f.txt', '#define CRT_LOTTES_FAST\n'), ('dot-clear-f.txt', '')]
 
 
 def checked(obj, getter, logger, flag):
@@ -82,6 +83,42 @@ def shader(kind, text):
     compile_shader(obj)
     checked(obj, shader_iv, shader_log, 0x8B81)
     return obj
+
+
+# Reference for the original three-pass Dot-clear.glslp defaults at 3x.
+# Evaluate in double precision, including the first sRGB8 render target,
+# independently of GLSL interpolation/precision and the inlined GPU pass.
+def check_dot_reference(pixels, size, output):
+    extent = size * 3
+    tint = (1745.0425298314172 / (7500 - 2666.3474220535695) + 0.55995389139931482,
+            1216.6168361476490 / (7500 - 2173.1012343082230) + 0.70381203140554553,
+            -8257.7997278925690 / (7500 + 2575.2827530017594) + 1.8993753891711275)
+    weights = (0.2126, 0.7152, 0.0722)
+    max_error = 0
+    for y in range(extent):
+        for x in range(extent):
+            start = ((y // 3) * size + x // 3) * 4
+            src = [max(0.0, min(1.0, (pixels[start + c] / 255.0 - 0.02) / 0.98)) for c in range(3)]
+            adjusted = [src[c] * max(0.0, min(1.0, tint[c])) for c in range(3)]
+            gain = sum(a * b for a, b in zip(src, weights)) / max(sum(a * b for a, b in zip(adjusted, weights)), 1e-5)
+            distance = math.hypot(x % 3 - 1, y % 3 - 1)
+            for c in range(3):
+                color = (adjusted[c] * gain) ** 2.2
+                srgb = color * 12.92 if color <= 0.0031308 else 1.055 * color ** (1 / 2.4) - 0.055
+                srgb = math.floor(min(1.0, max(0.0, srgb)) * 255 + 0.5) / 255
+                color = srgb / 12.92 if srgb <= 0.04045 else ((srgb + 0.055) / 1.055) ** 2.4
+                amplitude = math.sqrt(color)
+                radius = (amplitude * 0.7 + 0.3) * 1.5 * 1.1
+                coverage = (radius - distance + 0.5 if distance > 0.1 else
+                            (2 * radius - min(1.0, max(0.0, 2 * radius - 1))) * 2 * radius)
+                coverage = min(1.0, max(0.0, coverage))
+                dot_color = coverage * (amplitude / (amplitude * 0.7 + 0.3)) ** 2
+                mixed = color * 0.3 + dot_color * 0.7
+                value = mixed * 12.9232102 if mixed < 0.00313 else 1.055 * mixed ** 0.4166 - 0.055
+                expected = math.floor(min(1.0, max(0.0, value)) * 255 + 0.5)
+                max_error = max(max_error, abs(output[(y * extent + x) * 4 + c] - expected))
+    assert max_error <= 4, ('Dot Clear differs from original preset defaults', max_error)
+    print(f'  Dot Clear original-preset reference: max channel error {max_error}/255', flush=True)
 
 
 def run(version):
@@ -135,16 +172,24 @@ def run(version):
         for size in (16, 32):
             pixels = (C.c_ubyte * (size * size * 4))(*[c for y in range(size) for x in range(size)
                        for c in ([255, 255, 255, 255] if (x // 4 + y // 4) % 2 else [0, 0, 0, 255])])
+            if file == 'dot-clear-f.txt':
+                palette = [(0, 0, 0), (32, 32, 32), (128, 128, 128), (255, 255, 255),
+                           (255, 0, 0), (0, 255, 0), (0, 0, 255), (200, 140, 60)]
+                pixels = (C.c_ubyte * (size * size * 4))(*[c for y in range(size) for x in range(size)
+                           for c in (*palette[(x // 4 + y // 4) % len(palette)], 255)])
             texture_image(0x0DE1, 0, 0x1908, size, size, 0, 0x1908, 0x1401, pixels)
             uniform2f(uniform_location(prog, b'srcPixels'), size, size)
-            viewport(0, 0, 96, 96)
+            extent = size * 3
+            viewport(0, 0, extent, extent)
             draw(0x0005, 0, 4)
-            output = (C.c_ubyte * (96 * 96 * 4))()
-            read(0, 0, 96, 96, 0x1908, 0x1401, output)
+            output = (C.c_ubyte * (extent * extent * 4))()
+            read(0, 0, extent, extent, 0x1908, 0x1401, output)
             assert error() == 0, (version, file)
             rgb = [output[i] for i in range(len(output)) if i % 4 != 3]
             assert max(rgb) > 100 and min(rgb) < 10, (version, file, 'blank/invalid output')
             assert all(output[i] == 255 for i in range(3, len(output), 4)), (file, 'alpha')
+            if file == 'dot-clear-f.txt':
+                check_dot_reference(pixels, size, output)
         results.append(bytes(output))
         delete_shader(frag)
         delete_program(prog)

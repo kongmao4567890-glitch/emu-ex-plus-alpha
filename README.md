@@ -28,6 +28,7 @@ See doc/INSTALL in Imagine and EmuFramework
 
 在 **视频 → 图像效果** 中可以选择：
 
+- **Dot Clear（荧光点）**：基于 Roc-Y（脑浆油条）Phosphor Dot v3.3 的 `Dot-clear.glslp` 默认参数，按亮度调整圆点大小。
 - **锐利双线性**：平滑像素边缘，同时保留较清晰的像素轮廓。
 - **CRT 扫描线（轻量）**：固定扫描线，无逐帧闪烁。
 - **CRT Lottes（曲面 / 辉光）**：扫描线、RGB 荫罩、屏幕曲率及辉光。
@@ -37,6 +38,8 @@ CRT-Lottes 改编自 Timothy Lottes 的公有领域算法，来源为
 [libretro/glsl-shaders](https://github.com/libretro/glsl-shaders/blob/master/crt/shaders/crt-lottes.glsl)。
 这些是内置显示滤镜，使用三倍分辨率中间纹理，并沿用现有的图像插值设置。
 原有 hq2x、Scale2x、预缩放及遮罩选项继续可用，已有配置编号保持不变。
+Dot Clear 在三倍整数中间纹理上合并色彩调整和圆点渲染，再沿用模拟器的缩放；与 RetroArch 直接按屏幕尺寸渲染相比，非三倍缩放下的点阵大小和插值可能不同。
+Dot Clear 保留作者的商业使用限制，来源和适配说明见 [第三方说明](EmuFramework/doc/dot-clear.md)。
 这次实现不包含导入 DuckStation / ReShade / Slang 滤镜包的功能。
 
 构建产物请使用[本仓库的 Actions](https://github.com/kongmao4567890-glitch/emu-ex-plus-alpha/actions/workflows/build.yml)

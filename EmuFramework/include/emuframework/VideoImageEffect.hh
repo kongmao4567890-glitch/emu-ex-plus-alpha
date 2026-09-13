@@ -40,7 +40,8 @@ enum class ImageEffectId: uint8_t
 	SHARP_BILINEAR = 6,
 	CRT_SCANLINES = 7,
 	CRT_LOTTES = 8,
-	CRT_LOTTES_FAST = 9
+	CRT_LOTTES_FAST = 9,
+	DOT_CLEAR = 10
 };
 
 class VideoImageEffect

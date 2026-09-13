@@ -262,6 +262,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"CRT 扫描线（轻量）", attach, {.id = ImageEffectId::CRT_SCANLINES}},
 		{"CRT Lottes（曲面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES}},
 		{"CRT Lottes（快速 / 平面）", attach, {.id = ImageEffectId::CRT_LOTTES_FAST}},
+		{"Dot Clear（荧光点）", attach, {.id = ImageEffectId::DOT_CLEAR}},
 	},
 	imgEffect
 	{

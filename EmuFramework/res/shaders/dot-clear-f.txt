@@ -1,0 +1,71 @@
+/* Phosphor Dot shader v3.3 / Dot-clear by Roc-Y (脑浆油条).
+ * Copyright (C) 2022-2023 Roc-Y - rocky02009@163.com
+ * Source: author's PhosphorDot/v3.3.zip, January 2024 version.
+ * Adapted for EmuFramework: fold the default color-adjust pass into sampling,
+ * use a 3x target and omit the identity RGB-offset pass at this integer scale.
+ *
+ * Original author's notice (applies to the dot-shading core below):
+ * The following core algorithms are original, and anyone is prohibited from
+ * using them to obtain commercial benefits without the formal permission
+ * of the author.
+ * 以下核心算法为独创，任何人未经书面允许，不得用于获取商业利益。
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+// Dot-clear.glslp overrides: gamma 2.2, dot scale 1.1, opacity 0.7.
+// Remaining defaults: black level 2 IRE, exposure 1, temperature +1000 K,
+// no linear interpolation, multi-sample mode, pitch 1, no bloom/curvature.
+vec3 adjustedColor(vec2 uv)
+{
+    // LINEAR_X/Y are zero: sample the original pixel center. This also avoids
+    // the original texture_blur division by zero for the zero-blur preset.
+    vec2 center = (floor(uv * srcPixels) + 0.5) / srcPixels;
+    vec3 color = clamp((TEXTURE(TEX, center).rgb - 0.02) / 0.98, 0.0, 1.0);
+    // colorTemperatureToRGB(6500 + 1000), with luminance preservation.
+    const vec3 temperature = vec3(1745.0425298314172, 1216.6168361476490, -8257.7997278925690)
+        / (vec3(7500.0) + vec3(-2666.3474220535695, -2173.1012343082230, 2575.2827530017594))
+        + vec3(0.55995389139931482, 0.70381203140554553, 1.8993753891711275);
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    vec3 tinted = color * clamp(temperature, 0.0, 1.0);
+    tinted *= dot(color, luma) / max(dot(tinted, luma), 0.00001);
+    // The original first pass uses an 8-bit sRGB framebuffer. Quantize the
+    // encoded value and decode it again to reproduce that pass without an FBO.
+    vec3 linear = pow(tinted, vec3(2.2));
+    vec3 encoded = mix(12.92 * linear, 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055,
+        step(vec3(0.0031308), linear));
+    encoded = floor(clamp(encoded, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+    return mix(encoded / 12.92, pow((encoded + 0.055) / 1.055, vec3(2.4)),
+        step(vec3(0.04045), encoded));
+}
+
+float toDisplay(float value)
+{
+    return value < 0.00313 ? value * 12.9232102 : 1.055 * pow(value, 0.4166) - 0.055;
+}
+
+void main()
+{
+    vec3 texColor = adjustedColor(texUVOut);
+    vec3 amplitude = sqrt(texColor);
+    // The fixed 3x intermediate has a three-pixel pitch and centered dots.
+    vec3 radius = (amplitude * 0.7 + 0.3) * 1.5 * 1.1;
+    vec2 withinDot = mod(texUVOut * srcPixels * 3.0, 3.0) - 1.5;
+    float distance = length(withinDot);
+    vec3 coverage;
+    if(distance > 0.1)
+        coverage = clamp(radius - distance + 0.5, 0.0, 1.0);
+    else
+        coverage = clamp((radius * 2.0 - clamp(radius * 2.0 - 1.0, 0.0, 1.0)) * 2.0 * radius, 0.0, 1.0);
+    vec3 dots = coverage * pow(amplitude / (amplitude * 0.7 + 0.3), vec3(2.0));
+    vec3 result = mix(texColor, dots, 0.7);
+    FRAGCOLOR = vec4(toDisplay(result.r), toDisplay(result.g), toDisplay(result.b), 1.0);
+}
