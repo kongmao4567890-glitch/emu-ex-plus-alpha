@@ -32,7 +32,7 @@ SurfaceTextureStorage::SurfaceTextureStorage(RendererTask &r, TextureConfig conf
 	config = baseInit(r, config);
 	if(!renderer().support.hasExternalEGLImages) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating surface texture: missing OES_EGL_image_external extension");
+		throw std::runtime_error("创建 SurfaceTexture 失败：缺少 OES_EGL_image_external 扩展");
 	}
 	SamplerParams samplerParams = asSamplerParams(config.samplerConfig);
 	task().runSync(
@@ -57,7 +57,7 @@ SurfaceTextureStorage::SurfaceTextureStorage(RendererTask &r, TextureConfig conf
 		});
 	if(!surfaceTex) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating surface texture: SurfaceTexture constructor failed");
+		throw std::runtime_error("创建 SurfaceTexture 失败：SurfaceTexture 构造失败");
 	}
 	log.info("made{}SurfaceTexture with texture:{:X}",
 		singleBuffered ? " " : " buffered ", texName());
@@ -65,18 +65,18 @@ SurfaceTextureStorage::SurfaceTextureStorage(RendererTask &r, TextureConfig conf
 	auto localSurface = makeSurface(env, surfaceTex);
 	if(!localSurface) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating surface texture: Surface constructor failed");
+		throw std::runtime_error("创建 SurfaceTexture 失败：Surface 构造失败");
 	}
 	surface = env->NewGlobalRef(localSurface);
 	nativeWin = ANativeWindow_fromSurface(env, localSurface);
 	if(!nativeWin) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating surface texture: ANativeWindow_fromSurface failed");
+		throw std::runtime_error("创建 SurfaceTexture 失败：ANativeWindow_fromSurface 失败");
 	}
 	log.info("native window:{} from Surface:{}{}", (void*)nativeWin, (void*)localSurface, singleBuffered ? " (single-buffered)" : "");
 	if(!setFormat(config.pixmapDesc, config.colorSpace, config.samplerConfig)) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating surface texture: bad format");
+		throw std::runtime_error("创建 SurfaceTexture 失败：格式不支持");
 	}
 }
 

@@ -30,7 +30,7 @@ AAssetDirectory::AAssetDirectory(AAssetManager *mgr, CStringView path):
 	{
 		if(Config::DEBUG_BUILD)
 			log.error("AAssetManager_openDir({}, {}) error", (void*)mgr, path.data());
-		throw std::runtime_error{std::format("error opening asset directory: {}", path)};
+		throw std::runtime_error{std::format("打开资源目录失败：{}", path)};
 	}
 	log.info("opened asset directory:{}", path);
 	basePath = path;

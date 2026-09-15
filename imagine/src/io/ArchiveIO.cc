@@ -167,7 +167,7 @@ void ArchiveIO::init(IO io)
 		auto errString = archive_error_string(newArch.get());
 		if(Config::DEBUG_BUILD)
 			log.error("error opening archive:{}", errString);
-		throw std::runtime_error{std::format("Error opening archive: {}", errString)};
+		throw std::runtime_error{std::format("打开压缩包失败：{}", errString)};
 	}
 	log.info("opened archive:{}", (void*)newArch.get());
 	arch = std::move(newArch);

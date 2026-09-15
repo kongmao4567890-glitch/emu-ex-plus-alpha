@@ -33,7 +33,7 @@ HardwareSingleBufferStorage<Buffer>::HardwareSingleBufferStorage(RendererTask &r
 	config = baseInit(r, config);
 	if(!setFormat(config.pixmapDesc, config.colorSpace, config.samplerConfig)) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating hardware buffer");
+		throw std::runtime_error("创建硬件缓冲区失败");
 	}
 }
 
@@ -86,7 +86,7 @@ HardwareBufferStorage<Buffer>::HardwareBufferStorage(RendererTask &r, TextureCon
 	config = baseInit(r, config);
 	if(!setFormat(config.pixmapDesc, config.colorSpace, config.samplerConfig)) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating hardware buffer");
+		throw std::runtime_error("创建硬件缓冲区失败");
 	}
 }
 
