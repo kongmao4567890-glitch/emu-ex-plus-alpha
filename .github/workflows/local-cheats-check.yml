@@ -13,16 +13,24 @@ jobs:
       matrix:
         app: [NES.emu, GBA.emu, GBC.emu, MD.emu, Saturn.emu, Snes9x, Snes9x/1.43]
     steps:
-      # Reuse the unchanged SDK from the last successful master build.
-      # Checkout AFTER cache restore ensures all sources are from this commit.
+      - uses: actions/checkout@v4
+      # Restore SDK cache into the initialized repository, then restore this
+      # commit's tracked files because the old cache also contains old sources.
       - uses: actions/cache/restore@v4
         with:
           path: ./
           key: fd636681cd64b84426fda2434e10800d6ebbfebc-base
           fail-on-cache-miss: true
-      - uses: actions/checkout@v4
-        with:
-          clean: false
+      - name: Restore current sources
+        run: git restore --source=HEAD --worktree .
+      - name: Restore signing key
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE" ]; then
+            mkdir -p ~/.android
+            echo "$DEBUG_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          fi
       - name: Dependencies
         run: |
           sudo apt-get update
