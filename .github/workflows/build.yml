@@ -4,6 +4,8 @@ on: [push, pull_request, workflow_dispatch]
 
 jobs:
   build:
+    # The scoped branch has its own cached APK verification workflow.
+    if: github.head_ref != 'codex/offline-cheats' && github.ref != 'refs/heads/codex/offline-cheats'
     name: Build base
     runs-on: ubuntu-latest
     steps:

@@ -46,6 +46,11 @@ jobs:
         run: |
           cat env.github >> "$GITHUB_ENV"
           python3 tools/local-cheats/test_database.py
+      - name: Refresh framework header links
+        run: |
+          for arch in arm64 armv7 x86 x86_64; do
+            CMAKE_INSTALL_MODE=REL_SYMLINK cmake --install "$EMUFRAMEWORK_PATH/build/android-$arch" --config Release
+          done
       - name: Build APK
         working-directory: ${{ matrix.app }}
         run: make -f android.mk android-apk CONFIG=Release V=1 -j2
