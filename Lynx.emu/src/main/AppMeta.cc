@@ -59,7 +59,7 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr KeyCategory categories[]
 	{
-		{"Gamepad", gpKeyInfo},
+		{"手柄", gpKeyInfo},
 	};
 	return categories;
 }

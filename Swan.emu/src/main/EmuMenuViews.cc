@@ -72,7 +72,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 1, 9999>(attachParams(), e,
-				"Input 1 to 9999", std::to_string(system().userProfile.birthYear),
+				"输入 1 到 9999", std::to_string(system().userProfile.birthYear),
 				[this](CollectTextInputView&, auto val)
 				{
 					system().userProfile.birthYear = val;
@@ -88,7 +88,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 1, 12>(attachParams(), e,
-				"Input 1 to 12", std::to_string(system().userProfile.birthMonth),
+				"输入 1 到 12", std::to_string(system().userProfile.birthMonth),
 				[this](CollectTextInputView&, auto val)
 				{
 					system().userProfile.birthMonth = val;
@@ -104,7 +104,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 1, 31>(attachParams(), e,
-				"Input 1 to 31", std::to_string(system().userProfile.birthDay),
+				"输入 1 到 31", std::to_string(system().userProfile.birthDay),
 				[this](CollectTextInputView&, auto val)
 				{
 					system().userProfile.birthDay = val;

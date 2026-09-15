@@ -157,10 +157,10 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr KeyCategory categories[]
 	{
-		{"Joystick", jsKeyInfo},
-		{"Joystick 2", js2KeyInfo, 1},
-		{"Special Functions", specialFunctionKeyInfo},
-		{"Keyboard", kbKeyInfo},
+		{"摇杆", jsKeyInfo},
+		{"摇杆 2", js2KeyInfo, 1},
+		{"特殊功能", specialFunctionKeyInfo},
+		{"键盘", kbKeyInfo},
 	};
 	return categories;
 }

@@ -125,7 +125,7 @@ inline BoolMenuItem saveFilenameTypeMenuItem(auto &view, auto &system)
 {
 	return {"存档文件名格式", view.attachParams(),
 		system.noMD5InFilenames,
-		"Default", "No MD5",
+		"默认", "不含 MD5",
 		[&](BoolMenuItem &item) { system.noMD5InFilenames = item.flipBoolValue(view); }
 	};
 }

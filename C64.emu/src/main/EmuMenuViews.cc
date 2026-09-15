@@ -160,7 +160,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 		return [=, this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 0, max>(attachParams(), e,
-			max == 200 ? "Input 0 to 200" : "Input 0 to 400", "",
+			max == 200 ? "输入 0 到 200" : "输入 0 到 400", "",
 			[=, this](CollectTextInputView&, auto val)
 			{
 				val *= 10;
