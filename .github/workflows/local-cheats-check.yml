@@ -1,0 +1,53 @@
+name: Local cheats APK verification
+on:
+  push:
+    branches: [codex/offline-cheats]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [NES.emu, GBA.emu, GBC.emu, MD.emu, Saturn.emu, Snes9x, Snes9x/1.43]
+    steps:
+      # Reuse the unchanged SDK from the last successful master build.
+      # Checkout AFTER cache restore ensures all sources are from this commit.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ./
+          key: fd636681cd64b84426fda2434e10800d6ebbfebc-base
+          fail-on-cache-miss: true
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends autoconf automake autopoint bash gcc-arm-linux-gnueabi file gawk gettext libtool libtool-bin make nasm pkg-config unzip wget
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: 4.3.4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Environment and database validation
+        run: |
+          cat env.github >> "$GITHUB_ENV"
+          python3 tools/local-cheats/test_database.py
+      - name: Build APK
+        working-directory: ${{ matrix.app }}
+        run: make -f android.mk android-apk CONFIG=Release V=1 -j2
+      - name: Artifact name
+        id: name
+        env:
+          APP: ${{ matrix.app }}
+        run: echo "value=${APP//\//-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-cheats-${{ steps.name.outputs.value }}
+          path: ${{ matrix.app }}/build/android/build/outputs/apk/release/*.apk
+          if-no-files-found: error
