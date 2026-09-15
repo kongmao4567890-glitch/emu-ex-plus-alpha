@@ -75,9 +75,9 @@ void GbaSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 		buff = uncompArr;
 	}
 	if(!std::ranges::contains(validStateSizes, buff.size()))
-		throw std::runtime_error("Invalid state size");
+		throw std::runtime_error("即时存档大小无效");
 	if(!CPUReadState(gGba, buff.data()))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 }
 
 size_t GbaSystem::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
@@ -154,7 +154,7 @@ void GbaSystem::applyGamePatches(uint8_t *rom, int &romSize)
 		log.info("applying IPS patch:{}", userFilePath(patchesDir, ".ips"));
 		if(!patchApplyIPS(f, &rom, &romSize))
 		{
-			throw std::runtime_error(std::format("Error applying IPS patch in:\n{}", patchesDir));
+			throw std::runtime_error(std::format("应用 IPS 补丁失败：\n{}", patchesDir));
 		}
 	}
 	else if(auto f = FileUtils::fopenUri(ctx, userFilePath(patchesDir, ".ups"), "rb");
@@ -163,7 +163,7 @@ void GbaSystem::applyGamePatches(uint8_t *rom, int &romSize)
 		log.info("applying UPS patch:{}", userFilePath(patchesDir, ".ups"));
 		if(!patchApplyUPS(f, &rom, &romSize))
 		{
-			throw std::runtime_error(std::format("Error applying UPS patch in:\n{}", patchesDir));
+			throw std::runtime_error(std::format("应用 UPS 补丁失败：\n{}", patchesDir));
 		}
 	}
 	else if(auto f = FileUtils::fopenUri(ctx, userFilePath(patchesDir, ".ppf"), "rb");
@@ -172,7 +172,7 @@ void GbaSystem::applyGamePatches(uint8_t *rom, int &romSize)
 		log.info("applying UPS patch:{}", userFilePath(patchesDir, ".ppf"));
 		if(!patchApplyPPF(f, &rom, &romSize))
 		{
-			throw std::runtime_error(std::format("Error applying PPF patch in:\n{}", patchesDir));
+			throw std::runtime_error(std::format("应用 PPF 补丁失败：\n{}", patchesDir));
 		}
 	}
 }
@@ -192,7 +192,7 @@ void GbaSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 	{
 		biosRom = appContext().openFileUri(biosPath, {.accessHint = IOAccessHint::All}).buffer(IOBufferMode::Release);
 		if(biosRom.size() != 0x4000)
-			throw std::runtime_error("BIOS size should be 16KB");
+			throw std::runtime_error("BIOS 大小应为 16KB");
 	}
 	CPUInit(gGba, biosRom);
 	CPUReset(gGba);

@@ -105,7 +105,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		{"自动",             attachParams(), [this](Input::Event e){ setVideoSystem(0, e); }},
 		{"NTSC",             attachParams(), [this](Input::Event e){ setVideoSystem(1, e); }},
 		{"PAL",              attachParams(), [this](Input::Event e){ setVideoSystem(2, e); }},
-		{"NTSC + PAL Spoof", attachParams(), [this](Input::Event e){ setVideoSystem(3, e); }},
+		{"NTSC + 伪装 PAL",  attachParams(), [this](Input::Event e){ setVideoSystem(3, e); }},
 	};
 
 	MultiChoiceMenuItem videoSystem
@@ -137,8 +137,8 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	TextMenuItem deinterlaceModeItems[2]
 	{
-		{"Bob",   attachParams(), {.id = DeinterlaceMode::Bob}},
-		{"Weave", attachParams(), {.id = DeinterlaceMode::Weave}},
+		{"Bob（逐场）",   attachParams(), {.id = DeinterlaceMode::Bob}},
+		{"Weave（编织）", attachParams(), {.id = DeinterlaceMode::Weave}},
 	};
 
 	MultiChoiceMenuItem deinterlaceMode
@@ -439,7 +439,7 @@ public:
 		codes.clear();
 		system().forEachCheatCode(*cheatPtr, [this](CheatCode& c, std::string_view code)
 		{
-			codes.emplace_back("Code", code, attachParams(), [this, &c](const Input::Event& e)
+			codes.emplace_back("代码", code, attachParams(), [this, &c](const Input::Event& e)
 			{
 				pushAndShow(makeView<EditRamCheatView>(c, *this), e);
 			});

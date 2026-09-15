@@ -27,7 +27,7 @@ const std::string_view AppMeta::creditsViewStr{CREDITS_INFO_STRING "(c) 2012-202
 const std::string_view AppMeta::configFilename{"GbaEmu.config"};
 const bool AppMeta::hasCheats{true};
 const bool AppMeta::needsGlobalInstance{true};
-const AspectRatioInfo AppMeta::aspectRatioInfo{"3:2 (Original)", {3, 2}};
+const AspectRatioInfo AppMeta::aspectRatioInfo{"3:2（原始）", {3, 2}};
 const NameFilterFunc AppMeta::defaultFsFilter = [](std::string_view name) { return endsWithAnyCaseless(name, ".gba", ".mb"); };
 constexpr BundledGameInfo gameInfo{"Motocross Challenge", Config::envIsLinux ? "MotocrossChallenge.7z" : "Motocross Challenge.7z"};
 const std::span<const BundledGameInfo> AppMeta::bundledGameInfo{&gameInfo, 1};
@@ -77,7 +77,7 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad", gpKeyInfo},
+		KeyCategory{"手柄", gpKeyInfo},
 	};
 	return categories;
 }
@@ -86,18 +86,18 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(GbaKey(c))
 	{
-		case GbaKey::Up: return "Up";
-		case GbaKey::Right: return "Right";
-		case GbaKey::Down: return "Down";
-		case GbaKey::Left: return "Left";
+		case GbaKey::Up: return "上";
+		case GbaKey::Right: return "右";
+		case GbaKey::Down: return "下";
+		case GbaKey::Left: return "左";
 		case GbaKey::Select: return "Select";
 		case GbaKey::Start: return "Start";
 		case GbaKey::A: return "A";
 		case GbaKey::B: return "B";
 		case GbaKey::L: return "L";
 		case GbaKey::R: return "R";
-		case GbaKey::LightInc: return "Light Sensor Level +";
-		case GbaKey::LightDec: return "Light Sensor Level -";
+		case GbaKey::LightInc: return "光感等级 +";
+		case GbaKey::LightDec: return "光感等级 -";
 		default: return "";
 	}
 }
@@ -209,16 +209,16 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"Face Buttons + Inline L/R", faceLRKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"动作键 + 同排 L/R", faceLRKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
 		InputComponentDesc{"L", lKeyInfo, InputComponent::trigger, LB2DO},
 		InputComponentDesc{"R", rKeyInfo, InputComponent::trigger, RB2DO},
 		InputComponentDesc{"Select", {&centerKeyInfo[0], 1}, InputComponent::button, LB2DO},
 		InputComponentDesc{"Start", {&centerKeyInfo[1], 1}, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select/Start", centerKeyInfo, InputComponent::button, CB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

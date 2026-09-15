@@ -204,7 +204,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		machinePathMenuEntryStr(system().firmwarePath_), attachParams(),
 		[this](Input::Event e)
 		{
-			pushAndShow(makeViewWithName<DataFolderSelectView>("BIOS",
+			pushAndShow(makeViewWithName<DataFolderSelectView>("BIOS 文件夹",
 				app().validSearchPath(system().firmwarePath_),
 				[this](CStringView path, FS::file_type type)
 				{
@@ -537,7 +537,7 @@ private:
 			}
 			else if(system().hasContent() && system().activeBoardType != BOARD_MSX)
 			{
-				app().postMessage(2, false, "Only used in MSX mode");
+				app().postMessage(2, false, "仅在 MSX 模式下有效");
 			}
 		}
 	};
@@ -884,7 +884,7 @@ public:
 protected:
 	TextMenuItem mixer
 	{
-		"Sound Mixer", attachParams(),
+		"混音器", attachParams(),
 		[this](Input::Event e)
 		{
 			pushAndShow(makeView<SoundMixerView>(), e);

@@ -61,7 +61,7 @@ void SaturnSystem::loadCartNV(EmuApp& app, FileIO& io)
 	if(!io)
 		io = app.appContext().openFileUri(app.contentSaveFilePath(fullExt), OpenFlags::testCreateFile());
 	if(!io)
-		throw std::runtime_error(std::format("Error opening {}, please verify save path has write access", contentNameExt(fullExt)));
+		throw std::runtime_error(std::format("打开 {} 失败，请确认存档路径有写入权限", contentNameExt(fullExt)));
 	auto buff = io.buffer();
 	if(!hasGzipHeader(buff))
 	{
@@ -70,7 +70,7 @@ void SaturnSystem::loadCartNV(EmuApp& app, FileIO& io)
 	}
 	auto outputSize = uncompressGzip({static_cast<uint8*>(nv_ptr), size_t(nv_size)}, buff);
 	if(!outputSize)
-		throw std::runtime_error("Error uncompressing cart memory");
+		throw std::runtime_error("扩展卡内存解压失败");
 	if(nv16)
 	{
 		for(uint64 i = 0; i < nv_size; i += 2)
@@ -227,7 +227,7 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 	{
 		auto cdImgFile = scanCDImages(ArchiveIO{std::move(io)});
 		if(!cdImgFile)
-			throw std::runtime_error("No recognized file extensions in archive");
+			throw std::runtime_error("压缩包中没有可识别的文件扩展名");
 		contentFileName_ = cdImgFile.name();
 		std::vector<std::string> filenames;
 		if(endsWithAnyCaseless(cdImgFile.name(), ".m3u"))
@@ -270,7 +270,7 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 		}
 	}
 	if(!CDInterfaces.size())
-		throw std::runtime_error("No disc images found");
+		throw std::runtime_error("未找到光盘镜像");
 	writeCDMD5(mdfnGameInfo, CDInterfaces);
 	mdfnGameInfo.LoadCD(&CDInterfaces);
 	MDFN_IEN_SS::CDB_SetDisc(false, CDInterfaces[0]);

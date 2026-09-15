@@ -85,7 +85,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 		{"灰色",       attachParams(), setGbPaletteDel(), {.id = 9}},
 		{"绿色",      attachParams(), setGbPaletteDel(), {.id = 10}},
 		{"深绿", attachParams(), setGbPaletteDel(), {.id = 11}},
-		{"Reverse",    attachParams(), setGbPaletteDel(), {.id = 12}},
+		{"反色",       attachParams(), setGbPaletteDel(), {.id = 12}},
 	};
 
 	MultiChoiceMenuItem gbPalette
@@ -236,7 +236,7 @@ public:
 		codes.clear();
 		for(auto& c: cheatPtr->codes)
 		{
-			codes.emplace_back("Code", c, attachParams(), [this, &c](const Input::Event& e)
+			codes.emplace_back("代码", c, attachParams(), [this, &c](const Input::Event& e)
 			{
 				pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e,
 					"输入 xxxxxxxx (GS) 或 xxx-xxx-xxx (GG) 代码，或留空删除", c,

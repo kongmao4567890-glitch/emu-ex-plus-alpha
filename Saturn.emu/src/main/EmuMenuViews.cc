@@ -315,8 +315,8 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	TextMenuItem deinterlaceModeItems[2]
 	{
-		{"Bob",   attachParams(), {.id = DeinterlaceMode::Bob}},
-		{"Weave", attachParams(), {.id = DeinterlaceMode::Weave}},
+		{"Bob（逐场）",   attachParams(), {.id = DeinterlaceMode::Bob}},
+		{"Weave（编织）", attachParams(), {.id = DeinterlaceMode::Weave}},
 	};
 
 	MultiChoiceMenuItem deinterlaceMode
@@ -337,9 +337,9 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 	{
 		{"自动",        attachParams(), {.id = Rotation::ANY}},
 		{"标准",    attachParams(), {.id = Rotation::UP}},
-		{"90° Right",   attachParams(), {.id = Rotation::RIGHT}},
-		{"Upside Down", attachParams(), {.id = Rotation::DOWN}},
-		{"90° Left",    attachParams(), {.id = Rotation::LEFT}},
+		{"右转 90°",   attachParams(), {.id = Rotation::RIGHT}},
+		{"上下颠倒",   attachParams(), {.id = Rotation::DOWN}},
+		{"左转 90°",   attachParams(), {.id = Rotation::LEFT}},
 	};
 
 	MultiChoiceMenuItem contentRotation
@@ -408,7 +408,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem inputDeviceItem(int idx)
 	{
-		return {std::format("Port {}", idx + 1), attachParams(),
+		return {std::format("端口 {}", idx + 1), attachParams(),
 			MenuId{system().inputConfig.devs[idx]},
 			inputDeviceItems,
 			{

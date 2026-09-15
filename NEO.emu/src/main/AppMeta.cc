@@ -65,8 +65,8 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad", gpKeyInfo},
-		KeyCategory{"Gamepad 2", gp2KeyInfo, 1},
+		KeyCategory{"手柄", gpKeyInfo},
+		KeyCategory{"手柄 2", gp2KeyInfo, 1},
 	};
 	return categories;
 }
@@ -75,13 +75,13 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(NeoKey(c))
 	{
-		case NeoKey::Up: return "Up";
-		case NeoKey::Right: return "Right";
-		case NeoKey::Down: return "Down";
-		case NeoKey::Left: return "Left";
+		case NeoKey::Up: return "上";
+		case NeoKey::Right: return "右";
+		case NeoKey::Down: return "下";
+		case NeoKey::Left: return "左";
 		case NeoKey::Select: return "Select";
 		case NeoKey::Start: return "Start";
-		case NeoKey::TestSwitch: return "Test Switch";
+		case NeoKey::TestSwitch: return "测试开关";
 		case NeoKey::A: return "A";
 		case NeoKey::B: return "B";
 		case NeoKey::C: return "C";
@@ -193,13 +193,13 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO, {.staggeredLayout = true}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO, {.staggeredLayout = true}},
 		InputComponentDesc{"Select", {&centerKeyInfo[0], 1}, InputComponent::button, LB2DO},
 		InputComponentDesc{"Start", {&centerKeyInfo[1], 1}, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select/Start", centerKeyInfo, InputComponent::button, CB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

@@ -121,7 +121,7 @@ Cheat* Snes9xSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 	#ifndef SNES9X_VERSION_1_4
 	if(S9xAddCheatGroup(name, desc.str) == -1)
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	Snes9xSystem::log.info("added new cheat, {} total", ::Cheat.group.size());
@@ -189,7 +189,7 @@ bool Snes9xSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc des
 	SCheat newCheat = S9xTextToCheat(desc.str);
 	if(!newCheat.address)
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	newCheat.enabled = cheatPtr->enabled;

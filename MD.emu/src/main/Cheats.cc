@@ -527,13 +527,13 @@ Cheat* MdSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 {
 	if(std::strlen(desc.str) > 11)
 	{
-		app.postMessage(true, "Code is too long");
+		app.postMessage(true, "代码过长");
 		return {};
 	}
 	CheatCode code{toUpperCase<CheatCodeString>(desc.str)};
 	if(!decodeCheat(code.text.data(), code.address, code.data, code.origData))
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	auto& c = cheatList.emplace_back(Cheat{.name = name});
@@ -567,7 +567,7 @@ bool MdSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 	CheatCode code{toUpperCase<CheatCodeString>(desc.str)};
 	if(!decodeCheat(code.text.data(), code.address, code.data, code.origData))
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	cheatPtr->codes.emplace_back(std::move(code));
@@ -581,7 +581,7 @@ bool MdSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& c, CheatCodeDesc 
 	auto codeStr = toUpperCase<CheatCodeString>(desc.str);
 	if(!decodeCheat(codeStr.data(), c.address, c.data, c.origData))
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return false;
 	}
 	c.text = codeStr;

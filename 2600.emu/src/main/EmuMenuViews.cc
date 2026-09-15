@@ -183,9 +183,9 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 	{
 		{"自动",            attachParams(), setInputPortsDel(), {.id = Controller::Type::Unknown}},
 		{"摇杆",        attachParams(), setInputPortsDel(), {.id = Controller::Type::Joystick}},
-		{"Paddles",         attachParams(), setInputPortsDel(), {.id = Controller::Type::Paddles}},
+		{"旋钮 Paddles",   attachParams(), setInputPortsDel(), {.id = Controller::Type::Paddles}},
 		{"Genesis 手柄", attachParams(), setInputPortsDel(), {.id = Controller::Type::Genesis}},
-		{"Booster Grip",    attachParams(), setInputPortsDel(), {.id = Controller::Type::BoosterGrip}},
+		{"Booster Grip 手柄", attachParams(), setInputPortsDel(), {.id = Controller::Type::BoosterGrip}},
 	};
 
 	MultiChoiceMenuItem inputPorts
@@ -250,7 +250,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		{"自定义", attachParams(),
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueInputView<int>(attachParams(), e, "Input 1 to 20", "",
+				pushAndShowNewCollectValueInputView<int>(attachParams(), e, "输入 1 到 20", "",
 					[this](CollectTextInputView&, auto val)
 					{
 						if(system().optionPaddleDigitalSensitivity.isValid(val))

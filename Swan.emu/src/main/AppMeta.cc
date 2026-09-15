@@ -28,7 +28,7 @@ const std::string_view AppMeta::creditsViewStr{CREDITS_INFO_STRING "(c) 2011-202
 const std::string_view AppMeta::configFilename{"SwanEmu.config"};
 const bool AppMeta::needsGlobalInstance{true};
 const NameFilterFunc AppMeta::defaultFsFilter = [](std::string_view name) { return endsWithAnyCaseless(name, ".ws", ".wsc", ".bin"); };
-const AspectRatioInfo AppMeta::aspectRatioInfo{"14:9 (Original)", {14, 9}};
+const AspectRatioInfo AppMeta::aspectRatioInfo{"14:9（原始）", {14, 9}};
 
 constexpr auto dpadKeyInfo = makeArray<KeyInfo>
 (
@@ -97,10 +97,10 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(SwanKey(c))
 	{
-		case SwanKey::Up: return "Up X1 ↷ Y2";
-		case SwanKey::Right: return "Right X2 ↷ Y3";
-		case SwanKey::Down: return "Down X3 ↷ Y4";
-		case SwanKey::Left: return "Left X4 ↷ Y1";
+		case SwanKey::Up: return "上 X1 ↷ Y2";
+		case SwanKey::Right: return "右 X2 ↷ Y3";
+		case SwanKey::Down: return "下 X3 ↷ Y4";
+		case SwanKey::Left: return "左 X4 ↷ Y1";
 		case SwanKey::Start: return "Start";
 		case SwanKey::A: return "A ↷ X4";
 		case SwanKey::B: return "B ↷ X1";
@@ -225,13 +225,13 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons + Opposite D-Pad Buttons", faceButtonCombinedCodes, InputComponent::button, RB2DO, {.rowSize = 2}},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
-		InputComponentDesc{"Opposite D-Pad Buttons", oppositeDPadKeyInfo, InputComponent::button, RB2DO, {.altConfig = true, .staggeredLayout = true}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键 + 十字键对侧按键", faceButtonCombinedCodes, InputComponent::button, RB2DO, {.rowSize = 2}},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
+		InputComponentDesc{"十字键对侧按键", oppositeDPadKeyInfo, InputComponent::button, RB2DO, {.altConfig = true, .staggeredLayout = true}},
 		InputComponentDesc{"Start", centerKeyInfo, InputComponent::button, RB2DO},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

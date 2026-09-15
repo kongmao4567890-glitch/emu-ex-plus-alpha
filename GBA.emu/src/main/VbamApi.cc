@@ -216,7 +216,7 @@ int CPULoadRomWithIO(GBASys &gba, IO &io, LoadDestination dest)
 		auto buff = io.buffer(IOBufferMode::Release);
 		romSize = buff.size();
 		if(romSize < 72 * 1024)
-			throw std::runtime_error("ROM size is too small");
+			throw std::runtime_error("ROM 太小");
 		pristineRomSize = romSize;
 		copy_n(buff.data(), std::min(int(SIZE_ROM), romSize), gba.mem.rom);
 		if(romSize > SIZE_ROM)
@@ -225,14 +225,14 @@ int CPULoadRomWithIO(GBASys &gba, IO &io, LoadDestination dest)
 			if (ident == 'M')
 			{
 				if(romSize > SIZE_ROM * 4)
-					throw std::runtime_error("ROM size exceeds 128MB");
+					throw std::runtime_error("ROM 超过 128MB");
 				gba.mem.rom2 = std::move(buff);
 				romSize = 0x01000000;
 				GbaSystem::log.info("GBA Matrix detected");
 			}
 			else
 			{
-				throw std::runtime_error("ROM size exceeds 32MB");
+				throw std::runtime_error("ROM 超过 32MB");
 			}
 		}
 	}

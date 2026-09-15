@@ -121,8 +121,8 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 
 	TextMenuItem sexItem[3]
 	{
-		{"M", attachParams(), setSexDel(), {.id = WSWAN_SEX_MALE}},
-		{"F", attachParams(), setSexDel(), {.id = WSWAN_SEX_FEMALE}},
+		{"男", attachParams(), setSexDel(), {.id = WSWAN_SEX_MALE}},
+		{"女", attachParams(), setSexDel(), {.id = WSWAN_SEX_FEMALE}},
 		{"?", attachParams(), setSexDel(), {.id = 3}},
 	};
 

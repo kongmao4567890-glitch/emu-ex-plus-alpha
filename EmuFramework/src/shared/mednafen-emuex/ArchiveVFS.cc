@@ -35,7 +35,7 @@ Stream* ArchiveVFS::open(const std::string &path, const uint32 mode, const int d
 	auto stream = std::make_unique<MemoryStream>(arch.size(), true);
 	if(arch.read(stream->map(), arch.size()) != ssize_t(arch.size()))
 	{
-		throw MDFN_Error(0, "Error reading archive file:\n%s", arch.name().data());
+		throw MDFN_Error(0, "读取压缩包内文件失败：\n%s", arch.name().data());
 	}
 	return stream.release();
 }
@@ -59,7 +59,7 @@ void ArchiveVFS::seekFile(const std::string& path)
 			return name == filename;
 		}))
 	{
-		throw MDFN_Error(ENOENT, "Not found");
+		throw MDFN_Error(ENOENT, "未找到");
 	}
 }
 

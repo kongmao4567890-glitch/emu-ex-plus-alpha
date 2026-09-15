@@ -26,7 +26,7 @@ namespace EmuEx
 const std::string_view AppMeta::creditsViewStr{CREDITS_INFO_STRING "(c) 2011-2026\nRobert Broglia\nwww.explusalpha.com\n\n\nPortions (c) the\nGambatte Team\ngambatte.sourceforge.net\n\n编译者：九尾猫游戏解说"};
 const std::string_view AppMeta::configFilename{"GbcEmu.config"};
 const bool AppMeta::hasCheats{true};
-const AspectRatioInfo AppMeta::aspectRatioInfo{"10:9 (Original)", {10, 9}};
+const AspectRatioInfo AppMeta::aspectRatioInfo{"10:9（原始）", {10, 9}};
 const NameFilterFunc AppMeta::defaultFsFilter = [](std::string_view name) { return endsWithAnyCaseless(name, ".gb", ".gbc", ".dmg"); };
 
 constexpr auto dpadKeyInfo = makeArray<KeyInfo>
@@ -68,10 +68,10 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(GbcKey(c))
 	{
-		case GbcKey::Up: return "Up";
-		case GbcKey::Right: return "Right";
-		case GbcKey::Down: return "Down";
-		case GbcKey::Left: return "Left";
+		case GbcKey::Up: return "上";
+		case GbcKey::Right: return "右";
+		case GbcKey::Down: return "下";
+		case GbcKey::Left: return "左";
 		case GbcKey::Select: return "Select";
 		case GbcKey::Start: return "Start";
 		case GbcKey::A: return "A";
@@ -171,13 +171,13 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select", {&centerKeyInfo[0], 1}, InputComponent::button, LB2DO},
 		InputComponentDesc{"Start", {&centerKeyInfo[1], 1}, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select/Start", centerKeyInfo, InputComponent::button, CB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

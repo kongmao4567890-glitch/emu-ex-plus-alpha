@@ -94,18 +94,18 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad",    gpKeyInfo},
-		KeyCategory{"Gamepad 2",  gp2KeyInfo, 1},
-		KeyCategory{"Gamepad 3",  gp3KeyInfo, 2},
-		KeyCategory{"Gamepad 4",  gp4KeyInfo, 3},
-		KeyCategory{"Gamepad 5",  gp5KeyInfo, 4},
-		KeyCategory{"Gamepad 6",  gp6KeyInfo, 5},
-		KeyCategory{"Gamepad 7",  gp7KeyInfo, 6},
-		KeyCategory{"Gamepad 8",  gp8KeyInfo, 7},
-		KeyCategory{"Gamepad 9",  gp9KeyInfo, 8},
-		KeyCategory{"Gamepad 10", gp10KeyInfo, 9},
-		KeyCategory{"Gamepad 11", gp11KeyInfo, 10},
-		KeyCategory{"Gamepad 12", gp12KeyInfo, 11},
+		KeyCategory{"手柄",    gpKeyInfo},
+		KeyCategory{"手柄 2",  gp2KeyInfo, 1},
+		KeyCategory{"手柄 3",  gp3KeyInfo, 2},
+		KeyCategory{"手柄 4",  gp4KeyInfo, 3},
+		KeyCategory{"手柄 5",  gp5KeyInfo, 4},
+		KeyCategory{"手柄 6",  gp6KeyInfo, 5},
+		KeyCategory{"手柄 7",  gp7KeyInfo, 6},
+		KeyCategory{"手柄 8",  gp8KeyInfo, 7},
+		KeyCategory{"手柄 9",  gp9KeyInfo, 8},
+		KeyCategory{"手柄 10", gp10KeyInfo, 9},
+		KeyCategory{"手柄 11", gp11KeyInfo, 10},
+		KeyCategory{"手柄 12", gp12KeyInfo, 11},
 	};
 	return categories;
 }
@@ -114,10 +114,10 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(SaturnKey(c))
 	{
-		case SaturnKey::Up: return "Up";
-		case SaturnKey::Right: return "Right";
-		case SaturnKey::Down: return "Down";
-		case SaturnKey::Left: return "Left";
+		case SaturnKey::Up: return "上";
+		case SaturnKey::Right: return "右";
+		case SaturnKey::Down: return "下";
+		case SaturnKey::Left: return "左";
 		case SaturnKey::Start: return "Start";
 		case SaturnKey::A: return "A";
 		case SaturnKey::B: return "B";
@@ -244,14 +244,14 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"Face Buttons + Inline L/R", faceLRKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"动作键 + 同排 L/R", faceLRKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
 		InputComponentDesc{"L", lKeyInfo, InputComponent::trigger, LB2DO},
 		InputComponentDesc{"R", rKeyInfo, InputComponent::trigger, RB2DO},
 		InputComponentDesc{"Start", centerKeyInfo, InputComponent::button, RB2DO},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

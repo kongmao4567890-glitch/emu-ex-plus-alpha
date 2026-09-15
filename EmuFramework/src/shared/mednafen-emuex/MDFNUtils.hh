@@ -123,7 +123,7 @@ inline std::string savePathMDFN(const auto& app, int id1, const char* cd1)
 
 inline BoolMenuItem saveFilenameTypeMenuItem(auto &view, auto &system)
 {
-	return {"Save Filename Type", view.attachParams(),
+	return {"存档文件名格式", view.attachParams(),
 		system.noMD5InFilenames,
 		"Default", "No MD5",
 		[&](BoolMenuItem &item) { system.noMD5InFilenames = item.flipBoolValue(view); }
@@ -191,12 +191,12 @@ inline void readStateMDFN(std::span<uint8_t> buff)
 		MemoryStream s{gzipUncompressedSize(buff), -1};
 		auto outputSize = uncompressGzip({s.map(), size_t(s.size())}, buff);
 		if(!outputSize)
-			throw std::runtime_error("Error uncompressing state");
+			throw std::runtime_error("即时存档解压失败");
 		if(outputSize <= 32)
-			throw std::runtime_error("Invalid state size");
+			throw std::runtime_error("即时存档大小无效");
 		auto sizeFromHeader = MDFN_de32lsb(s.map() + 16 + 4) & 0x7FFFFFFF;
 		if(sizeFromHeader != outputSize)
-			throw std::runtime_error(std::format("Bad state header size, got {} but expected {}", sizeFromHeader, outputSize));
+			throw std::runtime_error(std::format("即时存档头部大小有误，读到 {}，应为 {}", sizeFromHeader, outputSize));
 		s.setSize(outputSize);
 		MDFNSS_LoadSM(&s);
 	}

@@ -31,7 +31,7 @@ std::pair<IG::OpenFlags, uint8_t> modeToAttribs(uint32 mode)
 	switch(mode)
 	{
 		default:
-			throw MDFN_Error(0, _("Unknown FileStream mode."));
+			throw MDFN_Error(0, _("未知的 FileStream 模式。"));
 
 		case FileStream::MODE_READ:
 			return {{.read = true, .accessHint = IOAccessHint::Sequential}, Stream::ATTRIBUTE_READABLE};
@@ -60,7 +60,7 @@ try:
 catch(std::system_error &err)
 {
 	ErrnoHolder ene(err.code().value());
-	throw MDFN_Error(ene.Errno(), _("Error opening file \"%s\": %s"), path.c_str(), ene.StrError());
+	throw MDFN_Error(ene.Errno(), _("打开文件“%s”失败：%s"), path.c_str(), ene.StrError());
 }
 
 FileStream::FileStream(std::span<uint8_t> buff):

@@ -86,11 +86,11 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Joystick", jsKeyInfo},
-		KeyCategory{"Joystick 2", js2KeyInfo, 1},
-		KeyCategory{"Console Switches", consoleKeyInfo},
-		KeyCategory{"Keyboard", kbKeyInfo},
-		KeyCategory{"Keyboard 2", kb2KeyInfo, 1},
+		KeyCategory{"摇杆", jsKeyInfo},
+		KeyCategory{"摇杆 2", js2KeyInfo, 1},
+		KeyCategory{"主机开关", consoleKeyInfo},
+		KeyCategory{"键盘", kbKeyInfo},
+		KeyCategory{"键盘 2", kb2KeyInfo, 1},
 	};
 	return categories;
 }
@@ -99,18 +99,18 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(c)
 	{
-		case Event::LeftJoystickUp: return "Up";
-		case Event::LeftJoystickRight: return "Right";
-		case Event::LeftJoystickDown: return "Down";
-		case Event::LeftJoystickLeft: return "Left";
-		case Event::LeftJoystickFire: return "Button 1";
-		case Event::LeftJoystickFire5: return "Button 2";
-		case Event::LeftJoystickFire9: return "Button 3";
+		case Event::LeftJoystickUp: return "上";
+		case Event::LeftJoystickRight: return "右";
+		case Event::LeftJoystickDown: return "下";
+		case Event::LeftJoystickLeft: return "左";
+		case Event::LeftJoystickFire: return "按键 1";
+		case Event::LeftJoystickFire5: return "按键 2";
+		case Event::LeftJoystickFire9: return "按键 3";
 		case Event::ConsoleSelect: return "Select";
-		case Event::ConsoleReset: return "Reset";
-		case Event::ConsoleLeftDiffToggle: return "Left (P1) Difficulty";
-		case Event::ConsoleRightDiffToggle: return "Right (P2) Difficulty";
-		case Event::ConsoleColorToggle: return "Color/B&W";
+		case Event::ConsoleReset: return "重置";
+		case Event::ConsoleLeftDiffToggle: return "左（P1）难度";
+		case Event::ConsoleRightDiffToggle: return "右（P2）难度";
+		case Event::ConsoleColorToggle: return "彩色/黑白";
 		case Event::LeftKeyboard1: return "1";
 		case Event::LeftKeyboard2: return "2";
 		case Event::LeftKeyboard3: return "3";
@@ -276,14 +276,14 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array jsComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Joystick Buttons", triggerKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"Keyboard Buttons", kbKeyInfo, InputComponent::button, RB2DO, {.altConfig = true, .rowSize = 3}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"摇杆按键", triggerKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"键盘按键", kbKeyInfo, InputComponent::button, RB2DO, {.altConfig = true, .rowSize = 3}},
 		InputComponentDesc{"Select", {&consoleKeyInfo[0], 1}, InputComponent::button, LB2DO},
-		InputComponentDesc{"Reset", {&consoleKeyInfo[1], 1}, InputComponent::button, RB2DO},
-		InputComponentDesc{"Console Buttons", consoleKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
+		InputComponentDesc{"重置", {&consoleKeyInfo[1], 1}, InputComponent::button, RB2DO},
+		InputComponentDesc{"主机按键", consoleKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc jsDesc{"Joystick", jsComponents};
+	static constexpr SystemInputDeviceDesc jsDesc{"摇杆", jsComponents};
 	return jsDesc;
 }
 

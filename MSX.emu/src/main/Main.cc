@@ -65,7 +65,7 @@ void MsxSystem::insertMedia(EmuApp &app)
 				log.info("loading Sunrise IDE");
 				if(!boardChangeCartridge(i, ROM_SUNRISEIDE, "Sunrise IDE", 0))
 				{
-					throw std::runtime_error("Error loading Sunrise IDE device");
+					throw std::runtime_error("加载 Sunrise IDE 设备失败");
 				}
 				break;
 			default:
@@ -75,7 +75,7 @@ void MsxSystem::insertMedia(EmuApp &app)
 				log.info("loading ROM:{}", cartName[i]);
 				if(!insertROM(app, cartName[i].data(), i))
 				{
-					throw std::runtime_error(std::format("Error loading ROM{}:\n{}", i, cartName[i]));
+					throw std::runtime_error(std::format("加载 ROM{} 失败：\n{}", i, cartName[i]));
 				}
 			}
 		}
@@ -88,7 +88,7 @@ void MsxSystem::insertMedia(EmuApp &app)
 		log.info("loading Disk:{}", diskName[i]);
 		if(!insertDisk(app, diskName[i].data(), i))
 		{
-			throw std::runtime_error(std::format("Error loading Disk{}:\n{}", i, diskName[i]));
+			throw std::runtime_error(std::format("加载磁盘{} 失败：\n{}", i, diskName[i]));
 		}
 	}
 
@@ -99,7 +99,7 @@ void MsxSystem::insertMedia(EmuApp &app)
 		log.info("loading HD:{}", hdName[i]);
 		if(!insertDisk(app, hdName[i].data(), diskGetHdDriveId(i / 2, i % 2)))
 		{
-			throw std::runtime_error(std::format("Error loading HD{}:\n{}", i, hdName[i]));
+			throw std::runtime_error(std::format("加载硬盘{} 失败：\n{}", i, hdName[i]));
 		}
 	}
 }
@@ -214,7 +214,7 @@ bool MsxSystem::createBoardFromLoadGame(EmuApp &app)
 
 static void throwMachineInitError(std::string_view machineName)
 {
-	throw std::runtime_error(std::format("Error loading machine files for\n\"{}\",\nplease check Options➔File Paths➔BIOS",
+	throw std::runtime_error(std::format("加载机型文件失败：\n“{}”，\n请检查 选项➔文件路径➔BIOS",
 		machineName));
 }
 
@@ -265,7 +265,7 @@ void MsxSystem::setCurrentMachineName(EmuApp &app, std::string_view machineName,
 	}
 	if(!createBoardFromLoadGame(app))
 	{
-		throw std::runtime_error(std::format("Error initializing {}", machine->name));
+		throw std::runtime_error(std::format("初始化 {} 失败", machine->name));
 	}
 	if(insertMediaFiles)
 		insertMedia(app);
@@ -314,14 +314,14 @@ bool insertROM(EmuApp &app, const char *name, unsigned slot)
 		fileInZipName = getFirstROMFileInArchive(app.appContext(), path).name();
 		if(fileInZipName.empty())
 		{
-			app.postMessage(true, "No ROM found in archive:%s", path);
+			app.postMessage(true, "压缩包中未找到 ROM：%s", path);
 			return false;
 		}
 		MsxSystem::log.info("found:{} in archive:{}", fileInZipName, path);
 	}
 	if(!boardChangeCartridge(slot, ROM_UNKNOWN, path.data(), fileInZipName.size() ? fileInZipName.data() : nullptr))
 	{
-		app.postMessage(true, "Error loading ROM");
+		app.postMessage(true, "加载 ROM 失败");
 		return false;
 	}
 	return true;
@@ -337,14 +337,14 @@ bool insertDisk(EmuApp &app, const char *name, unsigned slot)
 		fileInZipName = getFirstDiskFileInArchive(app.appContext(), path).name();
 		if(fileInZipName.empty())
 		{
-			app.postMessage(true, "No disk found in archive:%s", path);
+			app.postMessage(true, "压缩包中未找到磁盘：%s", path);
 			return false;
 		}
 		MsxSystem::log.info("found:{} in archive:{}", fileInZipName, path);
 	}
 	if(!diskChange(slot, path.data(), fileInZipName.size() ? fileInZipName.data() : nullptr))
 	{
-		app.postMessage(true, "Error loading Disk");
+		app.postMessage(true, "加载磁盘失败");
 		return false;
 	}
 	return true;
@@ -359,7 +359,7 @@ void MsxSystem::reset(EmuApp &app, ResetMode mode)
 		boardInfo.destroy();
 		if(!createBoard(app))
 		{
-			app.postMessage(true, "Error during MSX reset");
+			app.postMessage(true, "MSX 重启时出错");
 			app.closeSystemWithoutSave();
 		}
 		try
@@ -456,7 +456,7 @@ void MsxSystem::loadBlueMSXState(EmuApp &app, const char *filename)
 	if(0 != std::strncmp(version, saveStateVersion, sizeof(saveStateVersion) - 1))
 	{
 		std::free(version);
-		throw std::runtime_error("Incorrect state version");
+		throw std::runtime_error("即时存档版本不匹配");
 	}
 	std::free(version);
 
@@ -538,7 +538,7 @@ void MsxSystem::loadContent(IO &, EmuSystemCreateParams, OnLoadProgressDelegate)
 		auto fileInZip = getFirstMediaFileInArchive(ctx, mediaPath);
 		if(!fileInZip)
 		{
-			throw std::runtime_error("No media in archive");
+			throw std::runtime_error("压缩包中没有可用介质");
 		}
 		fileInZipName = fileInZip.name();
 		log.info("found:{} in archive:{}", fileInZipName, mediaPath);
@@ -582,7 +582,7 @@ void MsxSystem::loadContent(IO &, EmuSystemCreateParams, OnLoadProgressDelegate)
 		cartName[0] = mediaFilename;
 		if(!boardChangeCartridge(0, ROM_UNKNOWN, mediaPath.data(), fileInZipNamePtr))
 		{
-			throw std::runtime_error("Error loading ROM");
+			throw std::runtime_error("加载 ROM 失败");
 		}
 	}
 	else if(hasMSXDiskExtension(mediaNamePtr))
@@ -593,12 +593,12 @@ void MsxSystem::loadContent(IO &, EmuSystemCreateParams, OnLoadProgressDelegate)
 			cartName[0] = "Sunrise IDE";
 			if(!boardChangeCartridge(0, ROM_SUNRISEIDE, "Sunrise IDE", 0))
 			{
-				throw std::runtime_error("Error loading Sunrise IDE device");
+				throw std::runtime_error("加载 Sunrise IDE 设备失败");
 			}
 			hdName[0] = mediaFilename;
 			if(!diskChange(hdId, mediaPath.data(), fileInZipNamePtr))
 			{
-				throw std::runtime_error("Error loading HD");
+				throw std::runtime_error("加载硬盘失败");
 			}
 		}
 		else
@@ -606,13 +606,13 @@ void MsxSystem::loadContent(IO &, EmuSystemCreateParams, OnLoadProgressDelegate)
 			diskName[0] = mediaFilename;
 			if(!diskChange(0, mediaPath.data(), fileInZipNamePtr))
 			{
-				throw std::runtime_error("Error loading Disk");
+				throw std::runtime_error("加载磁盘失败");
 			}
 		}
 	}
 	else
 	{
-		throw std::runtime_error("Unknown file type");
+		throw std::runtime_error("未知的文件类型");
 	}
 	destroyMachineOnReturn.cancel();
 }

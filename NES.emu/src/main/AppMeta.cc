@@ -76,11 +76,11 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad", gpKeyInfo},
-		KeyCategory{"Gamepad 2", gp2KeyInfo, 1},
-		KeyCategory{"Gamepad 3", gp3KeyInfo, 2},
-		KeyCategory{"Gamepad 4", gp4KeyInfo, 3},
-		KeyCategory{"Extra Functions", exKeyInfo},
+		KeyCategory{"手柄", gpKeyInfo},
+		KeyCategory{"手柄 2", gp2KeyInfo, 1},
+		KeyCategory{"手柄 3", gp3KeyInfo, 2},
+		KeyCategory{"手柄 4", gp4KeyInfo, 3},
+		KeyCategory{"额外功能", exKeyInfo},
 	};
 	return categories;
 }
@@ -89,15 +89,15 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(NesKey(c))
 	{
-		case NesKey::Up: return "Up";
-		case NesKey::Right: return "Right";
-		case NesKey::Down: return "Down";
-		case NesKey::Left: return "Left";
+		case NesKey::Up: return "上";
+		case NesKey::Right: return "右";
+		case NesKey::Down: return "下";
+		case NesKey::Left: return "左";
 		case NesKey::Select: return "Select";
 		case NesKey::Start: return "Start";
 		case NesKey::A: return "A";
 		case NesKey::B: return "B";
-		case NesKey::toggleDiskSide: return "Eject Disk/Switch Side";
+		case NesKey::toggleDiskSide: return "弹出磁碟/换面";
 		default: return "";
 	}
 }
@@ -193,14 +193,14 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select", {&centerKeyInfo[0], 1}, InputComponent::button, LB2DO},
 		InputComponentDesc{"Start", {&centerKeyInfo[1], 1}, InputComponent::button, RB2DO},
 		InputComponentDesc{"Select/Start", centerKeyInfo, InputComponent::button, CB2DO, {.altConfig = true}},
-		InputComponentDesc{"P2 Start (Famicom Microphone)", p2StartKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
+		InputComponentDesc{"P2 Start（红白机麦克风）", p2StartKeyInfo, InputComponent::button, RB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

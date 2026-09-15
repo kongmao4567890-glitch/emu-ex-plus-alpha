@@ -69,7 +69,7 @@ void A2600System::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDeleg
 {
 	auto &os = osystem;
 	if(io.size() > MAX_ROM_SIZE)
-		throw std::runtime_error{"ROM size is too large"};
+		throw std::runtime_error{"ROM 过大"};
 	auto image = std::make_unique<uInt8[]>(MAX_ROM_SIZE);
 	auto size = io.read(image.get(), MAX_ROM_SIZE);
 	if(size == -1)
@@ -198,7 +198,7 @@ void A2600System::readState(EmuApp& app, std::span<uint8_t> buff)
 	Serializer state;
 	state.putByteArray(buff.data(), buff.size());
 	if(!osystem.state().loadState(state))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 	updateSwitchValues();
 }
 

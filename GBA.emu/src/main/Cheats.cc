@@ -78,7 +78,7 @@ static CheatsData* addCode(EmuApp& app, const char* code, const char* name, bool
 	}
 	else
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return {};
 	}
 	cheatsDisable(gGba.cpu, cheatsList.size() - 1);

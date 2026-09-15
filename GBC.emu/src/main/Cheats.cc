@@ -150,7 +150,7 @@ Cheat* GbcSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return {};
 	}
 	auto& c = cheatList.emplace_back(Cheat{.name = name});
@@ -183,7 +183,7 @@ bool GbcSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return false;
 	}
 	cheatPtr->codes.emplace_back(toUpperCase<CheatCode>(desc.str));
@@ -196,7 +196,7 @@ bool GbcSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& code, CheatCodeD
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return false;
 	}
 	code = toUpperCase<CheatCode>(desc.str);

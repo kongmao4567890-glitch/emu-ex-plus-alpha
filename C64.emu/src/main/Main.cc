@@ -66,8 +66,8 @@ extern "C++" bool EmuApp::willCreateSystem(ViewAttachParams attach, const Input:
 	if(!self.system().c64FailedInit)
 		return true;
 	pushAndShowModalView(std::make_unique<YesNoAlertView>(attach,
-		std::format("A system file {} failed loading, you must restart the app and try again after verifying the file", self.system().lastMissingSysFile),
-		"Exit Now", "Cancel", YesNoAlertView::Delegates{ .onYes = [](View &v) { v.appContext().exit(); } }), e);
+		std::format("系统文件 {} 加载失败，请确认该文件无误后重启应用再试", self.system().lastMissingSysFile),
+		"立即退出", "取消", YesNoAlertView::Delegates{ .onYes = [](View &v) { v.appContext().exit(); } }), e);
 	return false;
 }
 
@@ -245,12 +245,12 @@ void C64System::readState(EmuApp& app, std::span<uint8_t> buff)
 	plugin.vsync_set_warp_mode(0);
 	SnapshotData data{.buffData = buff.data(), .buffSize = buff.size()};
 	if(!loadSnapshot(plugin, data))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 	// reload snapshot in case last load caused a reboot due to model change
 	signalViceThreadAndWait();
 	enterCPUTrap();
 	if(!loadSnapshot(plugin, data))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 	updateJoystickDevices();
 }
 
@@ -302,13 +302,13 @@ bool C64System::initC64(EmuApp& app)
 	if(c64IsInit)
 		return false;
 	if(!hasSysFilePath(appContext(), sysFilePath))
-		throw std::runtime_error{"Missing system file path, please check Options➔File Paths➔VICE System Files"};
+		throw std::runtime_error{"缺少系统文件路径，请检查 选项➔文件路径➔VICE 系统文件"};
 	log.info("initializing C64");
   if(plugin.init_main() < 0)
   {
   	log.error("error in init_main()");
   	c64FailedInit = true;
-  	throw std::runtime_error{std::format("Missing system file {}, please check Options➔File Paths➔VICE System Files", lastMissingSysFile)};
+  	throw std::runtime_error{std::format("缺少系统文件 {}，请检查 选项➔文件路径➔VICE 系统文件", lastMissingSysFile)};
 	}
 	c64IsInit = true;
 	return true;

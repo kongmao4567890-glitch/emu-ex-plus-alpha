@@ -221,7 +221,7 @@ void MsxSystem::setFirmwarePath(CStringView path, FS::file_type type)
 	if((type == FS::file_type::directory && !ctx.fileUriExists(FS::uriString(path, "Machines")))
 		|| (FS::hasArchiveExtension(path) && !archiveHasMachinesDirectory(ctx, path)))
 	{
-		throw std::runtime_error{"Path is missing Machines folder"};
+		throw std::runtime_error{"该路径下缺少 Machines 文件夹"};
 	}
 	firmwarePath_ = path;
 	firmwareArch = {};
