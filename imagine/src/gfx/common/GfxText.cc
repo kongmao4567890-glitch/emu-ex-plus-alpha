@@ -84,6 +84,15 @@ static constexpr bool startsTextBlock(char16_t c, char16_t prevC)
 	return isWideChar(c) || (isGraph(c) && isWideChar(prevC));
 }
 
+// Advance used for characters with no glyph (spaces and other blanks), so
+// measuring a string and writing its vertices always agree
+static int blankAdvance(int c, int spaceX)
+{
+	if(c == 0x3000) // ideographic space is full-width
+		return spaceX * 2;
+	return spaceX;
+}
+
 static int xSizeOfChar(Renderer &r, GlyphTextureSet *face_, int c, int spaceX)
 {
 	assume(c != '\0');
@@ -95,7 +104,7 @@ static int xSizeOfChar(Renderer &r, GlyphTextureSet *face_, int c, int spaceX)
 	if(gly)
 		return gly->metrics.xAdvance;
 	else
-		return 0;
+		return blankAdvance(c, spaceX);
 }
 
 void Text::makeGlyphs()
@@ -120,7 +129,7 @@ auto writeSpan(Renderer &r, auto quadsIt, WPt pos, std::u16string_view strView, 
 		if(!gly)
 		{
 			//log.info("no glyph for:{:X}", c);
-			pos.x += spaceSize;
+			pos.x += blankAdvance(c, spaceSize);
 			continue;
 		}
 		auto &[glyph, metrics] = *gly;
