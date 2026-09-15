@@ -9,28 +9,49 @@
 
 ## 收录情况
 
-| 平台 | 应用 | 游戏 | 金手指 |
-|---|---|---:|---:|
-| FC  | NES.emu | 862 | 12,627 |
-| GBA | GBA.emu | 989 | 33,407 |
-| GB/GBC | GBC.emu | 1,322 | 22,938 |
-| MD  | MD.emu | 133 | 27,048 |
-| SFC | Snes9x（含 1.43） | 216 | 4,399 |
-| SS  | Saturn.emu | 83 | 1,500 |
-| 合计 | | 3,605 | 101,919 |
+| 平台 | 应用 | 游戏 | 金手指 | 资源大小 |
+|---|---|---:|---:|---:|
+| FC  | NES.emu | 2,343 | 51,709 | 2.15 MB |
+| GBA | GBA.emu | 1,491 | 39,796 | 1.77 MB |
+| GB/GBC | GBC.emu | 1,959 | 39,436 | 1.46 MB |
+| MD  | MD.emu | 1,175 | 62,038 | 3.71 MB |
+| SFC | Snes9x（含 1.43） | 1,412 | 61,822 | 2.53 MB |
+| SS  | Saturn.emu | 250 | 2,734 | 0.27 MB |
+| 合计 | | 8,630 | 257,535 | 14.43 MB |
+
+名称汉化率：全中文 53.5%、中英混合 30.5%、仍为英文 16.0%
+（HP/MP/EXP 等约定俗成的缩写保留，不计为英文）。
 
 同一游戏的不同版本（地区版、汉化版、修正版）会合并为一条并去重，标题后用 `｜` 标出版本来源，
 因此「游戏」数少于原始条目数，但每个条目的金手指更全。
 
 ## 生成
 
+首次生成（需要原始金手指 JSON 目录）：
+
 ```sh
 python3 tools/build-cheat-db.py <金手指JSON目录> --out-root . \
     [--libretro-gb <libretro GB/GBC TSV 目录>]
 ```
 
+用 libretro-database 扩充已生成的库（原始 JSON 未提交，因此此脚本直接
+读回已编译的 `cheats.db` 再合并写出；可重复执行，重复条目不会累加）：
+
+```sh
+git clone --depth 1 https://github.com/libretro/libretro-database
+python3 tools/expand-cheat-db.py libretro-database --out-root . [--dry-run]
+```
+
 脚本会把结果写进各应用的 `res/android/assets/cheats.db`，
 编译 APK 时随资源打包，运行时无需联网。
+
+`tools/cheat_i18n.py` 负责英文（及少量德文）金手指名的中译：先按
+「Infinite X」「Max X」「X Modifier」「Start with N X」等句式模板翻译，
+模板不匹配时才退回逐词替换；仍像整句英文的保持原文，避免半中半英读不通。
+
+仅为 6 个有金手指引擎（`newCheat()`）的内核生成，其余模拟器没有金手指功能，
+生成了也无处导入。Master System 的码走 Genesis Plus GX 的 8 位
+`xxAAAA:DD` 形式，与 MD 的形式不同且库内无法区分系统，因此未收录 `.sms`。
 
 ## 代码格式
 
@@ -52,6 +73,8 @@ python3 tools/build-cheat-db.py <金手指JSON目录> --out-root . \
 ## 来源与授权
 
 - FC / GBA / MD / SFC / SS 及部分 GB/GBC：用户提供的金手指附件，原始压缩包未提交。
+- 六个平台的扩充部分：[libretro-database](https://github.com/libretro/libretro-database)
+  （提交 `92a7c5adf8c8362d7b88a35042f0211ae3d88316`，CC BY-SA 4.0）。
 - GB/GBC 补充部分：[libretro-database](https://github.com/libretro/libretro-database)
   （提交 `92a7c5adf8c8362d7b88a35042f0211ae3d88316`，CC BY-SA 4.0）。
   授权全文与署名随 `GBC.emu/res/android/assets/cheats-LICENSE.txt`、`cheats-ATTRIBUTION.txt` 一起打包进 APK。
