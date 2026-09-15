@@ -1,0 +1,15 @@
+本应用内置金手指库 (cheats.db) 的 Game Boy / Game Boy Color 部分改编自
+libretro-database 的贡献者所提供的数据。
+
+Game Boy / Game Boy Color cheat data adapted from libretro-database contributors.
+https://github.com/libretro/libretro-database
+Revision 92a7c5adf8c8362d7b88a35042f0211ae3d88316
+License: CC BY-SA 4.0 (full text in cheats-LICENSE.txt)
+
+改动 / Changes: 仅保留内核支持的原生代码，去重，转换为 EXCHTDB1 二进制格式，
+并将英文金手指名称尽量翻译为中文。
+Selected supported native codes, removed duplicates, converted to the EXCHTDB1
+binary format, and translated cheat descriptions into Chinese where possible.
+
+其余平台 (FC / GBA / MD / SFC / SS) 的数据来自用户提供的金手指附件。
+Data for the other platforms comes from the user-supplied cheat archive.

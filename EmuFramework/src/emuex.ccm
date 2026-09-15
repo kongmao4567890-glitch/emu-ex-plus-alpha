@@ -21,6 +21,7 @@ module;
 #include <emuframework/Option.hh>
 #include <emuframework/EmuOptions.hh>
 #include <emuframework/AppKeyCode.hh>
+#include <emuframework/CheatDatabase.hh>
 #include <emuframework/Cheats.hh>
 #include <emuframework/ButtonConfigView.hh>
 #include <emuframework/LoadProgressView.hh>
@@ -157,6 +158,9 @@ export namespace EmuEx
 	using EmuEx::BaseEditCheatView;
 	using EmuEx::BaseEditCheatsView;
 	using EmuEx::CheatsView;
+	using EmuEx::CheatDatabase;
+	using EmuEx::LocalCheatsView;
+	using EmuEx::LocalCheatGameView;
 
 	#ifdef MDFN_UTILS
 	using EmuEx::toMDFNSurface;

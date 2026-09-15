@@ -104,13 +104,24 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 	}
 	else
 	{
-		auto a = parseHex(desc.str);
+		// accepts "addr", "addr:value" and "addr:value:compare" in hex
+		auto str = desc.str;
+		auto a = parseHex(str);
 		if(a > 0xFFFF)
 		{
 			app.postMessage(true, "Invalid address");
 			return false;
 		}
-		cheatPtr->codes.emplace_back(a, 0, -1, 0);
+		unsigned v{};
+		int comp{-1};
+		std::string_view sv{str};
+		if(auto pos = sv.find(':'); pos != std::string_view::npos)
+		{
+			v = parseHex(str + pos + 1) & 0xFF;
+			if(auto pos2 = sv.find(':', pos + 1); pos2 != std::string_view::npos)
+				comp = int(parseHex(str + pos2 + 1) & 0xFF);
+		}
+		cheatPtr->codes.emplace_back(uint16(a), uint8(v), comp, 0);
 	}
 	syncCheats();
 	return true;

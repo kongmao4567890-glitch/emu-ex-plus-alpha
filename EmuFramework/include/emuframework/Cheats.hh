@@ -18,6 +18,7 @@
 #include <emuframework/EmuApp.hh>
 #include <emuframework/EmuAppHelper.hh>
 #include <emuframework/AppMeta.hh>
+#include <emuframework/CheatDatabase.hh>
 #include <emuframework/viewUtils.hh>
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/TableView.hh>
@@ -45,13 +46,14 @@ public:
 			{
 				return msg.visit(overloaded
 				{
-					[&](const ItemsMessage&) -> ItemReply { return 1 + cheats.size(); },
+					[&](const ItemsMessage&) -> ItemReply { return headerItems() + cheats.size(); },
 					[&](const GetItemMessage& m) -> ItemReply
 					{
 						if(m.idx == 0)
 							return &edit;
-						else
-							return &cheats[m.idx - 1];
+						if(hasLocalDb && m.idx == 1)
+							return &local;
+						return &cheats[m.idx - headerItems()];
 					},
 				});
 			}
@@ -64,8 +66,17 @@ public:
 				auto editCheatsView = AppMeta::makeEditCheatsView(attachParams(), *this);
 				pushAndShow(std::move(editCheatsView), e);
 			}
+		},
+		local
+		{
+			"本地金手指库", attach,
+			[this](const Input::Event& e)
+			{
+				pushAndShow(makeView<LocalCheatsView>([this]{ onCheatsChanged(); }), e);
+			}
 		}
 	{
+		hasLocalDb = CheatDatabase::exists(appContext());
 		loadCheatItems();
 	}
 
@@ -78,8 +89,11 @@ public:
 	}
 
 protected:
-	TextMenuItem edit;
+	TextMenuItem edit, local;
 	std::vector<BoolMenuItem> cheats;
+	bool hasLocalDb{};
+
+	size_t headerItems() const { return hasLocalDb ? 2 : 1; }
 
 	void loadCheatItems()
 	{
