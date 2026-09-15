@@ -1,0 +1,15 @@
+Infinite lives (Dig Dug Only)	0:008-1BB-19E
+Start with 2 lives	0:02B-ACA-E66
+Start with 6 lives	0:06B-ACA-E66
+Start with 9 lives	0:09B-ACA-E66
+When Pookas are partially inflated, they don't shrink	0:004-50C-3BE
+1 pump kills monster instantly	0:046-D9C-E6E	0:043-9ED-E6E	0:047-8EB-E6E
+Start on level 2 (Dig Dug Only)	0:3EC-D9A-08A	0:02C-DAA-E62
+Start on level 4 (Dig Dug Only)	0:3EC-D9A-08A	0:04C-DAA-E62
+Infinite Lives	0:010396C4
+Door Always Open on New Dig Dug Mode	0:0103CFC1
+1 Hit to Blow up Bomb on Bosses	0:0100EDC1
+Level Modifier	0:01002CC1
+Enemy auto-levitate code	0:016349C4
+Invincibility	0:010021C3	0:0100B4C1
+Invincibility	0:FA3-C1D-4C1

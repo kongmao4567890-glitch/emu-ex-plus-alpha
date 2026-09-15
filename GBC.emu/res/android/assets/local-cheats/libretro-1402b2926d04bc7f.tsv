@@ -1,0 +1,11 @@
+Start with 1 life	0:016-93F-E66
+Start with 5 lives	0:056-93F-E66
+Start with 9 lives	0:096-93F-E66
+Infinite lives	0:001-9BC-3BE
+Keep twin cars until you collect another twin icon	0:FA0-9DC-4C1
+All pick-ups act as slow-downs	0:3E5-62C-081	0:305-63C-A2E
+All pick-ups act as u-turns	0:3E5-62C-081	0:315-63C-A2E
+All pick-ups act as twin cars	0:3E5-62C-081	0:325-63C-A2E
+All pick-ups act as bombs	0:3E5-62C-081	0:335-63C-A2E
+All pick-ups act as shields	0:3E5-62C-081	0:345-63C-A2E
+All pick-ups do nothing	0:3E5-62C-081	0:355-63C-A2E

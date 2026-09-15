@@ -1,0 +1,31 @@
+Start with 1 life	0:015-EDF-E66
+Start with 5 lives	0:055-EDF-E66
+Start with 10 lives	0:0A5-EDF-E66
+Start with 15 lives	0:0F5-EDF-E66
+Infinite lives	0:C98-20F-7F6
+Jump 2x higher	0:0E0-94E-91A
+Jump 4x higher	0:070-94E-91A
+Start on round 10	0:164-D08-4C1	0:094-D18-916	0:004-D28-C4D
+Start on round 30	0:164-D08-4C1	0:1D4-D18-916	0:004-D28-C4D
+Start on round 50	0:164-D08-4C1	0:314-D18-916	0:004-D28-C4D
+Start on round 70	0:164-D08-4C1	0:454-D18-916	0:004-D28-C4D
+Start on round 90	0:164-D08-4C1	0:594-D18-916	0:004-D28-C4D
+Start on round 99	0:164-D08-4C1	0:624-D18-916	0:004-D28-C4D
+Infinite Lives	0:010900C4
+Invincibility	0:010002C4
+Hit Anywhere	0:00D-22E-C4A	0:18D-29E-08A
+Hit Anywhere Bosses	0:00C-05B-A29	0:00B-FCB-A29
+Get Items From Anywhere	0:C95-90B-91E	0:375-8FB-6EE	0:37D-5FD-A29	0:00D-56D-A29	0:00C-0BD-A29	0:00C-02D-A29
+One Hit Kill	0:AF8-B7B-19E
+Infinite Lives	0:00D-6FB-E6E
+Start With 99 Lives	0:990-01B-E66
+Unendlich Leben	0:012A10EE
+Unsichtbar	0:016D8384
+Unbesiegbar	0:01238384
+Invincibility against Enemies	0:1AB-99D-A22
+Invincibility against Projectiles	0:1A8-53A-A22
+Infinite Lives	0:008-1FF-19E
+Infinite Time	0:00A-6CF-3BE
+Infinite Time	0:011E00DC
+Choose any Starting Round on the Main Menu - Normal Levels	0:016301C2	0:010002C2
+Choose any Starting Round on the Main Menu - Expert Levels	0:016301C2	0:010802C2

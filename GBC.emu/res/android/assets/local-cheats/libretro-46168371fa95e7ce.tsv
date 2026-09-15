@@ -1,0 +1,22 @@
+Lose all your lives when you die	0:C3D-A0B-E61
+If you get hit you don't change characters until you are back at the map screen	0:C9D-FDB-4C1
+Invincible	0:3E0-81B-4CA
+Change soundtrack	0:002-1FB-3BE
+Start with 1 life	0:00E-899-F7E	0:00E-958-F7E
+Start with 9 lives	0:08E-899-F7E	0:08E-958-F7E
+Start with 15 lives	0:0EE-899-F7E	0:0EE-958-F7E
+Start with 99 lives	0:63E-899-F7E	0:63E-958-F7E
+Infinite lives	0:00D-9DB-3BE	0:21D-A0B-E61
+Each banana gives you mega lives [switch off when you have enough lives]	0:004-C6B-3BE	0:3E4-C0B-3B2
+Jump In Midair	0:3E4-B4A-08A
+Always Save Game At Level's End	0:C30-CBB-C41
+Get KONG Letters From Anywhere	0:FA5-FDA-A21	0:FA5-EEA-A21
+Infinite Lives	0:01096DC6
+Character Modifier	0:01004EC6
+Bananas Modifier	0:01006DC7
+Camera Modifier (When Jumping)	0:01009EC2
+Always Have Partner	0:01015DC6
+Level Modifier	0:01008AC5
+The 'K' Code	0:0103C1C0
+Invincible (Blinking)	0:01FF13C6
+Kill Enemies On Contact	0:3E5-99D-6EA	0:6D5-A5D-19B

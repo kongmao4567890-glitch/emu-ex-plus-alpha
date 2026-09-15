@@ -1,0 +1,35 @@
+Score Increases A Lot	0:1F3-C9A-F70
+Swap Over Next Shape to Current Shape by pressing the A Button	0:C37-C5A-081	0:B67-C6A-E60	0:587-C7A-5D4
+Swap Over Next Shape to Current Shape by pressing the B Button	0:C38-1EA-081	0:B68-1FA-E60	0:588-20A-5D4
+Swap Over Next Shape to Current Shape by pressing the Select Button	0:188-76A-081	0:3E8-77A-F74
+Block Modifier	0:010085AF
+Points Modifier	0:019989AF	0:01998AAF	0:01998BAF	0:01998CAF
+Lines Modifier	0:0109EAAC	0:0109E8AC	0:0109E9AC	0:0109EBAC	0:0109ECAC
+Level Modifier	0:010097AF
+Total Lines Modifier	0:019903BD	0:019904BD	0:019905BD	0:019906BD
+Computer Never Wins (Versus Mode)	0:010031AB
+Instant Win (Versus Mode)	0:0112D0AF
+Pieces Don't Fall	0:010081AF
+No Time (40 Lines)	0:010093AF	0:010094AF
+1 Line Win (40 Lines)	0:01008DAF
+Drop Piece to Clear Line	0:00A-8BA-3B5
+Disable Auto Descend	0:006-3FA-3BA
+Replace A-TYPE Music With The March of the Toreadors (From the original Tetris)	0:3DD-01B-3B6	0:4BC-2CB-913	0:4CC-31B-917	0:4CC-36B-D5B
+Replace A-TYPE Music With Unused Critical Music	0:3ED-01B-3B6	0:4BC-2CB-913	0:4BC-31B-917	0:4BC-36B-D5B
+Replace A-TYPE Music With Korobeiniki (Original Tetris 'Famous' A-TYPE)	0:57D-01B-3B6	0:64C-2CB-913	0:64C-31B-917	0:64C-36B-D5B
+Replace A-TYPE Music With Unused Loop	0:56D-01B-3B6	0:63C-2CB-913	0:63C-31B-917	0:63C-36B-D5B
+Start with Minutes in Ultra Mode	0:0193E69B
+Player Select Music Modifier	0:264-5CB-E6F
+Forced Drop Rate Easily (improvement)	0:376-D5A-C48
+Tetrimino Ascends (Turn off code to drop)	0:356-5DA-3BA
+Force Game Boy/Super Game Boy Mode	0:023-19E-E66
+Force Super Game Boy Mode If Playing In a Super Game Boy 2	0:1E1-82F-916
+Force Super Game Boy 2 Mode of played Using a Super Game Boy	0:1F1-6DF-912
+Force GB Mode In GBC Mode	0:F01-51F-6E9
+Force Glitch Mode	0:802-02F-C42
+Replace A-TYPE Music With Unused Song	0:BED-01B-3B6	0:CBC-2CB-913	0:CBC-31B-917	0:CBC-36B-D5B
+Always get ?? Piece	0:008-B6A-081	0:3E8-B7A-F78	0:008-B8A-5D4
+Next Piece Modifier	0:010084AF
+Game Speed Modifier	0:010096AF
+Keep next piece and stack displayed while paused	0:185-9DB-4CA
+Can choose a starting level up to level 20	0:145-55A-C4E

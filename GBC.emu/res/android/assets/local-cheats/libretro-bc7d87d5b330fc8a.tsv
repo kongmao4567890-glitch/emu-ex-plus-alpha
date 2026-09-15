@@ -1,0 +1,18 @@
+Screen doesn't blank in pause mode	0:CEE-B5E-D50	0:9EE-B7E-911
+Get 4 pills in a row or kill 1 virus to complete level	0:00B-E3D-B32
+No speed increase every 10 pills	0:C9A-5FD-E69
+Speed increase after every pill	0:01A-5ED-C42
+Speed increase after every 5 pills	0:05A-5ED-C42
+Always Get Pill Modifier	0:010013C2
+Pill Colour Modifier	0:010013C2
+Postion Of Pill Falling Modifier	0:010013C3
+Drop Capsule Anywhere To Clear Level	0:18A-3AD-6EA	0:3EB-E2D-6EA
+Cannot See Next Pill	0:A91-D5E-4C3	0:114-38C-6EE
+Selected Pill Always Appears	0:3E1-C9E-6E9	0:001-CBE-087	0:001-CAE-5D4
+Press Down To Descend Pill	0:002-3CE-19E
+Always Get The Same Pill	0:FA1-CCE-4C1
+OFF-In Game Music Modifier	0:000-14C-F76
+Virus Level Menu Music Modifier	0:0149E69D
+Speed Menu Music Modifier	0:0141E69F
+Music Does Not Stop When Paused	0:00E-B9E-E6E
+Access Lost 1 Player VS COM Game Select	0:145-97F-D5A

@@ -1,0 +1,10 @@
+Drop Pieces To Clear Line	0:001-B9D-3B5
+Skip Intro Screen	0:004-13F-E69	0:FA3-EFF-D5D
+Replace OFF Music With Any Song	0:005-84E-195
+Music Modifier (Turn off to play selected song)	0:00A-549-915
+Replaces A-TYPE With Russian Dance Song 1, B-TYPE With Russian Dance 2, C-TYPE With Rocket Shootoff, And OFF With 2-Player Win Music	0:0E5-7EE-B36
+Replaces A-TYPE With High Score Theme, B-TYPE with Game B Clear, C-TYPE with Title Music, and OFF With Game Over Music	0:1B5-1AE-B36
+Replace Level-up Jingle With Unused level-up Jingle	0:084-F5D-E62
+Press Down To Descend Tetriminos	0:001-09D-19E
+Always Get The Same Piece	0:FA0-C1D-4C1
+Keep current and next pieces and stack displayed while paused	0:18C-89E-4CA

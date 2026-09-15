@@ -1,0 +1,5 @@
+Game Boy / Game Boy Color cheat data adapted from libretro-database contributors.
+https://github.com/libretro/libretro-database
+Revision 92a7c5adf8c8362d7b88a35042f0211ae3d88316
+License: CC BY-SA 4.0 (see LICENSE.libretro).
+Changes: selected supported native codes, removed duplicates, converted CHT to TSV.

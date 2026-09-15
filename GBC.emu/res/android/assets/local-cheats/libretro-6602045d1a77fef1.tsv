@@ -1,0 +1,30 @@
+Freeze Everything Except Timer	0:D90-38D-B3A
+Infinite time	0:002-199-19E
+Round starts with 10 seconds	0:103-1CD-80C
+Round starts with 30 seconds	0:303-1CD-80C
+Round starts with 50 seconds	0:503-1CD-80C
+Round starts with 75 seconds	0:753-1CD-80C
+Infinite energy	0:FA7-B0B-4C1
+Strart with very little energy	0:012-EAD-919
+Strart with 1/4 energy	0:4B2-EAD-919
+Strart with 1/2 energy	0:882-EAD-919
+Strart with 3/4 energy	0:B42-EAD-919
+Fierce tiger fury does no damage	0:00B-428-6E2
+Fierce tiger fury does more damage	0:88B-428-6E2
+Fierce tiger fury kills	0:FFB-428-6E2
+Fierce wind kick does no damage	0:00B-698-916
+Fierce wind kick does more damage	0:88B-698-916
+Fierce wind kick kills	0:FFB-698-916
+Fierce laser blade does no damage	0:00B-838-91E
+Fierce laser blade does more damage	0:88B-838-91E
+Fierce laser blade kills	0:FFB-838-91E
+Infinite Health	0:01FF5AC4
+Ultra Fast Speed	0:010035C4
+Stop Timer	0:01800AC4
+Hit Anywhere P1	0:22B-01B-7F6	0:C3B-00B-A21
+Disable Blocking P2	0:C35-18B-C41	0:C30-1CA-C41
+Invincibility P1	0:C90-D1A-E69	0:C3B-4CB-A21
+Player 1 Modifier	0:01002EC4
+Player 2 Modifier	0:010083C4
+Secret Street stage	0:010902C7
+Always fight at the unused stage	0:094-A6D-E62	0:024-A8D-E6A	0:C74-A9D-6EA

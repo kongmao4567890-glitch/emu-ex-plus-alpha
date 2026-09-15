@@ -1,0 +1,14 @@
+Infinite lives	0:001-4FB-3BA
+Can't drop a single tile (levels 1-5)	0:015-FAB-E66
+Can drop 8 tiles (levels 1-5)	0:085-FAB-E66
+Can't drop a single tile (levels 6-10)	0:016-0CB-F7A
+Can drop 8 tiles (levels 6-10)	0:086-0CB-F7A
+Can't drop a single tile (levels 11-99)	0:016-18B-F7E
+Can drop 8 tiles (levels 11-99)	0:086-18B-F7E
+Press down to increase speed of tiles	0:FAD-91E-4C1
+Level 10	0:3E9-B4E-F71	0:0A9-B5E-F7E
+Level 20	0:3E9-B4E-F71	0:149-B5E-F7E
+Level 40	0:3E9-B4E-F71	0:289-B5E-F7E
+Level 80	0:3E9-B4E-F71	0:509-B5E-F7E
+Last level	0:3E9-B4E-F71	0:639-B5E-F7E
+Instantly Complete Wave	0:0100D5E9	0:0100D6E9	0:0100D7E9	0:0100D8E9	0:0100D9E9

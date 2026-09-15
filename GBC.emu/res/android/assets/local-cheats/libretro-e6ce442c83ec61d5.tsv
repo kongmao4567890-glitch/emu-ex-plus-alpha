@@ -1,0 +1,23 @@
+Start with 1 life	0:001-F0F-E62
+Start with 5 lives	0:041-F0F-E62
+Start with 10 lives	0:091-F0F-E62
+Infinite lives except against end-of-level enemies	0:A76-14E-19E
+Infinite lives against end- of-level enemies	0:A7D-7EE-19E
+Infinite energy (display will show 1 pt. on level 1 &amp; 6 pts. on all others)	0:EA1-E1E-081
+Start with 1/2x energy	0:048-03F-C4A
+Invincible to end-of-level bullets	0:EAC-2DE-081
+Invincible to end-of-level enemies	0:EAB-E9E-081
+All objects freeze and become harmless gizmos (Except spikes and end-of-level enemies)	0:211-D5E-D5D
+Suitcases can only take 1 pt. of damage before disappearing	0:014-02B-F7E
+Suitcases can take 10 pts of damage before disappearing	0:0A4-02B-F7E
+Suitcases can take 20 pts damage	0:144-02B-F7E
+Suitcases invulnerable to left sides of spikes	0:18F-7EF-4CA
+Suitcases invulnerable to top of spikes	0:18C-B5F-4CA
+Suitcases invulnerable to right sides of spikes	0:180-09E-4CA
+Infinite Health	0:0108C6C0
+Infinite Lives	0:0102C5C0
+Invincibility	0:0102CBC0
+Unendlich Leben	0:0124A2EE
+Unendlich Gesundheit	0:01252AEE
+Invulnerability Against Tall Gremlins	0:18A-7FA-6EA
+Levitate & walk in air	0:0101C4C0

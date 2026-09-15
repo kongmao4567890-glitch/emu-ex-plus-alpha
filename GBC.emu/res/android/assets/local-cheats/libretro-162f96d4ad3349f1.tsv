@@ -1,0 +1,35 @@
+Keep stack displayed while paused	0:CEC-30E-C45
+Keep current and next pieces displayed while paused	0:D9C-53E-D5D
+Only piece 1 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:000-65D-087
+Only piece 2 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:040-65D-087
+Only piece 3 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:080-65D-087
+Only piece 4 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:0C0-65D-087
+Only piece 5 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:100-65D-087
+Only piece 6 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:140-65D-087
+Only piece 7 will appear	0:000-63D-6E9	0:3E0-64D-5D0	0:180-65D-087
+Need 1 line to finish game B	0:01A-8BE-7FE
+Need 10 lines to finish game B	0:10A-8BE-7FE
+Immunity from other player's Tetrises (2 Player)	0:00C-83F-197
+When the other player gets a double or better, player with Game Genie gets 4 lines added to his screen (makes game more difficult for that player)  (2 Player)	0:3EC-86F-2AA	0:04C-87F-7F0
+Piece Modifier	0:010103C2
+Pieces Rotate Very Fast	0:010080FF
+Always Get Straight Pieces	0:010903C2
+Always Get Square Pieces	0:010C03C2
+Get 10 000 Extra Points Each Time You Get Any Points	0:01FFA1C0
+No Piece Display Box Forever	0:01FF11C2
+Infinite Time Choosing Placements	0:011201C2
+Altered Music	0:01FFA3DF	0:01FFB3DF
+Drop Pieces To Clear Line	0:001-5ED-3B5
+Skip Intro Screen	0:003-96F-E69	0:013-98F-081	0:FA3-72F-D5D
+Replace OFF Music with any song	0:005-20E-195
+Game Over Music is crazy after the normal song ends	0:03C-199-E6A
+Skip Copyright Screen	0:063-8FF-7FE
+Start at VS Game Select	0:163-8FF-7FE
+Start at Rocket Shootoff Cutscene	0:263-8FF-7FE
+Almost Any Value Messes Up The Music	0:22B-0F9-91A
+Glitched Graphics	0:044-0BF-F76
+Press down To descend Tetriminos	0:000-AED-19E
+Always Get The Same Piece	0:FA0-66D-4C1
+Keep current and next pieces and stack displayed while paused	0:18C-2EE-4CA
+Music Modifier	0:012391A9
+Replaces A-TYPE with High Score Theme, B-TYPE with Game B Clear, C-TYPE with Title Music, and OFF with Game Over Music	0:1B5-1AE-B36

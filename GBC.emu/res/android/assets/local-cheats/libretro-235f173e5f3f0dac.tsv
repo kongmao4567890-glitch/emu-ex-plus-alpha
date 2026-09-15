@@ -1,0 +1,67 @@
+Player one starts with very little energy	0:013-F89-2AB
+Player one starts with 1/4 energy	0:1F3-F89-2AB
+Player one starts with 1/2 energy	0:3A3-F89-2AB
+Player one starts with 3/4 energy	0:523-F89-2AB
+Player one starts with more energy	0:FF3-F89-2AB
+Player two starts with very little energy	0:013-FF9-2AB
+Player two starts with 1/4 energy	0:1F3-FF9-2AB
+Player two starts with 1/2 energy	0:3A3-FF9-2AB
+Player two starts with 3/4 energy	0:523-FF9-2AB
+Player two starts with more energy	0:FF3-FF9-2AB
+Start with  sec. on the timer	0:884-619-6E7	0:884-619-6E7	0:884-619-6E7	0:884-619-6E7
+Allows you to select a higher skill level	0:093-85A-F72
+Opponent can't win any normal rounds	0:00B-938-E6D
+Fireball doesn't do any damage	0:005-838-B3E
+Fireball does more damage	0:405-838-B3E
+Fireball kills	0:885-838-B3E
+Nobody takes damage from anything but throws/grabs	0:009-249-3B7
+Foot sweep doesn't do any damage	0:005-0B8-A2A
+Foot sweep does more damage	0:405-0B8-A2A
+Foot sweep kills	0:885-0B8-A2A
+Crouch punch doesn't do any damage	0:004-F78-A2A
+Crouch punch does more damage	0:404-F78-A2A
+Crouch punch kills	0:884-F78-A2A
+Normal upper cut doesn't do any damage	0:004-A78-A2A
+Normal upper cut does more damage	0:404-A78-A2A
+Normal upper cut kills	0:884-A78-A2A
+Straight punch doesn't do any damage	0:004-CF8-A2A
+Straight punch does more damage	0:404-CF8-A2A
+Straight punch kills	0:884-CF8-A2A
+Standong hack kick doesn't do any damage	0:004-BB8-C42
+Standong hack kick does more damage	0:404-BB8-C42
+Standong hack kick kills	0:884-BB8-C42
+Rolling throw doesn't do any damage	0:005-B58-A22
+Rolling throw does more damage	0:405-B58-A22
+Rolling throw kills	0:885-B58-A22
+Jumping straigh up and kicking doesn't do any damage	0:005-338-A2E
+Jumping straigh up and kicking does more damage	0:405-338-A2E
+Jumping straigh up and kicking kills	0:885-338-A2E
+Standing short kick doesn't do any damage	0:004-D98-C4A
+Standing short kick does more damage	0:404-D98-C4A
+Standing short kick kills	0:884-D98-C4A
+P1 Character Modifier	0:010200C0
+P2 Character Modifier	0:010000C1
+P2 Invincible	0:0120C0C1
+Messed-Up P1	0:0118E6C0
+Messed-Up P2	0:0118E6C1
+P1 Can Walk On Air	0:015A3BC0
+P1 Invincible	0:0120C0C0
+P1 Invincible	0:0170C0C0
+P1 Always Ryu	0:010200C0
+P2 Always Ryu	0:010200C1
+P1 Always Ken	0:010400C0
+P2 Always Ken	0:010400C1
+P1 Always Chun-Li	0:010600C0
+P2 Always Chun-Li	0:010600C1
+P1 Always Guile	0:010800C0
+P2 Always Guile	0:010800C1
+P1 Always Zangief	0:010A00C0
+P1 Always Blanka	0:010C00C0
+P2 Always Blanka	0:010C00C1
+P1 Always Balrog	0:010E00C0
+P2 Always Balrog	0:010E00C1
+P1 Always Sagat	0:011000C0
+P2 Always Sagat	0:011000C1
+P1 Always M. Bison	0:011200C0
+P2 Always M. Bison	0:011200C1
+Infinite Time	0:01092ADF

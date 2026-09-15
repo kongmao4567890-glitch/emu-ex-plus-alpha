@@ -1,0 +1,76 @@
+Unlimited Time	0:019961DA
+No Enemies	0:01FF00D1
+Enemies Fall From The Sky And Run Away	0:016313D1
+Infinite Continues	0:010902C0
+Unlimited Lives	0:010315DA
+Music Modifier	0:0100E8DF
+Score Modifier For Digits 1 &amp; 2 [00-99]	0:0100A2C0
+Score Modifier For Digits 3 &amp; 4 [00-99]	0:0100A1C0
+Score Modifier For Digits 5 &amp; 6 [00-99]	0:0100A0C0
+Invincibility	0:01F5D3C0
+Mario Slides	0:011003C2
+Always Have Star	0:01ECD3C0
+First Item Modifier	0:01281FC9
+Rest Of The Item Modifier	0:010076C9
+Automatically At End Of Level	0:01ECD2C0
+Hold A Or B For Repeated Jumps And Shots	0:010080FF
+Mid Jump	0:01070AC2
+Walk On Air/Helium Mario	0:010107C2
+Walk Backwards	0:012105C2
+X Position Modifier	0:010002C2
+Y Position Modifier	0:010001C2
+Play As Daisy [Don't Collect Power-Ups!]	0:012203C2
+Walk Upside Down	0:014105C2
+Play Behide the Scenery	0:018F04C2
+Mario Doesn't Slide	0:01030DC2
+Better Rising Code	0:010609C2
+Can't Run	0:01010FC2
+Walk Really Fast (Don't Run with B!!)	0:01020FC2
+White Mario	0:011004C2
+Wacky Speed Modifier	0:01040EC2
+Mario Action	0:0100B3FF
+Pause Modifier	0:0100B2FF
+Some Sprites Move Reallly Fast	0:010511D1
+Some Sprites' X/Y Movement Are Reversed	0:010515D1
+Partial Level Modifier	0:010AE4FF
+Game Beaten Modifier	0:0100E1C0
+Disable Music	0:C9D-BD9-C49
+Always Speed 1 Music	0:008-73A-E69	0:008-89A-E69
+Always Speed 2 Music	0:188-70A-4CA	0:008-7DA-E69
+Enable Level Select	0:C34-AAF-A21	0:004-D3F-F7F
+Infinite lives	0:21C-53E-4C1
+Start with 2 lives	0:01D-49C-E62
+Start with 6 lives	0:05D-49C-E62
+Start with 10 lives	0:09D-49C-E62
+Infinite time (switch off at end of stage to go on)	0:008-60A-E6E
+Always have power ball	0:00A-17B-C49
+Fall much slower	0:189-B3B-4CA
+Stay as large Mario	0:00B-8EB-E69
+Run thru all objects	0:18A-B1E-2AA
+Part Of Head Floating	0:01670CC0
+Game Skips Some Music	0:01FF92DF
+Power-ups Trapped	0:010298D1
+Can't Get Powerups	0:010197D1
+Baddies &amp; Some Objects Can Be Moved [Use On/Off]	0:019613D1
+Disable 'A' Button	0:010180FF
+Jump In Midair	0:189-AEB-6EA	0:009-C2B-2A1	0:009-C9B-4C5	0:009-D8B-80E	0:009-E4B-C4A	0:FA9-E7B-4C1	0:C9B-75B-809
+Power Ball Hits Anywhere	0:000-48D-A21	0:E10-49D-5DE	0:E50-4AD-5DE	0:000-4BD-5DE
+High Points Modifier (00-99)	0:0100A1C0
+Score Modifier For Digits 1 & 2 (00-99)	0:0100A2C0
+Score Modifier For Digits 3 & 4 (00-99)	0:0100A1C0
+Score Modifier For Digits 5 & 6 (00-99)	0:0100A0C0
+Character Modifier	0:012A03C2
+Walk Really Fast	0:01020FC2
+Enemies Die When They Touch You	0:189-3FF-6EA
+Invulnerability	0:189-45F-2AA
+Enable Hard Mode	0:012-16F-E6A
+Enable Stage Select With Hard Mode	0:022-16F-E6A
+Jump Maximum Running Height While Standing	0:009-E6B-E62
+Jump As High As You Want; Press A to Descend	0:179-67B-802
+Freeze Enemies/Powerups	0:14C-FAD-6E2
+Bonus Game Speed Is Slower Than Usual	0:10A-D0A-E66
+Bonus Game Speed Is Even Slower Than Usual	0:25A-D0A-E66
+Bonus Game Speed Is Much Slower Than Usual	0:63A-D0A-E66
+Bonus Game Speed Is Faster Than Usual	0:02A-D0A-E66
+Bonus Game Speed Is Maximum Speed	0:01A-D0A-E66
+Bonus Game Speed Is Stopped	0:00A-D0A-E66

@@ -1,0 +1,12 @@
+Enabler To Boot Game	0:01FF02C0	0:01FF03C0	0:01FF04C0	0:01FF05C0	0:01FF06C0
+Infinite Health	0:010F13C5
+Infinite Lives	0:010254C7
+Invincible	0:010011C5
+Timer Always 600 (Infinite Time)	0:010150C7	0:010651C7
+Ultra Invincibility	0:010118C5
+Infinite Burn Mode Meter	0:010017C5
+Infinite Hearts	0:016353C7
+All Bosses Die With 1 Hit	0:010013CD
+Bosses Never Die	0:010F13CD
+Dracula Dies With 1 Hit	0:010013C9
+Dracula Never Dies	0:010F13C9

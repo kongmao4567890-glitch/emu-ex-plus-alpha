@@ -1,0 +1,30 @@
+Infinite lives	0:00C-D6F-3BE
+Start with 2 lives	0:015-D0F-E62
+Start with 6 lives	0:055-D0F-E62
+Start with 10 lives	0:095-D0F-E62
+When you pick up a power-up, go straight to max power	0:3EF-65E-191	0:04F-66E-F7E
+Bullets are mega-powerful, almost invisible, when you pick up a power-up	0:3EF-65E-191	0:0BF-66E-F7E
+No loss of power-ups on dying	0:006-45E-C41
+Stay on same level	0:00D-EEF-3BA
+Start on stage 2	0:025-0AF-E6E
+Start on stage 3	0:035-0AF-E6E
+Start on stage 4	0:045-0AF-E6E
+Start on stage 5	0:055-0AF-E6E
+Start on stage 6	0:065-0AF-E6E
+Infinite Lives	0:010295CF
+Upgraded Gun	0:010121CA
+255 Lives	0:FF5-D0F-E62
+Invincible	0:010568CA
+Max Weapon Power	0:010521CA
+Text Stays Onscreen, Slow Auto-Fire	0:010151CA
+Invulnerability	0:009-E7F-E6E
+Title Screen Music Modifier	0:011B80AF
+Hit Anywhere	0:3E8-B1E-4CA
+Start On Second Quest	0:FC1-6BF-2A5
+Start On Second Quest Stage 2	0:025-39F-E6E
+Start On Second Quest Stage 3	0:035-39F-E6E
+Start On Second Quest Stage 4	0:045-39F-E6E
+Start On Second Quest Stage 5	0:055-39F-E6E
+Start On Second Quest Stage 6	0:065-39F-E6E
+Set Initial High Score To 00000000	0:001-69F-E62
+Set Initial High Score To 00900000	0:091-69F-E62

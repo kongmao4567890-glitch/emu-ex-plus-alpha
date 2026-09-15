@@ -1,0 +1,34 @@
+No Continues	0:001-57F-F72
+1 Continue	0:011-57F-F72
+3 Continues	0:031-57F-F72
+9 Continues	0:091-57F-F72
+15 Continues	0:0F1-57F-F72
+Infinite Continues	0:00D-ABF-3BE
+Much Faster Timer	0:02C-55B-E6E
+No Timer	0:00C-55B-E6E
+Timer Starts At 30	0:2C3-39D-800
+Timer Starts At 40	0:3C3-39D-800
+Timer Starts At 50	0:4C3-39D-800
+Timer Starts At 60	0:5C3-39D-800
+Infinite Energy	0:009-48B-91D
+Player Can't Move From Floor	0:006-2EB-3B7	0:000-1FA-3B7
+Complete Round 1 & Go To Round 3	0:3E1-79E-4CA	0:031-7AE-A2A	0:E01-7BE-2A9
+Complete Round 1 & Go To Round 4	0:3E1-79E-4CA	0:041-7AE-A2A	0:E01-7BE-2A9
+Computer Can't Move From Floor	0:003-279-19E	0:003-249-19E
+Normal Punches Do More Damage	0:F40-E89-2AE
+Uppercuts Do Less Damage	0:311-009-3B9
+Back Throws Do Less Damage	0:311-3A9-E69
+Special Moves (Projectiles) Do More Damage	0:F41-5A9-E60
+20 Second Clock	0:1C3-39D-800
+Punches Do No Damage	0:000-E89-2AE
+Fierce Damage	0:FF0-E89-2AE
+Uppercuts Do No Damage	0:001-009-3B9
+Uppercuts Do Fierce Damage	0:FF1-009-3B9
+Back Throws Do No Damage	0:001-5A9-E60
+Back Throws Do Fierce Damage	0:FF1-5A9-E60
+Special Projectiles Do No Damage	0:001-5A9-E60
+Special Projectiles Do Fierce Damage	0:FF1-5A9-E60
+When You Are Scorpion Everybody You Fight Will Have The Effects of Jade	0:300-5F9-08C
+Morph	0:458-888-ABA
+Jump Really High	0:620-02A-34C
+Can't Jump High	0:660-02A-34C

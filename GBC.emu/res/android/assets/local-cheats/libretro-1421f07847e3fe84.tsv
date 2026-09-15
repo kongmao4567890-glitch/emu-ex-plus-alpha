@@ -1,0 +1,488 @@
+Infinite Money	0:010F4ED8	0:01424FD8	0:013F50D8
+Have All Badges	0:01FF57D8	0:01FF58D8
+Seen All Pok&eacute;mon On Pok&eacute;Dex	0:010F99DE	0:01FF9ADE	0:01FF9BDE	0:01FF9CDE	0:01FF9DDE	0:01FF9EDE	0:01FF9FDE	0:01FFA0DE	0:01FFA1DE	0:01FFA2DE	0:01FFA3DE	0:01FFA4DE	0:01FFA5DE	0:01FFA6DE	0:01FFA7DE	0:01FFA8DE	0:01FFA9DE	0:01FFAADE	0:01FFABDE	0:01FFACDE	0:01FFADDE	0:01FFAEDE	0:01FFAFDE	0:01FFB0DE	0:01FFB1DE	0:01FFB2DE	0:01FFB3DE	0:01FFB4DE	0:01FFB5DE	0:01FFB6DE	0:01FFB7DE	0:01FFB8DE	0:01FFB9DE	0:01FFBADE	0:01FFBBDE	0:01FFBCDE	0:01FFBDDE	0:01FFBEDE	0:01FFBFDE	0:01FFC0DE	0:01FFC1DE	0:01FFC2DE	0:01FFC3DE	0:01FFC4DE	0:01FFC5DE	0:01FFC6DE	0:01FFC7DE	0:01FFC8DE	0:01FFC9DE	0:01FFCADE	0:01FFCBDE	0:01FFCCDE	0:01FFCDDE	0:01FFCEDE	0:01FFCFDE	0:01FFD0DE	0:01FFD1DE	0:01FFD2DE	0:01FFD3DE	0:01FFD4DE	0:01FFD5DE	0:01FFD6DE	0:01FFD7DE	0:910FD8DE
+Enemy Level Modifier (In Battle)	0:010013D2
+1-Hit Enemy Kills (In Battle)	0:010017D2
+Pok&eacute;ball Quantity Modifier	0:0100D7D8
+Pok&eacute;ball Mod Slot 1	0:0100D8D8
+Pok&eacute;ball Mod Slot 2	0:0100DAD8
+Pok&eacute;ball Mod Slot 3	0:0100DCD8
+Pok&eacute;ball Mod Slot 4	0:0100DED8
+Pok&eacute;ball Mod Slot 5	0:0100E0D8
+Pok&eacute;ball Mod Slot 6	0:0100E2D8
+Pok&eacute;ball Mod Slot 7	0:0100E4D8
+Pok&eacute;ball Mod Slot 8	0:0100E6D8
+Pok&eacute;ball Mod Slot 9	0:0100E8D8
+Pok&eacute;ball Mod Slot 10	0:0100EAD8
+Pok&eacute;ball Mod Slot 11	0:0100ECD8
+Pok&eacute;ball Mod Slot 12	0:0100EED8
+Max Pok&eacute;balls Slot 1	0:0163D7D8
+Max Pok&eacute;balls Slot 2	0:0163D9D8
+Max Pok&eacute;balls Slot 3	0:0163DBD8
+Max Pok&eacute;balls Slot 4	0:0163DDD8
+Max Pok&eacute;balls Slot 5	0:0163DFD8
+Max Pok&eacute;balls Slot 6	0:0163E1D8
+Max Pok&eacute;balls Slot 7	0:0163E3D8
+Max Pok&eacute;balls Slot 8	0:0163E5D8
+Max Pok&eacute;balls Slot 9	0:0163E7D8
+Max Pok&eacute;balls Slot 10	0:0163E9D8
+Max Pok&eacute;balls Slot 11	0:0163EBD8
+Max Pok&eacute;balls Slot 12	0:0163EDD8
+Total Item Number Modifier	0:010092D8
+Item Mod Slot 1	0:010193D8
+Item Mod Slot 2	0:010095D8
+Item Mod Slot 3	0:010097D8
+Item Mod Slot 4	0:010099D8
+Item Mod Slot 5	0:01009BD8
+Item Mod Slot 6	0:01009DD8
+Item Mod Slot 7	0:01009FD8
+Item Mod Slot 8	0:0100A1D8
+Item Mod Slot 9	0:0100A3D8
+Item Mod Slot 10	0:0100A5D8
+Item Mod Slot 11	0:0100A7D8
+Item Mod Slot 12	0:0100A9D8
+Item Mod Slot 13	0:0100ABD8
+Item Mod Slot 14	0:0100ADD8
+Item Mod Slot 15	0:0100AFD8
+Item Mod Slot 16	0:0100B1D8
+Item Mod Slot 17	0:0100B3D8
+Item Mod Slot 18	0:0100B5D8
+Item Mod Slot 19	0:0100B7D8
+Item Mod Slot 20	0:0100B9D8
+Max Item Slot 1	0:016394D8
+Max Item Slot 2	0:016396D8
+Max Item Slot 3	0:016398D8
+Max Item Slot 4	0:01639AD8
+Max Item Slot 5	0:01639CD8
+Max Item Slot 6	0:01639ED8
+Max Item Slot 7	0:0163A0D8
+Max Item Slot 8	0:0163A2D8
+Max Item Slot 9	0:0163A4D8
+Max Item Slot 10	0:0163A6D8
+Max Item Slot 11	0:0163A8D8
+Max Item Slot 12	0:0163AAD8
+Max Item Slot 13	0:0163ACD8
+Max Item Slot 14	0:0163AED8
+Max Item Slot 15	0:0163B0D8
+Max Item Slot 16	0:0163B2D8
+Max Item Slot 17	0:0163B4D8
+Max Item Slot 18	0:0163B6D8
+Max Item Slot 19	0:0163B8D8
+Max Item Slot 20	0:0163BAD8
+Catch Any Pokemon In The Wild	0:010104D2
+Pok&eacute;mon Modifier	0:0100D8DC
+Skill Modifier [1st Position]	0:0100E1DC
+Skill Modifier [2nd Position]	0:0100E2DC
+Skill Modifier [3rd Position]	0:0100E3DC
+Skill Modifier [4th Position]	0:0100E4DC
+HP Modifier [Smaller]	0:010001DD
+HP Modifier [Smaller]	0:010002DD
+Trainer ID# Modifier	0:0100E5DC	0:0100E6DC
+Exp. Modifier	0:0100E7DC	0:0100E8DC	0:0100E9DC
+Infinite PP [1st Position]	0:01FFF6DC
+Infinite PP [2nd Position]	0:01FFF7DC
+Infinite PP [3rd Position]	0:01FFF8DC
+Infinite PP [4th Position]	0:01FFF9DC
+Level Modifier	0:0100FEDC
+Max HP Modifier [Larger]	0:010003DD
+Max HP Modifier [Smaller]	0:010004DD
+Max Attack Modifier [Larger]	0:010005DD
+Max Attack Modifier [Smaller]	0:010006DD
+Max Defense Modifier [Larger]	0:010007DD
+Max Defense Modifier [Smaller]	0:010008DD
+Max Special Attack [Larger]	0:010009DD
+Max Special Attack [Smaller]	0:01000ADD
+Max Special Defense [Larger]	0:01000BDD
+Max Special Defense [Smaller]	0:01000CDD
+Max Speed [Larger]	0:01000DDD
+Max Speed [Smaller]	0:01000EDD
+Pok&eacute;mon Modifier	0:0100D9DC
+Skill Modifier [1st Position]	0:010011DD
+Skill Modifier [2nd Position]	0:010012DD
+Skill Modifier [3rd Position]	0:010013DD
+Skill Modifier [4th Position]	0:010014DD
+HP Modifier [Larger]	0:010031DD
+HP Modifier [Smaller]	0:010032DD
+Trainer ID# Modifier	0:010015DD	0:010016DD
+Exp. Modifier	0:010017DD	0:010018DD	0:010019DD
+Infinite PP [1st Position]	0:01FF26DD
+Infinite PP [2nd Position]	0:01FF27DD
+Infinite PP [3rd Position]	0:01FF28DD
+Infinite PP [4th Position]	0:01FF29DD
+Level Modifier	0:01002EDD
+Max HP Modifier [Larger]	0:010033DD
+Max HP Modifier [Smaller]	0:010034DD
+Max Attack Modifier [Larger]	0:010035DD
+Max Attack Modifier [Smaller]	0:010036DD
+Max Defense Modifier [Larger]	0:010037DD
+Max Defense Modifier [Smaller]	0:010038DD
+Max Special Attack [Larger]	0:010039DD
+Max Special Attack [Smaller]	0:01003ADD
+Max Special Defense [Larger]	0:01003BDD
+Max Special Defense [Smaller]	0:01003CDD
+Max Speed [Larger]	0:01003DDD
+Max Speed [Smaller]	0:01003EDD
+Pok&eacute;mon Modifier	0:0100DADC
+Skill Modifier [1st Position]	0:010041DD
+Skill Modifier [2nd Position]	0:010042DD
+Skill Modifier [3rd Position]	0:010043DD
+Skill Modifier [4th Position]	0:010044DD
+HP Modifier [Larger]	0:010061DD
+HP Modifier [Smaller]	0:010062DD
+Trainer ID# Modifier	0:010045DD	0:010046DD
+Exp. Modifier	0:010047DD	0:010048DD	0:010049DD
+Infinite PP [1st Position]	0:01FF56DD
+Infinite PP [2nd Position]	0:01FF57DD
+Infinite PP [3rd Position]	0:01FF58DD
+Infinite PP [4th Position]	0:01FF59DD
+Level Modifier	0:01005EDD
+Max HP Modifier [Larger]	0:010063DD
+Max HP Modifier [Smaller]	0:010064DD
+Max Attack Modifier [Larger]	0:010065DD
+Max Attack Modifier [Smaller]	0:010066DD
+Max Defense Modifier [Larger]	0:010067DD
+Max Defense Modifier [Smaller]	0:010068DD
+Max Special Attack [Larger]	0:010069DD
+Max Special Attack [Smaller]	0:01006ADD
+Max Special Defense [Larger]	0:01006BDD
+Max Special Defense [Smaller]	0:01006CDD
+Max Speed [Larger]	0:01006DDD
+Max Speed [Smaller]	0:01006EDD
+Pok&eacute;mon Modifier	0:0100DBDC
+Skill Modifier [1st Position]	0:010071DD
+Skill Modifier [2nd Position]	0:010072DD
+Skill Modifier [3rd Position]	0:010073DD
+Skill Modifier [4th Position]	0:010074DD
+HP Modifier [Longer]	0:010091DD
+HP Modifier [Smaller]	0:010092DD
+Trainer ID# Modifier	0:010075DD	0:010076DD
+Exp. Modifier	0:010077DD	0:010078DD	0:010079DD
+Infinite PP [1st Position]	0:01FF86DD
+Infinite PP [2nd Position]	0:01FF87DD
+Infinite PP [3rd Position]	0:01FF88DD
+Infinite PP [4th Position]	0:01FF89DD
+Level Modifier	0:01008EDD
+Max HP Modifier [Larger]	0:010093DD
+Max HP Modifier [Smaller]	0:010094DD
+Max Attack Modifier [Larger]	0:010095DD
+Max Attack Modifier [Smaller]	0:010096DD
+Max Defense Modifier [Larger]	0:010097DD
+Max Defense Modifier [Smaller]	0:010098DD
+Max Special Attack [Larger]	0:010099DD
+Max Special Attack [Smaller]	0:01009ADD
+Max Special Defense [Larger]	0:01009BDD
+Max Special Defense [Smaller]	0:01009CDD
+Max Speed [Larger]	0:01009DDD
+Max Speed [Smaller]	0:01009EDD
+Pok&eacute;mon Modifier	0:0100DCDC
+Skill Modifier [1st Position]	0:0100A1DD
+Skill Modifier [2nd Position]	0:0100A2DD
+Skill Modifier [3rd Position]	0:0100A3DD
+Skill Modifier [4th Position]	0:0100A4DD
+HP Modifier [Larger]	0:0100C1DD
+HP Modifier [Smaller]	0:0100C2DD
+Trainer ID# Modifier	0:0100A5DD	0:0100A6DD
+Exp. Modifier	0:0100A7DD	0:0100A8DD	0:0100A9DD
+Infinite PP [1st Position]	0:01FFB6DD
+Infinite PP [2nd Position]	0:01FFB7DD
+Infinite PP [3rd Position]	0:01FFB8DD
+Infinite PP [4th Position]	0:01FFB9DD
+Level Modifier	0:0100BEDD
+Max HP Modifier [Larger]	0:0100C3DD
+Max HP Modifier [Smaller]	0:0100C4DD
+Max Attack Modifier [Larger]	0:0100C5DD
+Max Attack Modifier [Smaller]	0:0100C6DD
+Max Defense Modifier [Larger]	0:0100C7DD
+Max Defense Modifier [Smaller]	0:0100C8DD
+Max Special Attack [Larger]	0:0100C9DD
+Max Special Attack [Smaller]	0:0100CADD
+Max Special Defense [Larger]	0:0100CBDD
+Max Special Defense [Smaller]	0:0100CCDD
+Max Speed [Larger]	0:0100CDDD
+Max Speed [Smaller]	0:0100CEDD
+Pok&eacute;mon Modifier	0:0100DDDC
+Skill Modifier [1st Position]	0:0100D1DD
+Skill Modifier [2nd Position]	0:0100D2DD
+Skill Modifier [3rd Position]	0:0100D3DD
+Skill Modifier [4th Position]	0:0100D4DD
+HP Modifier [Larger]	0:0100F1DD
+HP Modifier [Smaller]	0:0100F2DD
+Trainer ID# Modifier	0:0100D5DD	0:0100D6DD
+Exp. Modifier	0:0100D7DD	0:0100D8DD	0:0100D9DD
+Infinite PP [1st Position]	0:01FFE6DD
+Infinite PP [2nd Position]	0:01FFE7DD
+Infinite PP [3rd Position]	0:01FFE8DD
+Infinite PP [4th Position]	0:01FFE9DD
+Level Modifier	0:0100EEDD
+Max HP Modifier [Larger]	0:0100F3DD
+Max HP Modifier [Smaller]	0:0100F4DD
+Max Attack Modifier [Larger]	0:0100F5DD
+Max Attack Modifier [Smaller]	0:0100F6DD
+Max Defense Modifier [Larger]	0:0100F7DD
+Max Defense Modifier [Smaller]	0:0100F8DD
+Max Special Attack [Larger]	0:0100F9DD
+Max Special Attack [Smaller]	0:0100FADD
+Max Special Defense [Larger]	0:0100FBDD
+Max Special Defense [Smaller]	0:0100FCDD
+Max Speed [Larger]	0:0100FDDD
+Max Speed [Smaller]	0:0100FEDD
+Your Starting Pokemon Will Be Level 10 (Instead of Level 5) (Only Works When You Pick The MIDDLE Pokeball)	0:0AC-E6B-F7E
+Your Starting Pokemon Will Be Level 20 (Instead of Level 5) (Only Works When You Pick The MIDDLE Pokeball)	0:14C-E6B-F7E
+Your Starting Pokemon Will Be Level 50 (Instead of Level 5) (Only Works When You Pick The MIDDLE Pokeball)	0:32C-E6B-F7E
+Start With Any Pokemon!!	0:01E591FB
+Start The Game With Any Pokemon You Want	0:97C-E5B-910
+Infinite Health	0:00D-94A-F77
+Pokémon Modifier	0:0100D8DC
+HP Modifier (Larger)	0:010001DD
+HP Modifier (Smaller)	0:010002DD
+Skill Modifier (1st Position)	0:0100E1DC
+Skill Modifier (2nd Position)	0:0100E2DC
+Skill Modifier (3rd Position)	0:0100E3DC
+Skill Modifier (4th Position)	0:0100E4DC
+Infinite PP (1st Position)	0:01FFF6DC
+Infinite PP (2nd Position)	0:01FFF7DC
+Infinite PP (3rd Position)	0:01FFF8DC
+Infinite PP (4th Position)	0:01FFF9DC
+Max HP Modifier (Larger)	0:010003DD
+Max HP Modifier (Smaller)	0:010004DD
+Max Attack Modifier (Larger)	0:010005DD
+Max Attack Modifier (Smaller)	0:010006DD
+Max Defense Modifier (Larger)	0:010007DD
+Max Defense Modifier (Smaller)	0:010008DD
+Max Special Attack (Larger)	0:010009DD
+Max Special Attack (Smaller)	0:01000ADD
+Max Special Defense (Larger)	0:01000BDD
+Max Special Defense (Smaller)	0:01000CDD
+Max Speed (Larger)	0:01000DDD
+Max Speed (Smaller)	0:01000EDD
+Pokémon Modifier	0:0100D9DC
+HP Modifier (Larger)	0:010031DD
+HP Modifier (Smaller)	0:010032DD
+Skill Modifier (1st Position)	0:010011DD
+Skill Modifier (2nd Position)	0:010012DD
+Skill Modifier (3rd Position)	0:010013DD
+Skill Modifier (4th Position)	0:010014DD
+Infinite PP (1st Position)	0:01FF26DD
+Infinite PP (2nd Position)	0:01FF27DD
+Infinite PP (3rd Position)	0:01FF28DD
+Infinite PP (4th Position)	0:01FF29DD
+Max HP Modifier (Larger)	0:010033DD
+Max HP Modifier (Smaller)	0:010034DD
+Max Attack Modifier (Larger)	0:010035DD
+Max Attack Modifier (Smaller)	0:010036DD
+Max Defense Modifier (Larger)	0:010037DD
+Max Defense Modifier (Smaller)	0:010038DD
+Max Special Attack (Larger)	0:010039DD
+Max Special Attack (Smaller)	0:01003ADD
+Max Special Defense (Larger)	0:01003BDD
+Max Special Defense (Smaller)	0:01003CDD
+Max Speed (Larger)	0:01003DDD
+Max Speed (Smaller)	0:01003EDD
+Pokémon Modifier	0:0100DADC
+HP Modifier (Larger)	0:010061DD
+HP Modifier (Smaller)	0:010062DD
+Skill Modifier (1st Position)	0:010041DD
+Skill Modifier (2nd Position)	0:010042DD
+Skill Modifier (3rd Position)	0:010043DD
+Skill Modifier (4th Position)	0:010044DD
+Infinite PP (1st Position)	0:01FF56DD
+Infinite PP (2nd Position)	0:01FF57DD
+Infinite PP (3rd Position)	0:01FF58DD
+Infinite PP (4th Position)	0:01FF59DD
+Max HP Modifier (Larger)	0:010063DD
+Max HP Modifier (Smaller)	0:010064DD
+Max Attack Modifier (Larger)	0:010065DD
+Max Attack Modifier (Smaller)	0:010066DD
+Max Defense Modifier (Larger)	0:010067DD
+Max Defense Modifier (Smaller)	0:010068DD
+Max Special Attack (Larger)	0:010069DD
+Max Special Attack (Smaller)	0:01006ADD
+Max Special Defense (Larger)	0:01006BDD
+Max Special Defense (Smaller)	0:01006CDD
+Max Speed (Larger)	0:01006DDD
+Max Speed (Smaller)	0:01006EDD
+Instant WIN In Bug Contest (No Matter Where You Are)	0:01974DD8
+Enemy Lv. Modifier	0:010013D2
+Starter PKMN Modifier	0:010008D1
+Always On Bike	0:01015DD9
+Pokerus	0:0101FBDC
+Infinite Park Balls	0:011479DC
+Use HM Modifier	0:0101EBD1
+Fly to City Modifier	0:010001D0
+Catch Any Pokemon	0:010004D2
+Infinite HP - In Battle	0:91793DC6
+Debug Menu	0:910474CF
+Mobile Phone Feature	0:910574CF
+Shiny Pokemon To Catch	0:910730D2
+1-Hit Enemy Kills	0:010017D2
+Enable All Options At Main Menu	0:010576CF
+Gender Modifier	0:010072D4
+Trainer Colour Modifier	0:0100DCD4
+Number Of Items Bought/sold/etc	0:01000CD1
+Max Number Of Items You Can Buy/sell/etc	0:01000DD1
+Item Bought/sold/etc	0:010006D1
+Number Of Options On Main Menu	0:0100C9CE
+Alternate Number Of Options On Main Menu?	0:0100DACE
+Number Of Options On Most Other Menus	0:010092CF
+Entrance Modifier	0:010046D1
+Direction Facing	0:0100DED4
+Super Wacky Map	0:0101A2D1
+No Music	0:010000C1
+No Music 2	0:0104AAC2
+Music Modifier	0:0100A9C2
+Move Selected	0:0100A9CF
+Default Move	0:0100D5D0
+Pokémon Attacking	0:0100E4FF
+Strength On	0:0101F5DB
+Direction You're Facing	0:0100DED4
+Happiness	0:01FFFADC
+Unhappiness	0:0100FADC
+Infinite Points On Blue Card	0:91FF4BDC
+Unlimited Battles In The Trainer Hall	0:01001EDC
+Find Wild Pokemon Everywhere, Can't Enter Buildings	0:01180BD2
+Water Pokemon Can Be Found In The Grass	0:01280BD2
+All The People In Your Phone Books Repeatedly Phone You	0:913168D4
+1-Hit KO	0:010000D1
+Catch Trainer Pokemon	0:01001ACB
+Options Only Menu	0:910274CF
+Always Catch Your Pokemon, Even If You Don't Actually Catch Him	0:9105EBD1
+Pokémon Modifier	0:0100DBDC
+HP Modifier (Larger)	0:010091DD
+HP Modifier (Smaller)	0:010092DD
+Skill Modifier (1st Position)	0:010071DD
+Skill Modifier (2nd Position)	0:010072DD
+Skill Modifier (3rd Position)	0:010073DD
+Skill Modifier (4th Position)	0:010074DD
+Infinite PP (1st Position)	0:01FF86DD
+Infinite PP (2nd Position)	0:01FF87DD
+Infinite PP (3rd Position)	0:01FF88DD
+Infinite PP (4th Position)	0:01FF89DD
+Max HP Modifier (Larger)	0:010093DD
+Max HP Modifier (Smaller)	0:010094DD
+Max Attack Modifier (Larger)	0:010095DD
+Max Attack Modifier (Smaller)	0:010096DD
+Max Defense Modifier (Larger)	0:010097DD
+Max Defense Modifier (Smaller)	0:010098DD
+Max Special Attack (Larger)	0:010099DD
+Max Special Attack (Smaller)	0:01009ADD
+Max Special Defense (Larger)	0:01009BDD
+Max Special Defense (Smaller)	0:01009CDD
+Max Speed (Larger)	0:01009DDD
+Max Speed (Smaller)	0:01009EDD
+Pokémon Modifier	0:0100DCDC
+HP Modifier (Larger)	0:0100C1DD
+HP Modifier (Smaller)	0:0100C2DD
+Skill Modifier (1st Position)	0:0100A1DD
+Skill Modifier (2nd Position)	0:0100A2DD
+Skill Modifier (3rd Position)	0:0100A3DD
+Skill Modifier (4th Position)	0:0100A4DD
+Infinite PP (1st Position)	0:01FFB6DD
+Infinite PP (2nd Position)	0:01FFB7DD
+Infinite PP (3rd Position)	0:01FFB8DD
+Infinite PP (4th Position)	0:01FFB9DD
+Max HP Modifier (Larger)	0:0100C3DD
+Max HP Modifier (Smaller)	0:0100C4DD
+Max Attack Modifier (Larger)	0:0100C5DD
+Max Attack Modifier (Smaller)	0:0100C6DD
+Max Defense Modifier (Larger)	0:0100C7DD
+Max Defense Modifier (Smaller)	0:0100C8DD
+Max Special Attack (Larger)	0:0100C9DD
+Max Special Attack (Smaller)	0:0100CADD
+Max Special Defense (Larger)	0:0100CBDD
+Max Special Defense (Smaller)	0:0100CCDD
+Max Speed (Larger)	0:0100CDDD
+Max Speed (Smaller)	0:0100CEDD
+Enemy Level Modifier	0:010013D2
+Catch Any Pokemon In The Wild	0:010004D2
+Pokéball Quantity Modifier	0:0100D7D8
+Slot 1	0:0100D8D8
+Slot 2	0:0100DAD8
+Slot 3	0:0100DCD8
+Slot 4	0:0100DED8
+Slot 5	0:0100E0D8
+Slot 6	0:0100E2D8
+Slot 7	0:0100E4D8
+Slot 8	0:0100E6D8
+Slot 9	0:0100E8D8
+Slot 10	0:0100EAD8
+Slot 11	0:0100ECD8
+Slot 12	0:0100EED8
+Slot 1	0:0163D7D8
+Slot 2	0:0163D9D8
+Slot 3	0:0163DBD8
+Slot 4	0:0163DDD8
+Slot 5	0:0163DFD8
+Slot 6	0:0163E1D8
+Slot 7	0:0163E3D8
+Slot 8	0:0163E5D8
+Slot 9	0:0163E7D8
+Slot 10	0:0163E9D8
+Slot 11	0:0163EBD8
+Slot 12	0:0163EDD8
+Pokémon Modifier	0:0100DDDC
+HP Modifier (Larger)	0:0100F1DD
+HP Modifier (Smaller)	0:0100F2DD
+Skill Modifier (1st Position)	0:0100D1DD
+Skill Modifier (2nd Position)	0:0100D2DD
+Skill Modifier (3rd Position)	0:0100D3DD
+Skill Modifier (4th Position)	0:0100D4DD
+Infinite PP (1st Position)	0:01FFE6DD
+Infinite PP (2nd Position)	0:01FFE7DD
+Infinite PP (3rd Position)	0:01FFE8DD
+Infinite PP (4th Position)	0:01FFE9DD
+Max HP Modifier (Larger)	0:0100F3DD
+Max HP Modifier (Smaller)	0:0100F4DD
+Max Attack Modifier (Larger)	0:0100F5DD
+Max Attack Modifier (Smaller)	0:0100F6DD
+Max Defense Modifier (Larger)	0:0100F7DD
+Max Defense Modifier (Smaller)	0:0100F8DD
+Max Special Attack (Larger)	0:0100F9DD
+Max Special Attack (Smaller)	0:0100FADD
+Max Special Defense (Larger)	0:0100FBDD
+Max Special Defense (Smaller)	0:0100FCDD
+Max Speed (Larger)	0:0100FDDD
+Max Speed (Smaller)	0:0100FEDD
+Slot 1	0:010093D8
+Slot 2	0:010095D8
+Slot 3	0:010097D8
+Slot 4	0:010099D8
+Slot 5	0:01009BD8
+Slot 6	0:01009DD8
+Slot 7	0:01009FD8
+Slot 8	0:0100A1D8
+Slot 9	0:0100A3D8
+Slot 10	0:0100A5D8
+Slot 11	0:0100A7D8
+Slot 12	0:0100A9D8
+Slot 13	0:0100ABD8
+Slot 14	0:0100ADD8
+Slot 15	0:0100AFD8
+Slot 16	0:0100B1D8
+Slot 17	0:0100B3D8
+Slot 18	0:0100B5D8
+Slot 19	0:0100B7D8
+Slot 20	0:0100B9D8
+Slot 1	0:016394D8
+Slot 2	0:016396D8
+Slot 3	0:016398D8
+Slot 4	0:01639AD8
+Slot 5	0:01639CD8
+Slot 6	0:01639ED8
+Slot 7	0:0163A0D8
+Slot 8	0:0163A2D8
+Slot 9	0:0163A4D8
+Slot 10	0:0163A6D8
+Slot 11	0:0163A8D8
+Slot 12	0:0163AAD8
+Slot 13	0:0163ACD8
+Slot 14	0:0163AED8
+Slot 15	0:0163B0D8
+Slot 16	0:0163B2D8
+Slot 17	0:0163B4D8
+Slot 18	0:0163B6D8
+Slot 19	0:0163B8D8
+Slot 20	0:0163BAD8
+No Random Battles	0:180-EA9-2AA
+Opponent Doesn't Attack	0:C96-DEB-D5D
+One Hit Kills	0:3ED-49A-2AA
+Skip Trainer Battles	0:008-2C9-806

@@ -128,6 +128,11 @@ Cheat* Snes9xSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 	writeCheatFile();
 	return static_cast<Cheat*>(&::Cheat.group.back());
 	#else
+	if(::Cheat.num_cheats >= MAX_CHEATS)
+	{
+		app.postMessage(true, "金手指数目已达核心上限");
+		return {};
+	}
 	uint8 byte;
 	uint32 address;
 	uint8 bytes[3];

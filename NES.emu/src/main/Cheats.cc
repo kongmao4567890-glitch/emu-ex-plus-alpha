@@ -62,6 +62,7 @@ Cheat* NesSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 	if(!addCheatCode(app, cPtr, desc))
 	{
 		cheats.pop_back();
+		syncCheats();
 		return {};
 	}
 	log.info("added new cheat, {} total", cheats.size());
@@ -104,13 +105,30 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 	}
 	else
 	{
-		auto a = parseHex(desc.str);
-		if(a > 0xFFFF)
+		char* end{};
+		auto a = strtoul(desc.str, &end, 16);
+		unsigned long value = 0;
+		int compare = -1;
+		bool valid = end != desc.str;
+		if(*end == ':')
+		{
+			auto start = end + 1;
+			value = strtoul(start, &end, 16);
+			valid = valid && end != start && value <= 0xFF;
+			if(*end == ':')
+			{
+				start = end + 1;
+				auto parsed = strtoul(start, &end, 16);
+				valid = valid && end != start && parsed <= 0xFF;
+				compare = int(parsed);
+			}
+		}
+		if(!valid || *end || a > 0xFFFF)
 		{
 			app.postMessage(true, "Invalid address");
 			return false;
 		}
-		cheatPtr->codes.emplace_back(a, 0, -1, 0);
+		cheatPtr->codes.emplace_back(a, value, compare, 0);
 	}
 	syncCheats();
 	return true;

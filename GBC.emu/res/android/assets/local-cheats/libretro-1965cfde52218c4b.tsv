@@ -1,0 +1,19 @@
+Infinite energy	0:001-B6B-3BE
+Start with 3 energy points	0:033-65E-D5A
+Start with 6 energy points	0:063-65E-D5A
+Start with 9 energy points	0:093-65E-D5A
+Pizza increases energy by only 1	0:0E8-BD8-802	0:018-BE8-D57
+Pizza increases energy by 6	0:0E8-BD8-802	0:068-BE8-D57
+Pizza increases energy by 9	0:0E8-BD8-802	0:098-BE8-D57
+Pizza completely restores energy	0:0E8-BD8-802	0:0C8-BE8-D57
+Start on act 2	0:3E3-8AE-6EA	0:013-8BE-E66
+Start on act 3	0:3E3-8AE-6EA	0:023-8BE-E66
+Start on act 4	0:3E3-8AE-6EA	0:033-8BE-E66
+Start on act 5	0:3E3-8AE-6EA	0:043-8BE-E66
+Start on act 6	0:3E3-8AE-6EA	0:053-8BE-E66
+Infinite Health	0:010CB3C7
+Hit Anywhere	0:006-F1A-A29
+Invincibility	0:C96-B4A-A29	0:186-4CA-2AA
+Level Modifier	0:01008CC9
+Infinite Lives	0:0112B3C7
+Cannot Lose Any Turtles (9 character conversion)	0:7ED-AAF-3B7	0:7EC-63F-3B7

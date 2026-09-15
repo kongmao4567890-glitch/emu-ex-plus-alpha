@@ -1,0 +1,12 @@
+At random intervals, 1 block comes down instead of 2	0:003-BBE-193
+Start on level 6	0:3EC-70D-081	0:06C-71D-2AC	0:22C-72D-F71
+Start on level 8	0:3EC-70D-081	0:08C-71D-2AC	0:22C-72D-F71
+No timer for game B	0:00C-71B-3BA
+Pause The Game Without Clearing The Screen	0:010B96C6
+Maximum Points	0:01991FC6
+Falling Object Modifier	0:010009C2
+Always Get Half Egg Pieces	0:1DA-FCE-A2E	0:18A-FBE-08A	0:1EA-F8E-A22
+Enable Partially Unfinished Bullet Bill Enemy	0:058-FCE-E6A
+Title Screen Music Modifier	0:302-BAF-2AA
+Keep Objects Displayed While Paused (Short version)	0:D93-E6F-5D4
+Keep Objects Displayed While Paused	0:FA3-E7F-4C1	0:EA3-F4F-D5D

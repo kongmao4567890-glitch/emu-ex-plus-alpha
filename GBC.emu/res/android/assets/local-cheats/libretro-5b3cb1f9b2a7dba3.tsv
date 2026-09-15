@@ -1,0 +1,17 @@
+Don't Flash At All When You Start A New Stage	0:000-95B-19A
+Flash Longer When You Start A New Stage	0:FF0-95B-19A
+Invincible	0:008-36B-19E
+Start With 1 Life	0:011-BFF-F7E
+Start With 3 Lives	0:031-BFF-F7E
+Start With 7 Lives	0:071-BFF-F7E
+Start With 10 Lives	0:0A1-BFF-F7E
+Start With 15 Lives	0:0F1-BFF-F7E
+Start With 11,111,111 Points	0:3C1-CDF-5D4
+Get A Help Book For Every Gold Token	0:01F-D1E-912
+Get A Help Book For Every 2 Gold Tokens	0:02F-D1E-912
+Get A Help Book For Every 10 Gold Tokens	0:0AF-D1E-912
+Get A Help Book For Every 50 Gold Tokens	0:32F-D1E-912
+Get A Help Book For Every 99 Gold Tokens	0:63F-D1E-912
+Infinite Help Books	0:00F-348-19E
+Start In the Adventure World With 1 Life	0:011-BFF-F7E	0:001-C3F-5D4
+Start In the Fantasy World With 2 Lives	0:021-BFF-F7E	0:001-C3F-5D4

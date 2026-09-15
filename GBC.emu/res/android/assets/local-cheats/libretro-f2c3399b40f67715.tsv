@@ -1,0 +1,11 @@
+Infinite time	0:005-AFD-E6E
+1-minute game	0:016-BCD-E66
+5-minute game	0:056-BCD-E66
+9-minute game	0:096-BCD-E66
+Can re-use shaded letters	0:D48-82A-E61
+Can select any letter on the board	0:30E-A9A-4CA
+1- and 2-letter words allowed (Boggle option)	0:01B-4CA-E66
+Min. word length 4 letters (Boggle option)	0:04B-4CA-E66
+1- to 3-letter words allowed (Big Boggle option)	0:01B-8FA-F7A
+Min. word length 5 letters (Big Boggle option)	0:05B-8FA-F7A
+Skip Intro Screens	0:FA1-BDF-D5D	0:FA1-BAF-D5D

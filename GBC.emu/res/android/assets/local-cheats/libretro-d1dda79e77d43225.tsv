@@ -1,0 +1,287 @@
+Sword Modifier	0:8A2-538-2AF
+Teleportation	0:59C-25E-A2F
+Get 3 MAGNATES In Your Party (Part 1 of 2)	0:0C1-A8F-E6F
+Run Away From Anything (Even Bosses)	0:FE2-56B-C45
+Eat Any Monsters Meat (Even Humans And Robot Types!)	0:3C4-BCB-2AA
+Freezes In Battle	0:72E-A5D-3B3
+1/2 of Your Character Is Shown	0:72A-A5D-3B3
+Graphics Glitched, Fast Music, Slow Game	0:62E-B5D-3B3
+Fight Enemies Every Second	0:37F-C5D-3BE
+Get Lots of Gold After Battles	0:FFD-35B-3BC
+Get No GP After Battle	0:FFD-23B-2AA
+Get Tons of GP After Battle	0:00D-23B-2AA
+No Damage To Party Or Enemies In Battle	0:1A4-4AB-3BE
+Have Infinite Life	0:B90-64B-A2E
+Gives Out Extra Gold And Always Get Meat	0:C9D-23B-2AA
+00 Hammer 50	0:FEE-808-2A2
+Sell Cure For 999,999 GP	0:FF8-B98-E6A
+Sell X-Cure For 999,999 GP	0:FF8-BC8-D56
+(Bronze Glove) 1st Town Code	0:014008D8
+(Curse Potion) 2nd Town Code, Ashura's Town Code, Lynn's Village, Venus City (Right), Edo (Right), And Final Town (Right)	0:01889198
+(Silver Suit) Giant's Town (Right)	0:01503BD8
+(Giant Suit) Giants Town (Upper Left)	0:01986EC8
+(Flame Shield) Venus City (Left)	0:016880D8
+(Ice Shield) Race Circuit	0:01708098
+(Ninja Glove) Final Town (Left) Edo (Roving Clerk)	0:01801998
+01 Long Sword 50  (This is a Modified Galoob Code)	0:FEE-818-2A2
+02 Axe 50	0:FEE-828-2A2
+03 Battle Sword 50	0:FEE-838-2A2
+04 Katana 50	0:FEE-848-2A2
+05 Gold SW 50	0:FEE-858-2A2
+06 CoralSW 40	0:FEE-868-4CA
+07 Ogre Axe 40	0:FEE-878-4CA
+08 Dragon SW 40	0:FEE-888-4CA
+09 Sun SW 40	0:FEE-898-4CA
+0A Flame SW 40	0:FEE-8A8-4CA
+0B Ice SW 40	0:FEE-8B8-4CA
+0C Thunder Axe 40	0:FEE-8C8-4CA
+0D Defend SW 40	0:FEE-8D8-4CA
+0E Rune Axe 40	0:FEE-8E8-4CA
+0F Rapier 50	0:FEE-8F8-2A2
+10 Saber 50	0:FEE-908-2A2
+11 Catclaw Knife 50	0:FEE-918-2A2
+12 Vampic SW 30	0:FEE-928-912
+13 Glass SW 1	0:FEE-938-E6E
+14 Revenge SW 40	0:FEE-948-4CA
+15 Bow 50	0:FEE-958-2A2
+16 Gold Bow 50	0:FEE-968-2A2
+23 Samurai Bow 30	0:FEE-A38-912
+21 Abacus 30 + 22 Xcalibr SW	0:FEE-A18-912
+48 Whip 40	0:FEE-C88-4CA
+49 Blitz Whip 40	0:FEE-C98-4CA
+4A Chainsaw 30	0:FEE-CA8-912
+2D Mage Staff 15	0:FEE-AD8-D56
+2E Wizard Staff 10	0:FEE-AE8-C42
+2F Heal Staff 15	0:FEE-AF8-D56
+4B Counter 40	0:FEE-CB8-4CA
+4C Colt 50	0:FEE-CC8-2A2
+4D Musket 50	0:FEE-CD8-2A2
+4E Magnum 50	0:FEE-CE8-2A2
+4F Punch 50	0:FEE-CF8-803
+50 Kick 80	0:FEE-D08-A2B
+51 Headbut 70	0:FEE-D18-F73
+52 X-Kick 60	0:FEE-D28-19A
+53 Judo 50	0:FEE-D38-2A2
+54 Karate 40	0:FEE-D48-4CA
+55 Temptat 30	0:FEE-D58-912
+56 Stungun 40	0:FEE-D68-4CA
+5A SMG 30	0:FEE-DA8-912
+5B Grenade 30	0:FEE-DB8-912
+5C Bazooka 30	0:FEE-DC8-912
+5D Vulcan  30	0:FEE-DD8-912
+5E Tank  30	0:FEE-DE8-912
+5F Fire Gun 30	0:FEE-DF8-912
+60 Missile 10	0:FEE-E08-C42
+61 Nukebomb 1	0:FEE-E18-E6E
+66 Sypha 50	0:FEE-E68-2A2
+67 Coin 50	0:FEE-E78-2A2
+6A Muramas SW 40	0:FEE-EA8-4CA
+6B Gungnir 30	0:FEE-EB8-912
+6C Laser SW 50	0:FEE-EC8-2A2
+6D PSI Knife 50	0:FEE-ED8-2A2
+6E PSI SW 50	0:FEE-EE8-2A2
+6F Laser Gun 30	0:FEE-EF8-912
+71 Rocket 30	0:FEE-F18-912
+72 PSI Gun 30	0:FEE-F28-912
+74 Hyper Cannon 3	0:FEE-F48-E66
+17 Bronze 50	0:FEE-978-2A2
+18 Silver 50	0:FEE-988-2A2
+19 Gold 50	0:FEE-998-2A2
+1A Flame 30	0:FEE-9A8-912
+1B Ice 30	0:FEE-9B8-912
+1C Dragon 30	0:FEE-9C8-912
+69 Samurai	0:FEE-E98-2A2
+1D Cure Potion 4	0:FEE-9D8-F7A
+1E X-Cure Potion 4	0:FEE-9E8-F7A
+1F Curse Potion 4	0:FEE-9F8-F7A
+20 Eyedrop Potion 4	0:FEE-A08-F7A
+41 Elixir 1	0:FEE-C18-E6E
+42 Soft Potion 4	0:FEE-C28-F7A
+43 Power Potion 4 (STR Up)	0:FEE-C38-E6E
+44 Speed Potion 4 (AGL Up)	0:FEE-C48-E6E
+45 Magic Potion 4 (Mana Up)	0:FEE-C58-E6E
+46 Body Potion  4 (Hit PTS Up)	0:FEE-C68-E6E
+70 Speedup 20	0:FEE-F08-B3A
+77 Door 3	0:FEE-F78-E66
+A9 Life Potion 3	0:FEF-298-E66
+24 Cure 30	0:FEE-A48-912
+25 Prayer 30	0:FEE-A58-912
+26 Fire 30	0:FEE-A68-912
+27 Ice 30	0:FEE-A78-912
+28 Thunder 30	0:FEE-A88-912
+29 Fog 30	0:FEE-A98-912
+2A Sleep 30	0:FEE-AA8-912
+2B Stone 15	0:FEE-AB8-D56
+2C Death 15	0:FEE-AC8-D56
+30 Flare 10	0:FEE-B08-C42
+99 Mana	0:F98-E68-E66
+249 HP	0:F98-E28-086
+99 Defense	0:F98-E78-E66
+99 Strength	0:F98-E48-F72
+99 Agility	0:F98-E58-F7E
+Unlimited Long Swords (Similar To Paradise Swords)	0:F98-818-2A2
+Start with 9 hit points	0:098-E28-086
+Start with 9 defense points	0:098-E68-E66
+Start with 9 mana points	0:098-E78-E66
+Start with 9 agility points	0:098-E58-F7E
+Start with 9 strength points	0:098-E48-F72
+Start with 9 swords (If your character can start with swords)	0:09E-818-2A2
+All characters start with 15,163 hit points [Shows only 999]	0:005-96F-08B	0:005-9CF-08B
+Ice Skate Mode	0:0199FFC4
+No Random Battles	0:01A9A9C0
+Lots Of Random Battles	0:0199A9C0
+Infinite/Max Gold &amp; Items &amp; More	0:0160A2C2	0:01DFA3C2	0:01FFBAC2
+Town &amp; Strange Effects Modifier	0:010143C4
+Walk Thru Walls [EveryWhere]	0:01192CC4	0:011E2CC4
+Free Inns	0:010443C4
+HP Modifier 1/2	0:010009C2
+HP Modifier 2/2	0:01000AC2
+Strength Modifier	0:01000BC2
+Agility Modifier	0:01000CC2
+Mana Modifier	0:01000DC2
+Defense Modifier	0:01000EC2
+Item Modifier Slot 1	0:01160FC2
+Infinite Quantity Slot 1	0:010010C2
+Item Modifier Slot 2	0:010011C2
+Infinite Quantity Slot 2	0:010012C2
+Item Modifier Slot 3	0:010013C2
+Infinite Quantity Slot 3	0:010014C2
+Item Modifier Slot 4	0:010015C2
+Infinite Quantity Slot 4	0:010016C2
+Item Modifier Slot 5	0:010017C2
+Infinite Quantity Slot 5	0:010018C2
+Item Modifier Slot 6	0:010019C2
+Infinite Quantity Slot 6	0:01001AC2
+Item Modifier Slot 7	0:01001BC2
+Infinite Quantity Slot 7	0:01001CC2
+Item Modifier Slot 8	0:01001DC2
+Infinite Quantity Slot 8	0:01001EC2
+ID Modifier	0:01BE04C2
+Condition Modifier	0:01BE06C2
+Letter 1	0:010000C2
+Letter 2	0:010001C2
+Letter 3	0:010002C2
+Letter 4	0:010003C2
+HP Modifier 1/2	0:010029C2
+HP Modifier 2/2	0:01002AC2
+Strength Modifier	0:01002BC2
+Agility Modifier	0:01002CC2
+Mana Modifier	0:01002DC2
+Defense Modifier	0:01002EC2
+Item Modifier Slot 1	0:01162FC2
+Infinite Quantity Slot 1	0:010030C2
+Item Modifier Slot 2	0:010031C2
+Infinite Quantity Slot 2	0:010032C2
+Item Modifier Slot 3	0:010033C2
+Infinite Quantity Slot 3	0:010034C2
+Item Modifier Slot 4	0:010035C2
+Infinite Quantity Slot 4	0:010036C2
+Item Modifier Slot 5	0:010037C2
+Infinite Quantity Slot 5	0:010038C2
+Item Modifier Slot 6	0:010039C2
+Infinite Quantity Slot 6	0:01003AC2
+Item Modifier Slot 7	0:01003BC2
+Infinite Quantity Slot 7	0:01003CC2
+Item Modifier Slot 8	0:01003DC2
+Infinite Quantity Slot 8	0:01003EC2
+ID Modifier	0:01BE24C2
+Condition Modifier	0:01BE26C2
+Letter 1	0:010020C2
+Letter 2	0:010021C2
+Letter 3	0:010022C2
+Letter 4	0:010023C2
+HP Modifier 1/2	0:010049C2
+HP Modifier 2/2	0:01004AC2
+Strength Modifier	0:01004BC2
+Agility Modifier	0:01004CC2
+Mana Modifier	0:01004DC2
+Defense Modifier	0:01004EC2
+Item Modifier Slot 1	0:01164FC2
+Infinite Quantity Slot 1	0:010050C2
+Item Modifier Slot 2	0:010051C2
+Infinite Quantity Slot 2	0:010052C2
+Item Modifier Slot 3	0:010053C2
+Infinite Quantity Slot 3	0:010054C2
+Item Modifier Slot 4	0:010055C2
+Infinite Quantity Slot 4	0:010056C2
+Item Modifier Slot 5	0:010057C2
+Infinite Quantity Slot 5	0:010058C2
+Item Modifier Slot 6	0:010059C2
+Infinite Quantity Slot 6	0:01005AC2
+Item Modifier Slot 7	0:01005BC2
+Infinite Quantity Slot 7	0:01005CC2
+Item Modifier Slot 8	0:01005DC2
+Infinite Quantity Slot 8	0:01005EC2
+ID Modifier	0:01BE44C2
+Condition Modifier	0:01BE46C2
+Letter 1	0:010040C2
+Letter 2	0:010041C2
+Letter 3	0:010042C2
+Letter 4	0:010043C2
+HP Modifier 2/2	0:01006AC2
+Strength Modifier	0:01006BC2
+Agility Modifier	0:01006CC2
+Mana Modifier	0:01006DC2
+Defense Modifier	0:01006EC2
+Item Modifier Slot 1	0:01166FC2
+Infinite Quantity Slot 1	0:010070C2
+Item Modifier Slot 2	0:010071C2
+Infinite Quantity Slot 2	0:010072C2
+Item Modifier Slot 3	0:010073C2
+Infinite Quantity Slot 3	0:010074C2
+Item Modifier Slot 4	0:010075C2
+Infinite Quantity Slot 4	0:010076C2
+Item Modifier Slot 5	0:010077C2
+Infinite Quantity Slot 5	0:010078C2
+Item Modifier Slot 6	0:010079C2
+Infinite Quantity Slot 6	0:01007AC2
+Item Modifier Slot 7	0:01007BC2
+Infinite Quantity Slot 7	0:01007CC2
+Item Modifier Slot 8	0:01007DC2
+Infinite Quantity Slot 8	0:01007EC2
+ID Modifier	0:01BE64C2
+Condition Modifier	0:01BE66C2
+Letter 1	0:010060C2
+Letter 2	0:010061C2
+Letter 3	0:010062C2
+Letter 4	0:010063C2
+HP Modifier 1/2	0:010089C2
+HP Modifier 2/2	0:01008AC2
+Stength Modifier	0:01008BC2
+Agility Modifier	0:01008CC2
+Mana Modifier	0:01008DC2
+Defense Modifier	0:01008EC2
+Item Modifier Slot 1	0:01168FC2
+Infinite Quantity Slot 1	0:010090C2
+Item Modifier Slot 2	0:010091C2
+Infinite Quantity Slot 2	0:010092C2
+Item Modifier Slot 3	0:010093C2
+Infinite Quantity Slot 3	0:010094C2
+Item Modifier Slot 4	0:010095C2
+Infinite Quantity Slot 4	0:010096C2
+Item Modifier Slot 5	0:010097C2
+Infinite Quantity Slot 5	0:010098C2
+Item Modifier Slot 6	0:010099C2
+Infinite Quantity Slot 6	0:01009AC2
+Item Modifier Slot 7	0:01009BC2
+Infinite Quantity Slot 7	0:01009CC2
+Item Modifier Slot 8	0:01009DC2
+Infinite Quantity Slot 8	0:01009EC2
+ID Modifier	0:01BE84C2
+Condition Modifier	0:01BE86C2
+Letter 1	0:010080C2
+Letter 2	0:010081C2
+Letter 3	0:010082C2
+Letter 4	0:010083C2
+Human Male Starts With 5 Erase And 0 All (Also Possible With 018-E98-188)	0:E98-008-E68
+Human Female Starts With 30 Sleep Books And 30 Vampic Swords (Also Possible With 018-F38-188)	0:F38-008-F78
+Hiting on A Continue Game Save Will Make The Game, Become A New Game	0:0133A5C2
+Character's on Sub Screen & Save Screen Can't Move	0:010EC6C7
+A Block is In the Inn(beer shop) in the 2ND city in begining of Game In Front of (Juke Box)	0:011349D3
+Wierd Music	0:010306CB
+Very Fast Music (EveryWhere)	0:01FF00CB
+A Mutant Female Is Sitting On Apollo's Lap And Thrown Chair (The Place Of The Dragon Race) And Other Places As Well	0:010018C6
+Enemies Have 0 HP	0:AF4-8CB-19B	0:AF4-89B-19F
+Infinite Item Usage	0:00D-28A-3BE	0:001-F0B-A22
+Items Are Free	0:005-5B9-2AA	0:FA5-5C9-D5D
+Skip Story Intro	0:189-149-4CA

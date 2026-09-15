@@ -1,0 +1,26 @@
+Float Up When Hovering	0:280-E5E-80A
+Each Defeated Enemy Worth 5	0:053-218-E6E
+Stop Timer	0:00D-8DA-E6E
+Timer Counts Down By 2	0:02D-8DA-E6E
+Start New Game With 1 Life Instead Of 6	0:002-41B-F7E
+Start New Game With 10 Lives Instead Of 6	0:092-41B-F7E
+Start New Game With 25 Lives Instead Of 6	0:242-41B-F7E
+Start New Game With 50 Lives Instead Of 6	0:492-41B-F7E
+Start New Game With 75 Lives Instead Of 6	0:742-41B-F7E
+Start New Game With 100 Lives Instead Of 6	0:992-41B-F7E
+Infinite Lives	0:001-40C-E6E
+Mushroom Turns You Into Bunny Mario	0:024-5BC-E6E
+Mushroom Turns You Into Fire Mario	0:034-5BC-E6E
+Stay As Super Mario When Hit	0:FA1-B9C-4C1
+Stay As Fire or Bunny Mario When Hit	0:FA1-C8C-4C1
+Hearts (Extra Life) Worth Nothing	0:004-BBC-19A
+Play 30 Coin Game Of Chance For Free	0:004-5F8-2AA
+Play 50 Coin Game Of Chance For Free	0:004-288-A2B
+Play 200 Coin Game Of Chance For Free	0:003-F28-E62
+Play 999 Coin Game Of Chance For Free	0:003-BB8-C4E	0:003-BA8-80C
+Each Coin Worth 101	0:01D-92E-E6A	0:019-2BA-E6A
+Each Coin Worth 0	0:009-22A-19A	0:00D-89E-19A
+Can Always Play Games of Chance	0:103-9A8-B32
+Freeze Timer (Alternate)	0:3ED-8CA-B31
+Can Always Play Games of Chance For Free	0:103-9A8-B32	0:183-998-08A
+Can Re-Enter Boss Levels	0:181-8DB-4CA

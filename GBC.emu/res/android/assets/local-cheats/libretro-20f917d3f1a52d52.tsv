@@ -1,0 +1,23 @@
+Remove All Objects	0:9BC-55B-19A	0:F80-75C-C4F	0:006-42B-D50
+Infinite Health &amp; Walk Through Enemies [Doesn't Work For Electric Grids]	0:010F50C0
+Infinite Bullets	0:010F52C0
+Infinite Darts	0:010F53C0
+Infinite Grenades	0:010F54C0
+Infinite Bollas	0:010F55C0
+Can't Use Weapons	0:010F56C0
+Weapon Modifier	0:010056C0
+Have All Raptor Eggs	0:010077C0	0:010078C0	0:010079C0	0:01007AC0	0:01007BC0	0:01007CC0	0:01007DC0	0:01007EC0	0:01007FC0	0:010080C0	0:010081C0	0:010082C0	0:010083C0	0:010084C0	0:010085C0	0:010086C0	0:010087C0	0:010088C0	0:010089C0	0:01008AC0	0:01008BC0
+Infinite Lives	0:010A41C0
+Have Access To Bunkers [Level 1]	0:01016BC0	0:01016CC0
+Have Access To Main Computer [South East Bunker]	0:01016DC0
+Have Access To Remote Computer Poles	0:01016EC0
+Points Modifier	0:01993DC0	0:01993EC0	0:01993FC0	0:019940C0
+Infinite Continues	0:010942C0
+All Switches On [Beach Utility Shed]	0:01015EC0	0:01015FC0	0:010160C0	0:010161C0
+Walk Through Objects	0:01FFECC1
+Level Modifier	0:010044C0
+Remove All Objects	0:9BC-55B-19A	0:F80-75C-C4F
+Infinite Health	0:00D-35B-E6E
+Invulnerability	0:C9C-A6C-E69
+Blink Longer After Taking Damage	0:FF4-AEA-19A
+Don't Stop Blinking After Taking Damage	0:C9A-53C-19E

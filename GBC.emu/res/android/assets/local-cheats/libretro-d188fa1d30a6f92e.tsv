@@ -1,0 +1,21 @@
+P1 Infinite Health	0:01FF14CD
+P2 No Health	0:010054CD
+P2 Infinite Health	0:01FF54CD
+P1 No Health	0:010014CD
+Character Modifier P1	0:0109F0C0
+Infinite Time	0:0109DFC0
+Infinite Continues	0:0103DBD4
+Player 1 Mimic [Moves And Controls]	0:010000CD
+Player 2 Mimic [Moves And Controls]	0:010040CD
+Player 2 Incapacitated	0:010167CD
+Tower Modifier	0:0100A4C0
+Throwing Disabled	0:01FF30D6
+Blocking Disabled	0:01FF31D6
+Randper Kombat	0:01FF32D6
+Dark Kombat	0:01FF33D6
+No powerbars	0:01FF35D6
+Fight Reptile	0:01FF4BD6
+Enable Shinnok	0:0AD-56C-C4E
+Hit Anywhere P1	0:00C-CBE-D56
+Invincibility P1	0:C9C-E0E-C49
+Infinite Fatality Time	0:00E-43F-3BE

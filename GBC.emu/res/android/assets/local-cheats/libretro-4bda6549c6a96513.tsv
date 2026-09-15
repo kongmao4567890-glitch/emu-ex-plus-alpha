@@ -1,0 +1,17 @@
+Infinite lives (Cyberscape mode only)	0:000-3FD-3BE
+Start with 1 life (Cyberscape mode only)	0:014-DBA-E66
+Start with 5 life (Cyberscape mode only)	0:054-DBA-E66
+Start with 10 life (Cyberscape mode only)	0:0A4-DBA-E66
+Start with 15 life (Cyberscape mode only)	0:0F4-DBA-E66
+Start with 20 life (Cyberscape mode only)	0:144-DBA-E66
+Stop timer (Cyberscape mode only)	0:FAE-06C-4C1
+Can take 5 hits	0:053-A89-E6E	0:05A-98D-E66
+Can take 10 hits	0:0A3-A89-E6E	0:0AA-98D-E66
+Can take 15 hits	0:0F3-A89-E6E	0:0FA-98D-E66
+Can take 20 hits	0:143-A89-E6E	0:14A-98D-E66
+Infinite Camo	0:01FF30C7
+Infinite Freeze	0:01FF20C7
+Infinite Live	0:01030CC2
+Infinite Lives	0:010970C7
+Infinite Shield	0:01FF00C7
+Infinite Time	0:01F4F3D9

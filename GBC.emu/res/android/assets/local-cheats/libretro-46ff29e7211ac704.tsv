@@ -1,0 +1,19 @@
+Super shield (destroys enemies and bullets on contact)	0:007-2FD-D51
+Invincible	0:C9D-C4E-081
+Power-up indicator doesn't reset	0:014-F3D-4C1	0:014-F7D-4C1
+Power-up speed burner any time	0:3E4-23D-081	0:014-24D-E60	0:004-25D-C4D
+Power-up missiles any time	0:3E4-23D-081	0:024-24D-E60	0:004-25D-C4D
+Power-up double gun any time	0:3E4-23D-081	0:034-24D-E60	0:004-25D-C4D
+Power-up laser any time	0:3E4-23D-081	0:044-24D-E60	0:004-25D-C4D
+Power-up destruction device any time	0:3E4-23D-081	0:054-24D-E60	0:004-25D-C4D
+Power-up force field any time	0:3E4-23D-081	0:064-24D-E60	0:004-25D-C4D
+Hit Anywhere Default Shot	0:008-A5D-A29	0:008-94D-A29
+Hit Anywhere Laser	0:009-5DD-A29	0:009-4CD-A29
+Hit Anywhere Missiles	0:009-C9D-A29	0:009-B8D-A29
+Get Items From Anywhere	0:007-55D-A29
+Hit Anywhere Default Shot	0:008-A7D-A29	0:008-B8D-A29
+Hit Anywhere Laser	0:009-5FD-A29	0:009-70D-A29
+Hit Anywhere Missiles	0:009-CBD-A29	0:009-DCD-A29
+Get Items From Anywhere	0:007-68D-A29
+Infinite Lives	0:006-DAF-E6E
+Infinite Lives	0:019980C0

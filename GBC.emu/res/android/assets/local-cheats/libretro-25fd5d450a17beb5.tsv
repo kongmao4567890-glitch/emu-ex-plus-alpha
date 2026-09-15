@@ -1,0 +1,58 @@
+No continues	0:001-57F-F72
+1 continue	0:011-57F-F72
+3 continues	0:031-57F-F72
+9 continues	0:091-57F-F72
+15 continues	0:0F1-57F-F72
+Infinite continues	0:00D-ABF-3BE
+Much faster timer	0:02C-55B-E6E
+No timer	0:00C-55B-E6E
+Timer starts at 30	0:2C3-39D-800
+Timer starts at 40	0:3C3-39D-800
+Timer starts at 50	0:4C3-39D-800
+Timer starts at 60	0:5C3-39D-800
+Infinite energy	0:009-48B-91D
+Player can't move from floor	0:006-2EB-3B7	0:000-1FA-3B7
+Complete round 1 and go to round 3	0:3E1-79E-4CA	0:031-7AE-A2A	0:E01-7BE-2A9
+Complete round 1 and go to round 4	0:3E1-79E-4CA	0:041-7AE-A2A	0:E01-7BE-2A9
+Computer can't move from floor	0:003-279-19E	0:003-249-19E
+Normal punches do more damage	0:F40-E89-2AE
+Uppercuts do less damage	0:311-009-3B9
+Back throws do less damage	0:311-3A9-E69
+Special moves [projectiles] do more damage	0:F41-5A9-E60
+P1 Infinite Energy	0:014020DD
+P1 Character Modifier	0:010901DD
+P1 No Energy	0:010020DD
+Player 2 Invincible	0:014060DD
+Player 2 Modifier	0:010041DD
+Player 2 No Health [Instant Death]	0:010060DD
+Invincibility	0:7BB-AEA-80E	0:FEB-AFA-193	0:40B-B0A-3B4
+20 Second Clock	0:1C3-39D-800
+Punches Do No Damage	0:000-E89-2AE
+Fierce Damage	0:FF0-E89-2AE
+Uppercuts Do No Damage	0:001-009-3B9
+Uppercuts Do Fierce Damage	0:FF1-009-3B9
+Back Throws Do No Damage	0:001-5A9-E60
+Back Throws Do Fierce Damage	0:FF1-5A9-E60
+Morph	0:458-888-A2A
+Jump Really High	0:620-02A-3BC
+Hit Anywhere Both Players	0:00B-EFA-2AA	0:00C-12A-C49
+Skip Intro Screens	0:C92-D6F-3B5	0:C91-77F-E69
+Infinite Fatality Time	0:180-ACE-6EA	0:180-8EE-6EA
+Jax Stage Fatality [See Note]	0:FF8-40A-A2A	0:FE8-3FA-C48
+Jax Fatality [See Note]	0:FF8-46A-E68	0:FF8-45A-A28
+Mileena Stage Fatality [See Note]	0:FF8-0EA-A2A
+Mileena Fatality [See Note]	0:FF8-00A-A2A	0:FF7-FFA-C48
+Reptile Stage Fatality [See Note]	0:FF7-94A-A2A
+Reptile Fatality [See Note]	0:FF7-78A-A2A	0:FF7-77A-C48
+Kitana Stage Fatality [See Note]	0:FF7-5AA-6EA	0:FE7-59A-E69
+Kitana Fatality [See Note]	0:FF7-60A-C4A
+Liu Kang Stage Fatality [See Note]	0:FF6-F0A-A2A	0:FE6-EFA-C48
+Liu Kang Fatality [See Note]	0:FF7-0CA-A2A	0:FF7-0BA-191
+Sub Zero Stage Fatality [See Note]	0:FF7-3CA-A2A
+Sub Zero Fatality 1st Part[See Note]	0:FF7-23A-A28	0:FF7-24A-6EA
+Sub Zero Fatality 2nd Part[See Note]	0:FD7-1DA-C48	0:FF7-1EA-A2A
+Shang Tsung Stage Fatality [See Note]	0:FE7-C4A-E69	0:FF7-C5A-A2A
+Shang Tsung Fatality [See Note]	0:FF7-A3A-C48	0:FF7-A4A-6EA
+Scorpion Stage Fatality [See Note]	0:FF8-30A-A2A
+Scorpion Fatality [See Note]	0:FF8-1DA-C48	0:FF8-1EA-6EA
+Infinite Credits	0:019913DE

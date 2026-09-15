@@ -1,0 +1,14 @@
+Mostly Invincible	0:009-FFF-3BE	0:00A-42F-A28
+Freeze Timer	0:00C-8EA-3BE
+Touch Weak Enemies to Kill Them	0:009-E6F-F72
+Start with 2 lives	0:010-F2A-E62
+Start with 6 lives	0:050-F2A-E62
+Start with 10 lives	0:090-F2A-E62
+Infinite lives	0:003-E3A-3BE
+1 continue	0:010-F7A-F7E
+9 continues	0:090-F7A-F7E
+Infinite continues (switch off between levels to go on)	0:00A-32A-3BE
+Start timer at 2,000	0:022-8DA-E6E
+Start timer at 4,000	0:042-8DA-E6E
+Infinite Health &amp; Time	0:015017C7	0:01093DC7
+Hit Anywhere	0:003-8DE-E62

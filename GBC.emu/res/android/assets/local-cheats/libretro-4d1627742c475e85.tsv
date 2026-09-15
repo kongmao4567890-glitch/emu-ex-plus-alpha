@@ -1,0 +1,15 @@
+Infinite time	0:F05-6EC-6E9
+Start with 1 timeout	0:010-68B-E66
+Start with 2 timeouts	0:020-68B-E66
+Start with 10 timeouts	0:0A0-68B-E66
+Infinite timeouts	0:000-12A-3BE
+Always 1st down	0:F07-D0B-6E9
+1 ball and you walk	0:01F-13C-F7A
+2 balls and you walk	0:02F-13C-F7A
+5 balls and you walk	0:05F-13C-F7A
+Strikes aren't counted (ignore message, you need 4 balls to walk)	0:00E-C5C-3BA
+Outs aren't counted	0:003-E88-3BA
+1 strike and you're out	0:01E-87C-E66
+2 strikes and you're out	0:02E-87C-E66
+No scoring (switch off effects to score)	0:008-3C8-3BA	0:008-268-3BA
+Skip Intro Screens	0:FA2-0BF-D5D

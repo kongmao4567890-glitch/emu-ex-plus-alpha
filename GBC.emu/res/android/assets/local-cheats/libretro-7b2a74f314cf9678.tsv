@@ -1,0 +1,17 @@
+The Pitch Result Displays &quot;Ball&quot; If It's A Ball, As Normal, But &quot;Sballe&quot; If It's A Strike	0:010249C1
+Everything You Throw Is A Strike	0:010146C4
+Everything Thrown Is A Ball, Similar To Above	0:010046C4
+Whether The Pitch Is A Strike Or Ball, The Sound Will Always Be As If It Was A Ball	0:013E02DD
+No walks	0:00C-63B-19A
+1 ball and you walk	0:00C-66B-F7A
+2 balls and you walk	0:02C-66B-F7A
+3 balls and you walk	0:03C-66B-F7A
+5 balls and you walk	0:04C-66B-F7A
+Outs aren't counted [baserunners will still be taken out]	0:00C-77B-19A
+Number of outs to retire the side varies	0:003-8F8-E66
+Strikes aren't counted	0:00C-43B-3BA
+1 strike and you're out	0:01C-46B-E66
+2 strikes and you're out	0:02C-46B-E66
+5 strikes and you're out	0:05C-46B-E66
+No scoring (switch off to score)	0:008-1FF-E6E	0:008-11F-E6E
+Skip Intro Screen	0:001-5AF-D55

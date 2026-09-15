@@ -1,0 +1,17 @@
+Coins Go Up By 100	0:01990FC5
+Wario Height in Air Modifier	0:01003BC5
+Quick Coin Gain	0:01090ED5	0:01990FD5
+Invincible Super Wario	0:0101DCC6
+Continues Charging	0:01000BC6
+Level Select	0:010010D5
+Enable Palette Selection When Played Using a Super Game Boy	0:00C-21D-E6E
+Super Game Boy Palettes Do not Swap Back To The Game's Programmed Palette When a Palette Command Setting Is Loaded	0:00C-21D-E6E	0:003-0AC-E6E
+Jump in mid-air	0:1A7-329-7F6	0:007-369-7F6
+Walk faster	0:159-6A9-D5A	0:159-BF9-D5A
+Enemies And Special Objects Do Not Spawn Upon Entering a New Room	0:001-2FE-C46
+Invulnerable (Disable Enemy And Special Object Collision)	0:C90-F6B-193
+Start In Flagman DD Menu	0:100-33B-C4E	0:D80-35B-80D
+Flagman DD Is Always Free	0:001-C3B-19E
+Always Guess Correct Answer In Treasure Chest Minigame	0:EA2-A7A-081
+Currents Do Not Drag Wario	0:EA1-0BA-081
+Water Has No Effect	0:EA1-0BA-081	0:EAE-8DB-081

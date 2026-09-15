@@ -1,0 +1,33 @@
+Infinite Health	0:0118E3C5
+Infinite Air	0:012BE4C5
+1-Hit Death [All Bosses]	0:010002C7
+Rations Used [00-FF]	0:0100ECC4	0:0100EDC4
+Being Found [00-FF]	0:0100EEC4	0:0100EFC4
+Enemies Killed [00-FF]	0:0100F0C4	0:0100F1C4
+Hour Modifier	0:0100F4C4
+Minute Modifier	0:0100F5C4
+Second Modifier	0:0100F6C4
+Infinite Rations	0:01FF09C6
+Item Modifier	0:010108C6
+Have Mine Detector	0:01060EC6
+Have Level Key	0:01040CC6
+Weapon Modifier [Slot 1]	0:0101EEC5
+Infinite Ammo [Slot 1]	0:01FFEFC5
+Weapon Modifier [Slot 2]	0:0100F0C5
+Infinite Ammo [Slot 2]	0:01FFF1C5
+Weapon Modifier [Slot 3]	0:0100F2C5
+Infinite Ammo [Slot 3]	0:01FFF3C5
+Weapon Modifier [Slot 4]	0:0100F4C5
+Infinite Ammo [Slot 4]	0:01FFF5C5
+Weapon Modifier [Slot 5]	0:0100F6C5
+Infinite Ammo [Slot 5]	0:01FFF7C5
+Weapon Modifier [Slot 6]	0:0100F8C5
+Infinite Ammo [Slot 6]	0:01FFF9C5
+Weapon Modifier [Slot 7]	0:0100FAC5
+Infinite Ammo [Slot 7]	0:01FFFBC5
+Weapon Modifier [Slot 8]	0:0100FCC5
+Infinite Ammo [Slot 8]	0:01FFFDC5
+Level Modifier Of Level Key	0:01000DC6
+Infinite Ammo All Weapons	0:003-189-19E
+Enemies Don't See You	0:C94-E89-081	0:C94-A88-3B4
+Cameras Don't See You	0:C93-698-C49

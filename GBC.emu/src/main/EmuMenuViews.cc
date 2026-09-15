@@ -18,6 +18,7 @@ import system;
 import emuex;
 import imagine;
 import std;
+#include <emuframework/LocalCheatsView.hh>
 
 namespace EmuEx
 {
@@ -269,13 +270,14 @@ public:
 			{
 				return msg.visit(overloaded
 				{
-					[&](const ItemsMessage&) -> ItemReply { return 1 + cheats.size(); },
+					[&](const ItemsMessage&) -> ItemReply { return 2 + BaseEditCheatsView::cheats.size(); },
 					[&](const GetItemMessage& m) -> ItemReply
 					{
 						switch(m.idx)
 						{
 							case 0: return &addGGGS;
-							default: return &cheats[m.idx - 1];
+							case 1: return &localCheats;
+							default: return &cheats[m.idx - 2];
 						}
 					},
 				});
@@ -289,6 +291,11 @@ public:
 
 private:
 	TextMenuItem addGGGS;
+    TextMenuItem localCheats{"本地金手指库", attachParams(), [this](const Input::Event& e)
+    {
+        pushAndShow(makeView<LocalCheatsView>([this]{ onCheatsChanged(); }), e);
+    }};
+
 };
 
 std::unique_ptr<View> EmuApp::makeCustomView(ViewAttachParams attach, ViewID id)

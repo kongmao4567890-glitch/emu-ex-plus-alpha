@@ -1,0 +1,13 @@
+Invincibility	0:C93-B4A-3B2	0:C94-4DA-2A3	0:C95-46A-3B2
+Always Have Hammer	0:01023DDD	0:01011CDD	0:010A18DD
+Infinite Hammer	0:01023DDD
+Invincibility (jumping off high platforms can still hurt though)	0:FA1-F5A-E61
+Go To Last Savable Level	0:01385CC8	0:01015DC8
+Dont Die From Falling Very High	0:C34-0CB-801
+Jump In Midair	0:188-6DB-08A	0:258-6EB-80E	0:008-C8B-E69	0:008-CDB-E69	0:187-DBA-6EA	0:067-DCA-2A2
+Can Open Door Without Key	0:FA0-7BB-A21
+Infinite Lives	0:009-5BF-3BE
+Infinite Time	0:00C-4BF-E6E
+Timer is 2x Faster	0:02C-4BF-E6E
+Start a new game with ?? Lives, instead of 4	0:092-69F-F7A
+Invincibility	0:FA1-F5A-E61

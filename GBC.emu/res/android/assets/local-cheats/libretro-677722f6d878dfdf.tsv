@@ -1,0 +1,38 @@
+2x Speed	0:015F0BC0
+Infinite Health	0:010A19C5
+Infinite Time	0:015936C4
+Always Have Metal Whip	0:01021CC5
+Infinite Lives	0:010940C0
+Don't Lose Weapon From Getting Hit	0:00A-CF8-3B7
+Improve Speed Slightly	0:FF7-3CE-E69
+Invincible	0:010F2CC0
+Level 2 Boss Health Modifier	0:010031C4
+Max Score	0:019933C0	0:019934C0	0:019935C0	0:019936C0
+Always Have Whip Power-Ups	0:01021CC5	0:01801DC5
+Crazy Moon Jump	0:010110C5
+Glide Walk	0:010016C5
+Candles Reappear	0:010000CB
+Timbre Modifier [00-FF]	0:01000DC1	0:01000EC1
+Infinite lives	0:006-94F-3B7
+Start with 5 lives	0:048-5EF-E62
+Start with 7 lives	0:068-5EF-E62
+Infinite energy	0:00A-F28-3B7
+Start with 2 energy bars	0:025-5CF-C42
+Start with 4 energy bars	0:045-5CF-C42
+Start with 6 energy bars	0:065-5CF-C42
+Infinite time [switch off at end of stages to go on]	0:004-07F-3B7
+Start with timer at 2:15 (1st stage only)	0:029-B3F-A26
+Start with timer at 4:15 (1st stage only)	0:049-B3F-A26
+Start with timer at 7:15 (1st stage only)	0:079-B3F-A26
+Fly	0:01010DC5
+Jump In Midair	0:E67-E2E-6E6	0:007-E3E-80A	0:CD0-E6F-195	0:320-E7F-195	0:1A0-E8F-195	0:CD0-E9F-195	0:230-EAF-195	0:180-EBF-195	0:C90-ECF-195
+Hit Anywhere	0:002-71D-E62	0:002-61D-A22
+Visible/Invisible Modifier	0:010000C5
+Music Tempo	0:01000CC1
+Tetris Mode (0-F)	0:010000C4
+Cutscene/Screen Modifier	0:010106C0
+Boss Health Modifier A	0:010019C6
+Boss Health Modifier B	0:010231C4
+Stage Select	0:01012BC0
+Invincibility against Enemies	0:C9A-8C8-E69
+Invincibility Against Spikes	0:FA8-55E-919	0:FA4-17D-C41	0:FA4-27D-C41	0:FA3-BDD-D59	0:FA4-1FD-C41

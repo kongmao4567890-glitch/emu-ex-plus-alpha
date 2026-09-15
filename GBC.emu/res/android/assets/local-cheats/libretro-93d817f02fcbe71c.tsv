@@ -1,0 +1,10 @@
+Bonus points don't go down	0:000-03E-19A
+Stop timer	0:000-0DE-E6E
+Timer runs at 2x speed	0:020-0DE-E6E
+Up control is down/down is up	0:771-02E-197	0:7F1-11E-3B7
+Left control is right/right is left	0:671-20E-5D7	0:6F1-37E-7F7
+Steps Taken Modifier	0:0100EAC2
+Semi-WTW (Down)	0:0100E9C2
+Semi-WTW (Right)	0:0100E8C2
+Kwirk's Sprite doesn't move, but the game thinks it does	0:0100E7C2
+Walk Through Walls	0:1E1-D7E-5D7	0:181-D6E-4CA

@@ -1,0 +1,38 @@
+Don't flash at all when you start a new stage	0:000-95B-19A
+Flash longer when you start a new stage	0:FF0-95B-19A
+Invincible	0:008-36B-19E
+Start with 1 life	0:011-BFF-F7E
+Start with 3 lives	0:031-BFF-F7E
+Start with 7 lives	0:071-BFF-F7E
+Start with 10 lives	0:0A1-BFF-F7E
+Start with 15 lives	0:0F1-BFF-F7E
+Start with 11,111,111 points	0:3C1-CDF-5D4
+Get a Help Book for every Gold Token	0:01F-D1E-912
+Get a Help Book for every 2 Gold Tokens	0:02F-D1E-912
+Get a Help Book for every 10 Gold Tokens	0:0AF-D1E-912
+Get a Help Book for every 50 Gold Tokens	0:32F-D1E-912
+Get a Help Book for every 99 Gold Tokens	0:63F-D1E-912
+Infinite Help Books	0:00F-348-19E
+Start in the Adventure World with 1 life	0:011-BFF-F7E	0:001-C3F-5D4
+Start in the Fantasy World with 2 lives	0:021-BFF-F7E	0:001-C3F-5D4
+Invulnerability	0:C91-8FB-E69
+Cheat Flags	0:186-B78-6EA	0:086-5C8-F7E
+Can Always Grab Ledges	0:3E5-8AA-5D1
+Don't Fall From Grabbed Ledges	0:EA0-35A-081
+Jump In Either Direction In Order To Grab And Hold Onto a Ledge For The Usual Amount Of Time	0:015-B0A-4CB
+Stay On Initially Grabbed ledges For a Longer Time Than Usual	0:005-B0A-4CB
+Stay On Initially Grabbed Ledges For An Even Longer Time Than Usual	0:E05-B0A-4CB
+Stay On Initially Grabbed Ledges For An Absurdly Longer Time Than Usual	0:FF5-B0A-4CB
+Stay On Initially Grabbed Ledges For a Shorter Time Than Usual	0:405-B0A-4CB
+Stay On Initially Grabbed Ledges For An Even Shorter Time Than Usual	0:805-B0A-4CB
+Stay On Initially Grabbed Ledges For An Absurdly Shorter Time Than Usual	0:245-B0A-4CB
+Can Attack Consecutively	0:EA5-19B-081
+Fall Faster	0:283-C9A-2AA
+Jump High Without Having Boots Of Jump	0:188-F4B-2AA
+Jump As High As You Want	0:003-61A-19A
+Disable Autoscrolling	0:FAF-FBD-4C1
+Infinite Lives	0:352-62F-19E
+Always Have 1 Life	0:002-62F-19E
+Gain a Life Instead Of a Help Card When You Collect 30 Gold Tokens	0:7AF-DBE-D50
+Do Not Lose Power-ups Upon Completing a World	0:FAD-338-4C1
+Do Not Lose Power-ups When You Fall Off The Screen And Die	0:FA2-50F-4C1

@@ -1,0 +1,5 @@
+Disable number-of-moves-taken counter	0:008-30F-E6E	0:008-70F-E6E
+Walk thru walls	0:217-A6F-C41
+Walk thru walls/push boxes thru walls	0:217-B6F-E61	0:217-A6F-C41
+Always Have One Movement Only	0:0100D7C2	0:0100D6C2
+Level Select	0:0100EEC2

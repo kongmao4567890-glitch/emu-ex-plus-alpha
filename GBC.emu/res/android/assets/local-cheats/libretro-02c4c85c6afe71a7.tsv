@@ -1,0 +1,21 @@
+Almost invincible	0:21E-9FF-4C1
+No energy loss from weapons thrown	0:21F-A5F-4C1
+Start with 25% energy	0:404-F7E-195
+Start with 50% energy	0:7F4-F7E-195
+Start with 75% energy	0:C44-F7E-195
+Start on level 5	0:05B-CCE-E6E
+Start on level 9	0:09B-CCE-E6E
+Infinite Energy P1	0:01FF0CC1
+1-Hit Death P1	0:01000CC1
+Instant Charge P1	0:01FF39C4
+Can't Charge P1	0:010039C4
+Infinite Energy Enemy	0:01FF0DC1
+1-Hit Death Enemy	0:01000DC1
+Instant Charge Enemy	0:01FF4BC4
+Can't Charge Enemy	0:01004BC4
+Arena Modifier	0:010000C1
+Start With 25% Energy	0:40F-F7E-195
+P1 Character Modifier	0:01000AC1
+P2 Character Modifier	0:01000BC1
+Hit Anywhere Both Players	0:000-D0E-F72	0:180-D5E-2AA
+One Hit Kills Enemy	0:00E-10F-C4E

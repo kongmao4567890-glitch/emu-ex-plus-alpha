@@ -1,0 +1,41 @@
+Invincibility	0:010408C0
+Infinite Lives	0:0102C5C8
+Full-Power Whip	0:0102D1C8
+Background Light Modifier [00-FF]	0:010093C8	0:010095C8	0:010097C8
+Moon Jump	0:010101C0
+Rock Castle Boss Health Modifier [00-FF]	0:010007CC
+Dracula's Castle Boss Health Modifier [00-FF]	0:010007C4
+Infinite energy (switch off at end of each castle to get bonus, then switch on)	0:008-59C-6E2
+Infinite lives	0:00F-13F-E6E
+Infinite hearts	0:007-BBB-E6E
+Start with 2 lives	0:018-DCD-E62	0:EA8-E0D-081
+Start with 6 lives	0:058-DCD-E62	0:EA8-E0D-081
+Start with 10 lives	0:098-DCD-E62	0:EA8-E0D-081
+Infinite Time	0:010982CC
+Infinite Hearts	0:010988CC
+Infinite Energy	0:010D89CC
+Enable Sound Test	0:010B20C5
+Invincibility	0:EA5-86B-081
+Jump In Midair	0:872-94B-E62	0:C82-95B-E69	0:E62-96B-19E	0:102-97B-C41	0:202-98B-B39	0:152-99B-E67	0:C9D-47F-809
+Hit Anywhere	0:009-36C-C4E
+99 Lives	0:998-DCD-E62	0:EA8-E0D-081
+Infinite Hearts	0:010986CC
+Infinite Time	0:016382CC
+Weapon Modifier	0:0100D0C8
+Visible/Invisible Modifier	0:010009C0
+Cutscene/Screen Modifier	0:010080C8
+Alternate Invincibility Modifier	0:010008C0
+Freeze/Unfreeze Action In Game (Not Pause)	0:010084C8
+Music (BGM) And FX (Digital Sound Modifier	0:010085C8
+Boss Health Modifier Crystal Palace (00-FF)	0:010090CC
+Boss Health Modifier Rock Castle (00-FF)	0:010007CC
+Boss Health Modifier Cloud Castle (00-FF)	0:010007C7
+Boss Health Modifier Dracula Castle (00-FF)	0:010007C4
+Dracula Health Modifier Dracula Castle (00-FF)	0:010007CD
+Level Modifier	0:01BEC0C8
+Infinite Time	0:2A7-67C-6E2
+Infinite Health	0:010D89CC
+Infinite Hearts	0:019A86CC
+Infinite Lives	0:0199C5C8
+Infinite Time	0:010D82CC
+Invincibility	0:C95-8BB-E69

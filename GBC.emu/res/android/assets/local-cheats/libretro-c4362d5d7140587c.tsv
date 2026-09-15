@@ -1,0 +1,11 @@
+Start with 2 life	0:013-C8E-E62
+Start with 6 lives	0:053-C8E-E62
+Start with 10 lives	0:093-C8E-E62
+Infinite lives	0:002-67E-19E
+Begin each new screen with a key-except 1st screen	0:007-5FE-5D4
+1 EXP pt. for killing a bad guy	0:3E1-D1E-2A9	0:011-D2E-915
+5 EXP pts. for killing a bad guy	0:3E1-D1E-2A9	0:051-D2E-915
+9 EXP pts. for killing a bad guy	0:3E1-D1E-2A9	0:091-D2E-915
+Always Have Key	0:0101CFE3
+Infinite Health	0:0120EBFF
+Have Powerful Shots	0:01409CFF

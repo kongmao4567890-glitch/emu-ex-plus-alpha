@@ -1,0 +1,36 @@
+Infinite time in bonus room (can switch on/off)	0:FA9-95E-4C1
+Continue from last stage reached	0:FA5-ECF-4C1
+Infinite paddles	0:007-EEF-19E
+Infinite Lives	0:010344CA
+Stage Modifier	0:010045CA
+Infinite Time	0:015F48CA
+Destroy One Brick To Win Level	0:0101C9FF
+Infinite Lives	0:BE7-EEF-19E
+Paddle Hits Ball Anywhere	0:00C-D1F-D56
+Start With 9 Lives	0:095-FCF-F7A
+Start With 255 Lives	0:FF5-FCF-F7A
+Pausing/Unpausing Does Not Play a Sound Effect Nor Change Current Song	0:003-F59-F7A
+Clear a Stage To See The Ending	0:048-32F-E62
+Paddle Does Not Shrink When Hitting the Top Section In Later Stages	0:18C-FFF-6EA
+Pierce Through Blocks on Normal Stages	0:01E-79F-E6A
+Can See The Next Part of The Stage Past The Left Side	0:806-20B-6EB
+Skip Stage Intro	0:006-F9F-E6E
+Start Each Normal Stage With 80 Seconds	0:017-00F-E6A	0:017-2CF-E6A	0:017-A7F-E6A
+Bonus Stage Music Plays on All Normal Stages	0:017-9BF-E6A
+Die To Complete The Stage	0:017-E1F-E6A
+Crazy Stages	0:FA9-40F-6EE
+Earn 256 Points For Every 1 Point You Gain	0:E08-24B-2A9
+Null Graphics And I/O Rendering Allowing Only Operations For Music Playback	0:012-29F-E6A
+Start With Mushroom	0:018-34B-E6A	0:008-40B-E62
+Start With Flower	0:018-34B-E6A	0:008-3AB-E6E
+Start With Star	0:018-34B-E6A
+The Entire Game is in Bonus Stage Mode	0:AA7-CBB-E6E	0:FF7-CCB-C4D
+Pause to Complete Current Stage	0:087-CFF-D5A
+Pause To See The Ending	0:097-CFF-D5A
+High Speed	0:EA5-25F-D5D
+Ball Is Fast When It Hits The Paddle	0:031-3CE-E6A
+Ball Is Really Fast When It Hits The Paddle	0:051-3CE-E6A
+Ball Is Extremely Fast When It Hits The Paddle	0:0E1-3CE-E6A
+Paddle Speed Modifier	0:01B7E69E
+Paddle Can Pass Through Left Side of Stage	0:180-C8E-2AA
+Paddle Can Pass Through Right Side Of Stage	0:180-D9E-08A

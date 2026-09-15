@@ -1,0 +1,125 @@
+Have All Pictures	0:01FF0CDC	0:010F0DDC
+Walk Through Walls	0:AF4-5B8-3B0
+Invincibility	0:C9D-739-081
+B-Button Slot	0:010000DB
+A-Button Slot	0:010001DB
+Reserve Slot #1	0:010002DB
+Reserve Slot #2	0:010003DB
+Reserve Slot #3	0:010004DB
+Reserve Slot #4	0:010005DB
+Reserve Slot #5	0:010006DB
+Reserve Slot #6	0:010007DB
+Reserve Slot #7	0:010008DB
+Reserve Slot #8	0:010009DB
+Reserve Slot #9	0:01000ADB
+Reserve Slot #10	0:01000BDB
+Infinite Arrows	0:013045DB
+Infinite Bombs	0:01304DDB
+Infinite Magic Powder	0:01304CDB
+Bracelet Level Modifier	0:010043DB
+Shield Level Modifier	0:010044DB
+Sword Level Modifier	0:01004EDB
+Tunic Modifier	0:01000FDC
+BowWow Modifier	0:010056DB
+Infinite Small Keys	0:0101D0DB
+Map Position Modifier	0:010054DB
+View Picture Modifier	0:9100CBD1
+Mad Chicken Disease	0:0123B0C2
+Rapid Fire	0:0100CBFF
+Stealing Prevention	0:010046DB
+Flippers	0:01010CDB
+Crazy Tracy's Medicine	0:01010DDB
+Full Moon Cello	0:010265DB
+Conch Horn	0:010266DB
+Sea Lily Bell	0:010267DB
+Surf Harp	0:010268DB
+Wind Marimba	0:010269DB
+Coral Triangle	0:01026ADB
+Organ Of Evening Calm	0:01026BDB
+Thunder Drum	0:01026CDB
+Map	0:0101CCDB
+Compass	0:0101CDDB
+Stone Beak	0:0101CEDB
+Magnifying Glass	0:010E0EDB
+All 5 Golden Leaves	0:010515DB
+Secret Doors All Around Koholint Island	0:010014D7
+Always Have Sword In Hand	0:01026AC1
+Infinite Health	0:01185ADB
+Invincible	0:013CC7DB
+Infinite Rupees	0:01FF5EDB
+Max Hearts	0:01705BDB
+Ocarina Has All The Songs	0:010749DB
+Fly	0:010046C1
+Jump Height Modifier (00-Low & FF-High)	0:010049C1
+Become Dark Link	0:0134C7DB
+Marin Modifier	0:010173DB
+Rooster Modifier	0:01017BDB
+See The End Of The Game	0:010195DB
+Always Able To Run	0:01204AC1
+Have Toadstool	0:01014BDB
+Dungeon Selection Modifier	0:0100F7FF
+Have All Pictures (Alternate Version of Picture 1, Line 2 Code)	0:018F0DDC
+Music Modifier	0:013669D3
+Buy Item Modifier	0:010107C5
+Game Save Select Modifier	0:0100A6DB
+Have All Items And More	0:0100F1FF
+Spider Man Link	0:0170C8DB
+Walk Thru Walls Code	0:01100AC1
+Skip Intro Screens	0:AFE-1F9-7F4	0:15E-219-F72
+Hookshot Attaches To Anything	0:9FC-9C8-6E8	0:EAC-A08-3B7	0:9FC-A18-7F4	0:C2C-A28-C4D
+Jump In Mid-Air	0:004-D4E-E69
+Place More Than One Bomb	0:006-A99-3BA
+Bombs Never Explode	0:00D-B0B-3BE
+Jesus Mode	0:C96-2F8-4C1
+Hearts Never Decrease	0:003-B69-19E
+Rupees Never Decrease	0:002-CF9-A24
+Magic Powder Never Decrease	0:00C-60B-E6E
+Bombs Never Decrease	0:003-67E-E6E
+Arrows Never Decrease	0:003-D5E-E6E
+Infinite Health	0:003-959-19E
+Infinite Magic	0:00C-54B-E6E
+Infinite Arrows	0:003-D6E-E6E
+Infinite Bombs	0:003-68E-E6E
+Infinite Small Keys	0:001-268-19E
+Infinite Rupees	0:002-AE9-A24
+Enable Debug Mode 1	0:010-03F-E6A
+Enable Debug Mode 2	0:010-04F-E6A
+Enable Debug Mode 3	0:010-05F-E6A
+All Doors Unlocked	0:F61-68C-3B1	0:CF1-69C-E68	0:00E-25A-081
+Disable Low Health Beep	0:C95-76A-C49
+Projectiles Go Through Walls And Objects	0:24D-DE8-F7A	0:00D-E08-E6E
+Start A New File With Max Hearts	0:70B-15B-80A	0:14B-1DB-E66
+Can Freely Steal From The Shop	0:C98-B98-193	0:008-83E-3BA	0:008-87E-3BA
+Shop Item Modifier Slot 1	0:007-B58-E6A
+Shop Item Modifier Slot 2	0:007-B68-E6E
+Shop Item Modifier Slot 3	0:007-B78-E62
+Shop Item Modifier Slot 4	0:007-B88-E66
+Can Move While Swinging Sword (Can't lift up objects)	0:283-CFB-6EA
+Walk Through Walls Everywhere (Alternate)	0:21E-489-081
+LikeLike Does Not Take Your Shield	0:18E-418-2AA
+LikeLike Does Not Capture Link	0:EAD-F78-D5D
+LikeLikes Are invisible!	0:EAD-DF8-D5D
+LikeLike Will Take A B Item	0:00E-398-F7A
+Cracked Floors Never Break	0:008-5F8-3BA
+Dreamshrine Screen Intro Effect When Entering a New Area	0:EA9-E1E-081
+Can Use Items In Shops	0:306-EF8-6EA	0:00E-A09-E62
+Lift Object For Maximum Rupees	0:031-51D-B3A
+Lift Object To Destroy All Enemies On Screen	0:041-51D-B3A
+Items Can Be Carried To Different Screens Locations	0:FA3-5AA-D5D
+Can Use Items While Holding An Object	0:FA3-5AA-D5D
+Crane Game Items Don't Move (Switch off to collect item)	0:30D-DD9-4CA
+Press Start At Title Screen To See Ending	0:016-49B-E62
+Press Start At Title Screen To See Peach Photo	0:086-49B-E62
+Press Start At Title Screen To Enter Photo Album (Must Have Photos Unlocked And a Game Boy Printer)	0:0D6-49B-E62
+Press Start At Title Screen To See Link Photo 1	0:0E6-49B-E62
+Press Start At Title Screen To See Link Photo 2	0:0F6-49B-E62
+Press Start At Title Screen To See Marin Picture Cutscene	0:106-49B-E62
+Press Start At Title Screen To See Rooster Picture Cutscene	0:126-49B-E62
+Press Start At Title Screen To See Ulrira Picture Cutscene	0:136-49B-E62
+Press Start At Title Screen To See Bow Wow-Chain-Chomp Picture Cutscene	0:146-49B-E62
+Press Start At Title Screen To See  Outside Dungeon Picture Cutscene	0:186-49B-E62
+Press Start At Title Screen To See Graveyard Tombstone Picture Cutscene	0:196-49B-E62
+Unlock All Photos Link's Picture Variation 1	0:3E1-A3B-80E	0:FF1-A4B-193	0:3E3-10B-C4E	0:FF3-11B-193
+Unlock All Photos Link's Picture Variation 2	0:FE3-D5B-7F1	0:8F3-D6B-E68	0:3E1-A3B-80E	0:FF1-A4B-193	0:3E3-10B-C4E	0:FF3-11B-193
+Strike Chicken Once For Frenzy	0:005-B3B-6E6	0:006-F2B-6E6
+Always Drop Item Modifier	0:2D6-5FA-193	0:3E6-5EA-80E	0:006-5AA-E69

@@ -1,0 +1,30 @@
+Fast Walk Left	0:11C-9DB-F7D
+Fast Walk Right	0:11C-76B-F7D
+Fast Jump Left	0:112-D6A-F7D
+Fast Jump Right	0:112-B5A-F7D
+Invincible	0:010011C5
+Magic Always On	0:01FF57C7
+Ultra Invincibility	0:010118C5
+Infinite Hearts	0:016353C7
+Level Modifier	0:010125C7
+All Bosses Die With 1 Hit	0:010013CD
+Dracula Dies With 1 Hit	0:010013C9
+Cutscene Mod	0:010120C5
+Infinite Lives	0:010254C7
+Infinite Health	0:010F13C5
+Invincibility	0:C97-3BA-C45
+Infinite Time	0:C9D-85D-6E2
+Infinite Lives	0:DA3-45B-4C1
+Jump In Midair	0:557-2EA-80A	0:CB7-30A-3B4	0:677-31A-E69	0:287-32A-081	0:037-33A-3B6	0:CD7-34A-F75	0:597-35A-191	0:517-36A-E62	0:C97-37A-C49	0:FA1-70A-4C1	0:C9F-E4E-A29
+Disable Death Traps	0:C94-5CA-D5D
+Hit Anywhere	0:4B3-49D-803	0:C94-5CA-D5D
+Infinite Burn Mode Meter	0:010017C5
+Visible/Invisible Modifier	0:01000EC5
+Soul Weapons Modifier	0:010055C7
+Whip Upgrade	0:01005EC7
+Walk On Air/Climb Up In Air	0:01005CC7
+Collection Items(Non-Usable Weapons That Determine Game Ending)	0:010058C7
+Cutscene	0:010120C5
+Blink Longer After Taking Damage	0:FF7-4CA-E6B
+Don't Stop Blinking After Taking Damage	0:C97-75A-3BE
+Have All Soul Weapons And Collection Items	0:FF0-5DE-E6A	0:EAB-F5B-081

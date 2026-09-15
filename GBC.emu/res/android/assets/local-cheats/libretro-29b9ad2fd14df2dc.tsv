@@ -1,0 +1,38 @@
+Total Coins Modifier	0:010005CA
+Musical Coin Modifier	0:01005CCA
+Key Modifier	0:01015BCA
+Rapid Jump &amp; Charge	0:010093C0
+All Power-Ups (Except The Last One)	0:01083CCA
+Wario Always Does His Idle Animation	0:01FF84CA	0:010685CA
+Wario Never Does His Idle Animation	0:010084CA	0:010185CA
+Fat Wario	0:01848ECA	0:01008FCA
+Ball-O-String Wario	0:01C38ECA	0:01018FCA
+Fire Wario Phase 1 (Running)	0:01C18ECA	0:01018FCA
+Fire Wario Phase 2 (On fire)	0:01C18ECA	0:01028FCA
+Hammer Wario	0:01098ECA	0:01008FCA
+Ice Skatin' Wario	0:014D8ECA	0:01008FCA
+Zombie Wario	0:01488ECA	0:01008FCA
+Balloon Wario	0:01078ECA	0:01008FCA
+Vampire Wario	0:014B8ECA	0:01008FCA
+Electroshock Wario	0:01858ECA	0:01008FCA
+Invisible Wario	0:01068ECA	0:01008FCA
+Snowman Wario	0:01508ECA	0:01008FCA
+Snowball Wario (Size 1)	0:01508ECA	0:01018FCA
+Snowball Wario (Size 2)	0:01508ECA	0:01028FCA
+Snowball Wario (Size 3)	0:01508ECA	0:01038FCA
+Flat Wario	0:01428ECA	0:01008FCA
+Dizzy Wario	0:010A8ECA	0:01008FCA
+Bubble Wario	0:014C8ECA	0:01008FCA
+Blind Wario	0:01538ECA	0:01008FCA
+Normal Wario	0:01008ECA	0:01008FCA
+Inf Hitstun A1	0:01008CCA
+Inf Hitstun A2	0:01018CCA
+Inf Hitstun A3	0:01158CCA
+Inf Hitstun B1	0:01008DCA
+Inf Hitstun B2	0:01018DCA
+Everlasting Fire, Fat, and Hammer Wario	0:010390CA	0:010391CA
+MoonJump	0:EA0-948-081
+Have Effect of Rolling Wario!	0:01029DCA
+Revert Back to Wario	0:018D83CA
+Ground pound while crouched	0:010196CA
+Jump in Midair	0:000-D48-7F6	0:1A0-D08-7F6
