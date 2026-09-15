@@ -188,7 +188,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, EffectDesc desc, bool use
 		{.accessHint = IOAccessHint::All}).buffer().stringView());
 	if(!vShader)
 	{
-		throw std::runtime_error{"GPU rejected shader (vertex compile error)"};
+		throw std::runtime_error{"GPU 拒绝该着色器（顶点着色器编译失败）"};
 	}
 
 	auto fShader = makeEffectFragmentShader(r,
@@ -196,7 +196,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, EffectDesc desc, bool use
 		{.accessHint = IOAccessHint::All}).buffer().stringView(), desc.fragmentDefines);
 	if(!fShader)
 	{
-		throw std::runtime_error{"GPU rejected shader (fragment compile error)"};
+		throw std::runtime_error{"GPU 拒绝该着色器（片元着色器编译失败）"};
 	}
 	Gfx::UniformLocationDesc uniformDescs[]
 	{
@@ -207,7 +207,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, EffectDesc desc, bool use
 	prog = {r.task(), vShader, fShader, {.hasTexture = true}, uniformDescs};
 	if(!prog)
 	{
-		throw std::runtime_error{"GPU rejected shader (link error)"};
+		throw std::runtime_error{"GPU 拒绝该着色器（链接失败）"};
 	}
 	updateProgramUniforms(r);
 }
