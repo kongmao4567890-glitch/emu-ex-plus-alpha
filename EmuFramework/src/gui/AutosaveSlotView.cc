@@ -149,7 +149,7 @@ AutosaveSlotView::AutosaveSlotView(ViewAttachParams attach):
 		"创建新存档槽", attach, [this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueInputView<const char*>(attachParams(), e,
-				"Save Slot Name", "", [this](CollectTextInputView &, auto str_)
+				"存档槽名称", "", [this](CollectTextInputView &, auto str_)
 			{
 				std::string_view name{str_};
 				if(appContext().fileUriExists(app().system().contentLocalSaveDirectory(name)))
@@ -190,7 +190,7 @@ void AutosaveSlotView::refreshSlots()
 {
 	mainSlot =
 	{
-		std::format("Main: {}", slotDescription(app(), "")),
+		std::format("主存档：{}", slotDescription(app(), "")),
 		attachParams(), [this]()
 		{
 			if(app().autosaveManager.setSlot(""))

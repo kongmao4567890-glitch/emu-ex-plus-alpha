@@ -41,12 +41,12 @@ static FS::FileString savePathStrToDisplayName(ApplicationContext ctx, std::stri
 
 static auto savesMenuName(ApplicationContext ctx, std::string_view savePath)
 {
-	return std::format("Saves: {}", savePathStrToDisplayName(ctx, savePath));
+	return std::format("存档：{}", savePathStrToDisplayName(ctx, savePath));
 }
 
 static auto screenshotsMenuName(ApplicationContext ctx, std::string_view userPath)
 {
-	return std::format("Screenshots: {}", userPathToDisplayName(ctx, userPath));
+	return std::format("截图：{}", userPathToDisplayName(ctx, userPath));
 }
 
 FilePathOptionView::FilePathOptionView(ViewAttachParams attach, bool customMenu):
@@ -98,8 +98,8 @@ FilePathOptionView::FilePathOptionView(ViewAttachParams attach, bool customMenu)
 				[this](View&, const Input::Event &e)
 				{
 					pushAndShowModal(makeView<YesNoAlertView>(
-						std::format("Please select the \"Game Data/{}\" folder from an old version of the app to use its existing saves "
-							"and convert it to a regular save path (this is only needed once)", system().shortSystemName()),
+						std::format("请选择旧版本应用中的“Game Data/{}”文件夹，以沿用其中已有的存档，"
+							"并将其转换为常规存档路径（只需操作一次）", system().shortSystemName()),
 						YesNoAlertView::Delegates
 						{
 							.onYes = [this](const Input::Event &e)
@@ -117,7 +117,7 @@ FilePathOptionView::FilePathOptionView(ViewAttachParams attach, bool customMenu)
 										}
 										if(ctx.fileUriDisplayName(path) != system().shortSystemName())
 										{
-											app().postErrorMessage(std::format("Please select the {} folder", system().shortSystemName()));
+											app().postErrorMessage(std::format("请选择 {} 文件夹", system().shortSystemName()));
 											return;
 										}
 										EmuApp::updateLegacySavePath(ctx, path);
@@ -166,7 +166,7 @@ void FilePathOptionView::onSavePathChange(std::string_view path)
 {
 	if(path == optionSavePathDefaultToken)
 	{
-		app().postMessage(4, false, std::format("App Folder:\n{}", system().fallbackSaveDirectory()));
+		app().postMessage(4, false, std::format("应用文件夹：\n{}", system().fallbackSaveDirectory()));
 	}
 	savePath.compile(savesMenuName(appContext(), path));
 }

@@ -26,8 +26,8 @@ constexpr auto keyButtonName(Key b)
 {
 	switch(b)
 	{
-		case 0: return "None";
-		case Keycode::SPACE: return "Space";
+		case 0: return "无";
+		case Keycode::SPACE: return "空格";
 		case Keycode::A: return "a";
 		case Keycode::B: return "b";
 		case Keycode::C: return "c";
@@ -75,53 +75,53 @@ constexpr auto keyButtonName(Key b)
 		case Keycode::BACKSLASH: return "\\";
 		case Keycode::RIGHT_BRACKET: return "]";
 		case Keycode::GRAVE: return "`";
-		case Keycode::BACK: return "Back";
-		case Keycode::ESCAPE: return "Escape";
-		case Keycode::ENTER: return "Enter";
-		case Keycode::LALT: return "Left Alt";
-		case Keycode::RALT: return "Right Alt";
-		case Keycode::LSHIFT: return "Left Shift";
-		case Keycode::RSHIFT: return "Right Shift";
-		case Keycode::LCTRL: return "Left Ctrl";
-		case Keycode::RCTRL: return "Right Ctrl";
-		case Keycode::UP: return "Up";
-		case Keycode::RIGHT: return "Right";
-		case Keycode::DOWN: return "Down";
-		case Keycode::LEFT: return "Left";
-		case Keycode::BACK_SPACE: return "Back Space";
-		case Keycode::MENU: return "Menu";
+		case Keycode::BACK: return "返回";
+		case Keycode::ESCAPE: return "Esc";
+		case Keycode::ENTER: return "回车";
+		case Keycode::LALT: return "左 Alt";
+		case Keycode::RALT: return "右 Alt";
+		case Keycode::LSHIFT: return "左 Shift";
+		case Keycode::RSHIFT: return "右 Shift";
+		case Keycode::LCTRL: return "左 Ctrl";
+		case Keycode::RCTRL: return "右 Ctrl";
+		case Keycode::UP: return "上";
+		case Keycode::RIGHT: return "右";
+		case Keycode::DOWN: return "下";
+		case Keycode::LEFT: return "左";
+		case Keycode::BACK_SPACE: return "退格";
+		case Keycode::MENU: return "菜单";
 		case Keycode::HOME: return "Home";
 		case Keycode::END: return "End";
 		case Keycode::INSERT: return "Insert";
 		case Keycode::DELETE: return "Delete";
 		case Keycode::TAB: return "Tab";
-		case Keycode::SCROLL_LOCK: return "Scroll Lock";
-		case Keycode::CAPS: return "Caps Lock";
-		case Keycode::PAUSE: return "Pause";
-		case Keycode::LSUPER: return "Left Start/Option";
-		case Keycode::RSUPER: return "Right Start/Option";
-		case Keycode::PGUP: return "Page Up";
-		case Keycode::PGDOWN: return "Page Down";
-		case Keycode::PRINT_SCREEN: return "Print Screen";
-		case Keycode::NUM_LOCK: return "Num Lock";
-		case Keycode::NUMPAD_0: return "Numpad 0";
-		case Keycode::NUMPAD_1: return "Numpad 1";
-		case Keycode::NUMPAD_2: return "Numpad 2";
-		case Keycode::NUMPAD_3: return "Numpad 3";
-		case Keycode::NUMPAD_4: return "Numpad 4";
-		case Keycode::NUMPAD_5: return "Numpad 5";
-		case Keycode::NUMPAD_6: return "Numpad 6";
-		case Keycode::NUMPAD_7: return "Numpad 7";
-		case Keycode::NUMPAD_8: return "Numpad 8";
-		case Keycode::NUMPAD_9: return "Numpad 9";
-		case Keycode::NUMPAD_DIV: return "Numpad /";
-		case Keycode::NUMPAD_MULT: return "Numpad *";
-		case Keycode::NUMPAD_SUB: return "Numpad -";
-		case Keycode::NUMPAD_ADD: return "Numpad +";
-		case Keycode::NUMPAD_DOT: return "Numpad .";
-		case Keycode::NUMPAD_COMMA: return "Numpad ,";
-		case Keycode::NUMPAD_ENTER: return "Numpad Enter";
-		case Keycode::NUMPAD_EQUALS: return "Numpad =";
+		case Keycode::SCROLL_LOCK: return "滚动锁定";
+		case Keycode::CAPS: return "大写锁定";
+		case Keycode::PAUSE: return "暂停";
+		case Keycode::LSUPER: return "左 Start/Option";
+		case Keycode::RSUPER: return "右 Start/Option";
+		case Keycode::PGUP: return "上一页";
+		case Keycode::PGDOWN: return "下一页";
+		case Keycode::PRINT_SCREEN: return "截屏键";
+		case Keycode::NUM_LOCK: return "数字锁定";
+		case Keycode::NUMPAD_0: return "小键盘 0";
+		case Keycode::NUMPAD_1: return "小键盘 1";
+		case Keycode::NUMPAD_2: return "小键盘 2";
+		case Keycode::NUMPAD_3: return "小键盘 3";
+		case Keycode::NUMPAD_4: return "小键盘 4";
+		case Keycode::NUMPAD_5: return "小键盘 5";
+		case Keycode::NUMPAD_6: return "小键盘 6";
+		case Keycode::NUMPAD_7: return "小键盘 7";
+		case Keycode::NUMPAD_8: return "小键盘 8";
+		case Keycode::NUMPAD_9: return "小键盘 9";
+		case Keycode::NUMPAD_DIV: return "小键盘 /";
+		case Keycode::NUMPAD_MULT: return "小键盘 *";
+		case Keycode::NUMPAD_SUB: return "小键盘 -";
+		case Keycode::NUMPAD_ADD: return "小键盘 +";
+		case Keycode::NUMPAD_DOT: return "小键盘 .";
+		case Keycode::NUMPAD_COMMA: return "小键盘 ,";
+		case Keycode::NUMPAD_ENTER: return "小键盘回车";
+		case Keycode::NUMPAD_EQUALS: return "小键盘 =";
 		#if CONFIG_PACKAGE_X11 || defined __ANDROID__
 		case Keycode::AT: return "@";
 		case Keycode::STAR: return "*";
@@ -129,27 +129,27 @@ constexpr auto keyButtonName(Key b)
 		case Keycode::POUND: return "#";
 		case Keycode::LEFT_PAREN: return "(";
 		case Keycode::RIGHT_PAREN: return ")";
-		case Keycode::SEARCH: return "Search";
-		case Keycode::CLEAR: return "Clear";
-		case Keycode::EXPLORER: return "Explorer";
-		case Keycode::MAIL: return "Mail";
-		case Keycode::VOL_UP: return "Vol Up";
-		case Keycode::VOL_DOWN: return "Vol Down";
+		case Keycode::SEARCH: return "搜索";
+		case Keycode::CLEAR: return "清除";
+		case Keycode::EXPLORER: return "浏览器";
+		case Keycode::MAIL: return "邮件";
+		case Keycode::VOL_UP: return "音量+";
+		case Keycode::VOL_DOWN: return "音量-";
 		#endif
 		#if CONFIG_PACKAGE_X11
-		case Keycode::NUMPAD_INSERT: return "Numpad Insert";
-		case Keycode::NUMPAD_DELETE: return "Numpad Delete";
-		case Keycode::NUMPAD_BEGIN: return "Numpad Begin";
-		case Keycode::NUMPAD_HOME: return "Numpad Home";
-		case Keycode::NUMPAD_END: return "Numpad End";
-		case Keycode::NUMPAD_PGUP: return "Numpad Page Up";
-		case Keycode::NUMPAD_PGDOWN: return "Numpad Page Down";
-		case Keycode::NUMPAD_UP: return "Numpad Up";
-		case Keycode::NUMPAD_RIGHT: return "Numpad Right";
-		case Keycode::NUMPAD_DOWN: return "Numpad Down";
-		case Keycode::NUMPAD_LEFT: return "Numpad Left";
-		case Keycode::LMETA: return "Left Meta";
-		case Keycode::RMETA: return "Right Meta";
+		case Keycode::NUMPAD_INSERT: return "小键盘 Insert";
+		case Keycode::NUMPAD_DELETE: return "小键盘 Delete";
+		case Keycode::NUMPAD_BEGIN: return "小键盘 Begin";
+		case Keycode::NUMPAD_HOME: return "小键盘 Home";
+		case Keycode::NUMPAD_END: return "小键盘 End";
+		case Keycode::NUMPAD_PGUP: return "小键盘上一页";
+		case Keycode::NUMPAD_PGDOWN: return "小键盘下一页";
+		case Keycode::NUMPAD_UP: return "小键盘上";
+		case Keycode::NUMPAD_RIGHT: return "小键盘右";
+		case Keycode::NUMPAD_DOWN: return "小键盘下";
+		case Keycode::NUMPAD_LEFT: return "小键盘左";
+		case Keycode::LMETA: return "左 Meta";
+		case Keycode::RMETA: return "右 Meta";
 		#endif
 		case Keycode::F1: return "F1";
 		case Keycode::F2: return "F2";
@@ -173,11 +173,11 @@ constexpr auto keyButtonName(Key b)
 		case Keycode::GAME_R1: return "R1";
 		case Keycode::GAME_L2: return "L2";
 		case Keycode::GAME_R2: return "R2";
-		case Keycode::GAME_LEFT_THUMB: return "L-Thumb";
-		case Keycode::GAME_RIGHT_THUMB: return "R-Thumb";
+		case Keycode::GAME_LEFT_THUMB: return "左摇杆键";
+		case Keycode::GAME_RIGHT_THUMB: return "右摇杆键";
 		case Keycode::GAME_START: return "Start";
 		case Keycode::GAME_SELECT: return "Select";
-		case Keycode::GAME_MODE: return "Mode";
+		case Keycode::GAME_MODE: return "模式";
 		case Keycode::GAME_1: return "G1";
 		case Keycode::GAME_2: return "G2";
 		case Keycode::GAME_3: return "G3";
@@ -194,47 +194,47 @@ constexpr auto keyButtonName(Key b)
 		case Keycode::GAME_14: return "G14";
 		case Keycode::GAME_15: return "G15";
 		case Keycode::GAME_16: return "G16";
-		case Keycode::JS1_XAXIS_POS: return "X Axis+";
-		case Keycode::JS1_XAXIS_NEG: return "X Axis-";
-		case Keycode::JS1_YAXIS_POS: return "Y Axis+";
-		case Keycode::JS1_YAXIS_NEG: return "Y Axis-";
-		case Keycode::JS2_XAXIS_POS: return "X Axis+ 2";
-		case Keycode::JS2_XAXIS_NEG: return "X Axis- 2";
-		case Keycode::JS2_YAXIS_POS: return "Y Axis+ 2";
-		case Keycode::JS2_YAXIS_NEG: return "Y Axis- 2";
-		case Keycode::JS3_XAXIS_POS: return "X Axis+ 3";
-		case Keycode::JS3_XAXIS_NEG: return "X Axis- 3";
-		case Keycode::JS3_YAXIS_POS: return "Y Axis+ 3";
-		case Keycode::JS3_YAXIS_NEG: return "Y Axis- 3";
-		case Keycode::JS_POV_XAXIS_POS: return "POV Right";
-		case Keycode::JS_POV_XAXIS_NEG: return "POV Left";
-		case Keycode::JS_POV_YAXIS_POS: return "POV Down";
-		case Keycode::JS_POV_YAXIS_NEG: return "POV Up";
-		case Keycode::JS_RUDDER_AXIS_POS: return "Rudder Right";
-		case Keycode::JS_RUDDER_AXIS_NEG: return "Rudder Left";
-		case Keycode::JS_WHEEL_AXIS_POS: return "Wheel Right";
-		case Keycode::JS_WHEEL_AXIS_NEG: return "Wheel Left";
-		case Keycode::JS_LTRIGGER_AXIS: return "L Trigger";
-		case Keycode::JS_RTRIGGER_AXIS: return "R Trigger";
-		case Keycode::JS_GAS_AXIS: return "Gas";
-		case Keycode::JS_BRAKE_AXIS: return "Brake";
+		case Keycode::JS1_XAXIS_POS: return "X 轴+";
+		case Keycode::JS1_XAXIS_NEG: return "X 轴-";
+		case Keycode::JS1_YAXIS_POS: return "Y 轴+";
+		case Keycode::JS1_YAXIS_NEG: return "Y 轴-";
+		case Keycode::JS2_XAXIS_POS: return "X 轴+ 2";
+		case Keycode::JS2_XAXIS_NEG: return "X 轴- 2";
+		case Keycode::JS2_YAXIS_POS: return "Y 轴+ 2";
+		case Keycode::JS2_YAXIS_NEG: return "Y 轴- 2";
+		case Keycode::JS3_XAXIS_POS: return "X 轴+ 3";
+		case Keycode::JS3_XAXIS_NEG: return "X 轴- 3";
+		case Keycode::JS3_YAXIS_POS: return "Y 轴+ 3";
+		case Keycode::JS3_YAXIS_NEG: return "Y 轴- 3";
+		case Keycode::JS_POV_XAXIS_POS: return "POV 右";
+		case Keycode::JS_POV_XAXIS_NEG: return "POV 左";
+		case Keycode::JS_POV_YAXIS_POS: return "POV 下";
+		case Keycode::JS_POV_YAXIS_NEG: return "POV 上";
+		case Keycode::JS_RUDDER_AXIS_POS: return "方向舵右";
+		case Keycode::JS_RUDDER_AXIS_NEG: return "方向舵左";
+		case Keycode::JS_WHEEL_AXIS_POS: return "方向盘右";
+		case Keycode::JS_WHEEL_AXIS_NEG: return "方向盘左";
+		case Keycode::JS_LTRIGGER_AXIS: return "左扳机";
+		case Keycode::JS_RTRIGGER_AXIS: return "右扳机";
+		case Keycode::JS_GAS_AXIS: return "油门";
+		case Keycode::JS_BRAKE_AXIS: return "刹车";
 		// Android-specific
 		#ifdef __ANDROID__
-		case Keycode::SYMBOL: return "Sym";
-		case Keycode::NUM: return "Num";
-		case Keycode::FUNCTION: return "Function";
-		case Keycode::CENTER: return "Center";
-		case Keycode::CAMERA: return "Camera";
-		case Keycode::CALL: return "Call";
-		case Keycode::END_CALL: return "End Call";
-		case Keycode::FOCUS: return "Focus";
-		case Keycode::HEADSET_HOOK: return "Headset Hook";
-		case Keycode::MEDIA_PLAY_PAUSE: return "Play";
-		case Keycode::MEDIA_STOP: return "Stop";
-		case Keycode::MEDIA_NEXT: return "Next";
-		case Keycode::MEDIA_PREVIOUS: return "Previous";
-		case Keycode::MEDIA_REWIND: return "Rewind";
-		case Keycode::MEDIA_FAST_FORWARD: return "Fast Forward";
+		case Keycode::SYMBOL: return "符号";
+		case Keycode::NUM: return "数字";
+		case Keycode::FUNCTION: return "功能";
+		case Keycode::CENTER: return "中键";
+		case Keycode::CAMERA: return "相机";
+		case Keycode::CALL: return "拨号";
+		case Keycode::END_CALL: return "挂断";
+		case Keycode::FOCUS: return "对焦";
+		case Keycode::HEADSET_HOOK: return "耳机键";
+		case Keycode::MEDIA_PLAY_PAUSE: return "播放/暂停";
+		case Keycode::MEDIA_STOP: return "停止";
+		case Keycode::MEDIA_NEXT: return "下一首";
+		case Keycode::MEDIA_PREVIOUS: return "上一首";
+		case Keycode::MEDIA_REWIND: return "快退";
+		case Keycode::MEDIA_FAST_FORWARD: return "快进";
 		#endif
 	}
 	return "";
@@ -245,10 +245,10 @@ constexpr const char* ps3SysButtonName([[maybe_unused]] Key b)
 	#if defined __ANDROID__
 	switch(b)
 	{
-		case PS3Key::CROSS: return "Cross";
-		case PS3Key::CIRCLE: return "Circle";
-		case PS3Key::SQUARE: return "Square";
-		case PS3Key::TRIANGLE: return "Triangle";
+		case PS3Key::CROSS: return "叉";
+		case PS3Key::CIRCLE: return "圆";
+		case PS3Key::SQUARE: return "方";
+		case PS3Key::TRIANGLE: return "三角";
 		case PS3Key::PS: return "PS";
 		case Keycode::GAME_LEFT_THUMB: return "L3";
 		case Keycode::GAME_RIGHT_THUMB: return "R3";
@@ -264,10 +264,10 @@ constexpr const char* xperiaPlayButtonName(Key b)
 {
 	switch(b)
 	{
-		case XperiaPlayKey::CROSS: return "Cross";
-		case XperiaPlayKey::CIRCLE: return "Circle";
-		case XperiaPlayKey::SQUARE: return "Square";
-		case XperiaPlayKey::TRIANGLE: return "Triangle";
+		case XperiaPlayKey::CROSS: return "叉";
+		case XperiaPlayKey::CIRCLE: return "圆";
+		case XperiaPlayKey::SQUARE: return "方";
+		case XperiaPlayKey::TRIANGLE: return "三角";
 	}
 	return nullptr;
 }
@@ -282,7 +282,7 @@ constexpr const char* ouyaButtonName(Key b)
 		case OuyaKey::A: return "A";
 		case OuyaKey::L3: return "L3";
 		case OuyaKey::R3: return "R3";
-		case Keycode::MENU: return "System";
+		case Keycode::MENU: return "系统";
 	}
 	return nullptr;
 }

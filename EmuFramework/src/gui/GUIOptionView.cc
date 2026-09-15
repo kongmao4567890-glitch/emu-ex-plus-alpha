@@ -21,10 +21,10 @@ namespace EmuEx
 {
 
 static constexpr bool USE_MOBILE_ORIENTATION_NAMES = Config::envIsAndroid || Config::envIsIOS;
-static const char *landscapeName = USE_MOBILE_ORIENTATION_NAMES ? "横屏" : "90° Left";
-static const char *landscape2Name = USE_MOBILE_ORIENTATION_NAMES ? "横屏 2" : "90° Right";
+static const char *landscapeName = USE_MOBILE_ORIENTATION_NAMES ? "横屏" : "左转 90°";
+static const char *landscape2Name = USE_MOBILE_ORIENTATION_NAMES ? "横屏 2" : "右转 90°";
 static const char *portraitName = USE_MOBILE_ORIENTATION_NAMES ? "竖屏" : "标准";
-static const char *portrait2Name = USE_MOBILE_ORIENTATION_NAMES ? "竖屏 2" : "Upside Down";
+static const char *portrait2Name = USE_MOBILE_ORIENTATION_NAMES ? "竖屏 2" : "上下颠倒";
 
 GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	TableView{"界面选项", attach, item},

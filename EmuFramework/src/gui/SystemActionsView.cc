@@ -42,7 +42,7 @@ static std::string saveAutosaveName(EmuApp &app)
 }
 
 SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
-	TableView{"系统操作", attach, item},
+	TableView{systemActionsViewName, attach, item},
 	cheats
 	{
 		"金手指", attach,

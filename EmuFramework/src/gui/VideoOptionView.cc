@@ -148,7 +148,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"自定义", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 10, 200>(attachParams(), e, "Input 10 to 200", "",
+				pushAndShowNewCollectValueRangeInputView<int, 10, 200>(attachParams(), e, "输入 10 到 200", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						app().setContentScale(val);
@@ -186,7 +186,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"自定义", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 50, 100>(attachParams(), e, "Input 50 to 100", "",
+				pushAndShowNewCollectValueRangeInputView<int, 50, 100>(attachParams(), e, "输入 50 到 100", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						app().setMenuScale(val);
@@ -216,9 +216,9 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	{
 		{"自动",        attach, {.id = Rotation::ANY}},
 		{"标准",    attach, {.id = Rotation::UP}},
-		{"90° Right",   attach, {.id = Rotation::RIGHT}},
-		{"Upside Down", attach, {.id = Rotation::DOWN}},
-		{"90° Left",    attach, {.id = Rotation::LEFT}},
+		{"右转 90°",   attach, {.id = Rotation::RIGHT}},
+		{"上下颠倒",   attach, {.id = Rotation::DOWN}},
+		{"左转 90°",   attach, {.id = Rotation::LEFT}},
 	},
 	contentRotation
 	{

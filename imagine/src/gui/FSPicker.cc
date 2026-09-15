@@ -212,7 +212,7 @@ void FSPicker::setEmptyPath(std::string_view message)
 	}
 	else
 	{
-		fileTableView().resetName("Select File Location");
+		fileTableView().resetName("选择文件位置");
 	}
 	if(viewRect().x)
 		place();
@@ -220,7 +220,7 @@ void FSPicker::setEmptyPath(std::string_view message)
 
 void FSPicker::setEmptyPath()
 {
-	setEmptyPath("No folder is set");
+	setEmptyPath("未设置文件夹");
 }
 
 void FSPicker::setPath(CStringView path, FS::RootPathInfo rootInfo, const Input::Event &e)
@@ -556,7 +556,7 @@ void FSPicker::listDirectory(CStringView path, ThreadStop &stop)
 		}
 		else // no entries, show a message instead
 		{
-			msgText.resetString("Empty Directory");
+			msgText.resetString("空文件夹");
 			msgText.compile();
 		}
 	}
@@ -564,8 +564,8 @@ void FSPicker::listDirectory(CStringView path, ThreadStop &stop)
 	{
 		log.error("can't open:{}", path);
 		auto ec = err.code();
-		std::string_view extraMsg = mode_ == Mode::FILE_IN_DIR ? "" : "\nPick a path from the top bar";
-		msgText.resetString(std::format("Can't open directory:\n{}{}", ec.message(), extraMsg));
+		std::string_view extraMsg = mode_ == Mode::FILE_IN_DIR ? "" : "\n请从顶部栏选择一个路径";
+		msgText.resetString(std::format("无法打开文件夹：\n{}{}", ec.message(), extraMsg));
 		msgText.compile();
 	}
 }

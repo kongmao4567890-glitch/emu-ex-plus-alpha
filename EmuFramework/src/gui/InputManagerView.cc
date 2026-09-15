@@ -159,7 +159,7 @@ InputManagerView::InputManagerView(ViewAttachParams attach,
 				if(e->map() == Input::Map::SYSTEM)
 					devices++;
 			}
-			app().postMessage(2, false, std::format("{} OS devices present", devices));
+			app().postMessage(2, false, std::format("系统中存在 {} 个设备", devices));
 		}
 	},
 	identDevice
@@ -269,8 +269,8 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 		{
 			if(!app().mogaManagerIsActive() && !appContext().packageIsInstalled("com.bda.pivot.mogapgp"))
 			{
-				app().postMessage(8, "Install the MOGA Pivot app from Google Play to use your MOGA Pocket. "
-					"For MOGA Pro or newer, set switch to mode B and pair in the Android Bluetooth settings app instead.");
+				app().postMessage(8, "要使用 MOGA Pocket，请从 Google Play 安装 MOGA Pivot 应用。"
+					"若是 MOGA Pro 或更新型号，请将开关拨到 B 模式，并改在 Android 蓝牙设置中配对。");
 				return;
 			}
 			app().setMogaManagerActive(item.flipBoolValue(*this), true);
@@ -300,11 +300,11 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 	},
 	btScanSecsItem
 	{
-		{"2secs",  attach, MenuItem::Config{.id = 2}},
-		{"4secs",  attach, MenuItem::Config{.id = 4}},
-		{"6secs",  attach, MenuItem::Config{.id = 6}},
-		{"8secs",  attach, MenuItem::Config{.id = 8}},
-		{"10secs", attach, MenuItem::Config{.id = 10}}
+		{"2 秒",  attach, MenuItem::Config{.id = 2}},
+		{"4 秒",  attach, MenuItem::Config{.id = 4}},
+		{"6 秒",  attach, MenuItem::Config{.id = 6}},
+		{"8 秒",  attach, MenuItem::Config{.id = 8}},
+		{"10 秒", attach, MenuItem::Config{.id = 10}}
 	},
 	btScanSecs
 	{
@@ -528,7 +528,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 				if(!item.boolValue())
 				{
 					pushAndShowModal(makeView<YesNoAlertView>(
-						"This mode allows input from an iCade-compatible Bluetooth device, don't enable if this isn't an iCade", "Enable", "Cancel",
+						"此模式允许接收 iCade 兼容蓝牙设备的输入，若设备并非 iCade 请勿开启", "开启", "取消",
 						YesNoAlertView::Delegates{.onYes = [this]{ confirmICadeMode(); }}), e);
 				}
 				else
@@ -601,7 +601,7 @@ InputManagerDeviceView::InputManagerDeviceView(UTF16String name, ViewAttachParam
 	joystickSetup{"摇杆轴设置", attach},
 	devConf{inputDevData(dev).devConf}
 {
-	loadProfile.setName(std::format("Profile: {}", devConf.keyConf(inputManager).name));
+	loadProfile.setName(std::format("方案：{}", devConf.keyConf(inputManager).name));
 	renameProfile.setActive(devConf.mutableKeyConf(inputManager));
 	deleteProfile.setActive(devConf.mutableKeyConf(inputManager));
 	loadItems();
@@ -671,7 +671,7 @@ void InputManagerDeviceView::loadItems()
 void InputManagerDeviceView::onShow()
 {
 	TableView::onShow();
-	loadProfile.compile(std::format("Profile: {}", devConf.keyConf(inputManager).name));
+	loadProfile.compile(std::format("方案：{}", devConf.keyConf(inputManager).name));
 	bool keyConfIsMutable = devConf.mutableKeyConf(inputManager);
 	renameProfile.setActive(keyConfIsMutable);
 	deleteProfile.setActive(keyConfIsMutable);

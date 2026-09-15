@@ -16,6 +16,7 @@
 #include <emuframework/EmuViewController.hh>
 #include <emuframework/EmuApp.hh>
 #include <emuframework/MainMenuView.hh>
+#include <emuframework/SystemActionsView.hh>
 #include "../WindowData.hh"
 import imagine;
 
@@ -292,7 +293,7 @@ void EmuViewController::updateExtraWindowViewport(Window &win, Viewport viewport
 
 void EmuViewController::popToSystemActionsMenu()
 {
-	viewStack.popTo(viewStack.viewIdx("System Actions"));
+	viewStack.popTo(viewStack.viewIdx(systemActionsViewName));
 }
 
 void EmuViewController::postDrawToEmuWindows()
@@ -419,7 +420,7 @@ void EmuViewController::setShowNavViewBackButton(bool show)
 void EmuViewController::showSystemActionsView(ViewAttachParams attach, const Input::Event &e)
 {
 	app().showUI();
-	if(!viewStack.contains("System Actions"))
+	if(!viewStack.contains(systemActionsViewName))
 	{
 		viewStack.pushAndShow(app().makeView(attach, EmuApp::ViewID::SYSTEM_ACTIONS), e);
 	}
@@ -439,7 +440,7 @@ void EmuViewController::onSystemCreated()
 void EmuViewController::onSystemClosed()
 {
 	viewStack.navView()->showRightBtn(false);
-	if(int idx = viewStack.viewIdx("System Actions");
+	if(int idx = viewStack.viewIdx(systemActionsViewName);
 		idx > 0)
 	{
 		// pop to menu below System Actions

@@ -95,7 +95,7 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 			}
 			else
 			{
-				viewController.pushAndShowModal(std::make_unique<YesNoAlertView>(app.attachParams(), "Really Overwrite State?",
+				viewController.pushAndShowModal(std::make_unique<YesNoAlertView>(app.attachParams(), "确定要覆盖该即时存档吗？",
 					YesNoAlertView::Delegates
 					{
 						.onYes = [&app]
@@ -121,7 +121,7 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 				break;
 			auto suspendCtx = app.suspendEmulationThread();
 			app.decStateSlot();
-			app.postMessage(1, false, std::format("State Slot: {}", app.stateSlotName()));
+			app.postMessage(1, false, std::format("存档槽：{}", app.stateSlotName()));
 			return true;
 		}
 		case incStateSlot:
@@ -130,7 +130,7 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 				break;
 			auto suspendCtx = app.suspendEmulationThread();
 			app.incStateSlot();
-			app.postMessage(1, false, std::format("State Slot: {}", app.stateSlotName()));
+			app.postMessage(1, false, std::format("存档槽：{}", app.stateSlotName()));
 			return true;
 		}
 		case takeScreenshot:
@@ -166,7 +166,7 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		{
 			if(!isPushed)
 				break;
-			viewController.pushAndShowModal(std::make_unique<YesNoAlertView>(app.attachParams(), "Really Exit?",
+			viewController.pushAndShowModal(std::make_unique<YesNoAlertView>(app.attachParams(), "确定要退出吗？",
 				YesNoAlertView::Delegates{.onYes = [&app]{ app.appContext().exit(); }}), srcEvent, false);
 		}
 		break;
@@ -572,11 +572,11 @@ std::string InputManager::toString(KeyInfo k) const
 		s += toString(c, k.flags);
 	}
 	if(k.flags.turbo && k.flags.toggle)
-		s += " (Turbo Toggle)";
+		s += "（连发切换）";
 	else if(k.flags.turbo)
-		s += " (Turbo)";
+		s += "（连发）";
 	else if(k.flags.toggle)
-		s += " (Toggle)";
+		s += "（切换）";
 	return s;
 }
 

@@ -52,7 +52,7 @@ constexpr inline int DEVICE_REMOVED = 2;
 
 static std::unique_ptr<Input::Device> makeGenericKeyDevice()
 {
-	return std::make_unique<Input::Device>(std::in_place_type<Input::AndroidInputDevice>, -1, virtualDeviceFlags, "Key Input (All Devices)");
+	return std::make_unique<Input::Device>(std::in_place_type<Input::AndroidInputDevice>, -1, virtualDeviceFlags, "按键输入（所有设备）");
 }
 
 // NAVHIDDEN_* mirrors KEYSHIDDEN_*

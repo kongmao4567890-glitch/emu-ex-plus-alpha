@@ -283,7 +283,7 @@ static void onScanStatus(EmuApp &app, BluetoothScanState status, int arg)
 		case BluetoothScanState::Cancelled: break;
 		/*case BluetoothScanState::SocketOpenFailed:
 		{
-			app.postErrorMessage("Failed opening a Bluetooth connection");
+			app.postErrorMessage("打开蓝牙连接失败");
 		}*/
 	}
 };
