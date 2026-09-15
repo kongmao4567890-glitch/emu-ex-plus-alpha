@@ -41,6 +41,14 @@ try:
 except ImportError:  # pragma: no cover - data module missing, degrade quietly
     POKEMON_MOVES = POKEMON_SPECIES = POKEMON_ITEMS = {}
 
+# Hand-reviewed translations for the highest-frequency names (compiled from
+# multi-agent translation batches).  Keys are normalised full names (lowercase,
+# accent-folded, separator-free variants), values the final Chinese wording.
+try:
+    from agent_zh import AGENT_ZH
+except ImportError:  # pragma: no cover - data module missing, degrade quietly
+    AGENT_ZH = {}
+
 # Old-era official German names (renamed in later generations), Gen-1 one-word
 # English spellings and vendor typos, all keyed like the generated tables.
 POKEMON_MANUAL = {
@@ -852,7 +860,19 @@ def translate(name, fallback=None):
     template matched, so template output is never re-mangled by it.
     """
     text = _clean(name)
-    if not text or _HAN.search(text):
+    if not text:
+        return text
+
+    # Hand-reviewed dictionary first: it covers the highest-frequency names
+    # verbatim (including half-translated mixed ones), so its wording wins
+    # over both the Han guard and the generic templates below.
+    low = text.lower().strip(" .!")
+    got = AGENT_ZH.get(low) or AGENT_ZH.get(_fold(low)) \
+        or AGENT_ZH.get(_STRIP_RE.sub("", low))
+    if got:
+        return got
+
+    if _HAN.search(text):
         return text
 
     # A trailing "(...)" is a qualifier, not part of the phrase: translate the
