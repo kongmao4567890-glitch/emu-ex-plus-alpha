@@ -288,6 +288,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"扫描线",      attach, {.id = ImageOverlayId::SCANLINES}},
 		{"扫描线 2倍",   attach, {.id = ImageOverlayId::SCANLINES_2}},
 		{"LCD 网格",       attach, {.id = ImageOverlayId::LCD}},
+		{"像素网格",     attach, {.id = ImageOverlayId::PIXEL_GRID}},
 		{"CRT 遮罩",       attach, {.id = ImageOverlayId::CRT_MASK}},
 		{"CRT 遮罩 0.5倍",   attach, {.id = ImageOverlayId::CRT_MASK_2}},
 		{"CRT 栅格",     attach, {.id = ImageOverlayId::CRT_GRILLE}},

@@ -56,7 +56,7 @@ protected:
 	BoolMenuItem imgFilter;
 	TextMenuItem imgEffectItem[16];
 	MultiChoiceMenuItem imgEffect;
-	TextMenuItem overlayEffectItem[8];
+	TextMenuItem overlayEffectItem[9];
 	MultiChoiceMenuItem overlayEffect;
 	TextMenuItem overlayEffectLevelItem[5];
 	MultiChoiceMenuItem overlayEffectLevel;
