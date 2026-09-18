@@ -222,6 +222,14 @@ static bool isTrackOfDescriptor(std::string_view stem, std::string_view descript
 	return containsCaseless(stem.substr(descriptorStem.size()), "track");
 }
 
+// Android's own per-app data tree lives here. It holds tens of thousands of
+// files, never holds a user's games, and is the single biggest reason a scan of
+// a whole storage volume takes minutes.
+static bool isSystemDirectory(std::string_view name, int depth)
+{
+	return depth == 0 && (name == "Android" || name == "LOST.DIR");
+}
+
 void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, int depth, ScanLimits &limits)
 {
 	if(limits.truncated)
@@ -246,8 +254,11 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 		appContext().forEachInDirectoryUri(uri,
 			[this, &ctx](auto &entry)
 			{
+				// The deadline is checked per entry, not per directory: a single
+				// listing can itself run long on a slow storage provider.
 				if(++ctx.limits.entriesSeen > ScanLimits::maxEntries
-					|| gameList.size() >= ScanLimits::maxGames)
+					|| gameList.size() >= ScanLimits::maxGames
+					|| ctx.limits.spent())
 				{
 					ctx.limits.truncated = true;
 					return false;
@@ -257,7 +268,7 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 					return true;
 				if(entry.type() == FS::file_type::directory)
 				{
-					if(ctx.depth < ScanLimits::maxDepth)
+					if(ctx.depth < ctx.limits.maxDepth && !isSystemDirectory(name, ctx.depth))
 						ctx.subDirs.emplace_back(std::string{entry.path()},
 							std::string{ctx.relDir} + std::string{name} + "/");
 					return true;
@@ -277,6 +288,11 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 	{
 		if(limits.truncated)
 			break;
+		if(limits.spent())
+		{
+			limits.truncated = true;
+			break;
+		}
 		scanDirectory(subUri, subRel, depth + 1, limits);
 	}
 }
@@ -290,11 +306,18 @@ void GameBrowserView::loadGameList()
 		postDraw();
 		return;
 	}
-	ScanLimits limits;
+	// On a first run the search path defaults to the whole storage volume, which
+	// is not a games folder and is far too big to walk: this scan runs on the UI
+	// thread before the first frame is drawn, so recursing there would leave the
+	// app on a black screen for minutes. Only a folder the user actually pointed
+	// at is descended into; the volume root is listed one level deep, as before.
+	auto sharedPath = appContext().sharedStoragePath();
+	bool isVolumeRoot = sharedPath.size() && std::string_view{searchPath} == std::string_view{sharedPath};
+	ScanLimits limits{.maxDepth = isVolumeRoot ? 0 : ScanLimits::defaultMaxDepth};
 	scanDirectory(searchPath, "", 0, limits);
 	if(limits.truncated)
 	{
-		app().postMessage(6, false, std::format("文件夹内容过多，只列出前 {} 个游戏", gameList.size()));
+		app().postMessage(6, false, std::format("文件夹内容过多，只列出了前 {} 个游戏", gameList.size()));
 	}
 	// Group by folder first so a sub-folder's games stay together.
 	std::ranges::sort(gameList,

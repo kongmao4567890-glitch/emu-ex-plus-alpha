@@ -21,6 +21,7 @@
 #include <imagine/gui/MenuItem.hh>
 #include <imagine/gfx/Quads.hh>
 #include <imagine/fs/FSDefs.hh>
+#include <imagine/time/Time.hh>
 #endif
 
 namespace EmuEx
@@ -62,16 +63,26 @@ private:
 		MenuItem &menuItem() { return text; }
 	};
 
-	// Scanning runs on the UI thread, so a deep or huge tree has to be bounded
-	// rather than merely slow.
+	// Scanning runs on the UI thread, and the first frame can't be drawn until
+	// it returns, so it has to be bounded rather than merely slow. The entry and
+	// game caps bound a wide tree; the deadline is the backstop that holds no
+	// matter how slow the provider answering each listing is -- a second of
+	// delay on a huge folder is a bad first frame, a minute of it is a bug
+	// report about the app being dead.
 	struct ScanLimits
 	{
-		static constexpr int maxDepth = 6;
+		static constexpr int defaultMaxDepth = 4;
 		static constexpr size_t maxGames = 5000;
-		static constexpr size_t maxEntries = 50000;
+		static constexpr size_t maxEntries = 20000;
+		static constexpr SteadyClockDuration budget = Milliseconds{1000};
 
+		// 0 lists the folder without descending into it at all.
+		int maxDepth{defaultMaxDepth};
+		SteadyClockTimePoint deadline{SteadyClock::now() + budget};
 		size_t entriesSeen{};
 		bool truncated{};
+
+		bool spent() const { return SteadyClock::now() > deadline; }
 	};
 
 	std::vector<GameEntry> gameList{};
