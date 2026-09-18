@@ -79,6 +79,10 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
     strategy:
+      # Gradle resolves its own dependencies from Maven once per job, and with 15
+      # jobs starting at the same moment that fetch sometimes gets reset. Killing
+      # the other 14 builds over one flaky download just means re-running them all.
+      fail-fast: false
       matrix:
         image: ["2600.emu", "C64.emu", "GBA.emu", "GBC.emu", "Lynx.emu", "MD.emu", "MSX.emu", "NEO.emu", "NES.emu", "NGP.emu", "PCE.emu", "Saturn.emu", "Snes9x", "Snes9x-1.43", "Swan.emu"]
     steps:
