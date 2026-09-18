@@ -269,7 +269,7 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 				return true;
 			});
 	}
-	catch(std::system_error &err)
+	catch(std::system_error &)
 	{
 		log.error("can't open directory:{}", uri);
 	}
