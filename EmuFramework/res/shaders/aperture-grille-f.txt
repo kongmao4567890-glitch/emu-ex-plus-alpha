@@ -19,7 +19,7 @@ in mediump vec2 texUVOut;
 uniform vec2 srcPixels;
 
 // How much light the two unlit stripes of a triad still pass.
-const float MASK_FLOOR = 0.28;
+const float MASK_FLOOR = 0.42;
 // Scanline beam half-width, in source lines, at black and at white.
 const float NARROW = 0.38;
 const float WIDE = 0.58;
