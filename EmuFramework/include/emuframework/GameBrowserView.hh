@@ -22,6 +22,7 @@
 #include <imagine/gfx/Quads.hh>
 #include <imagine/fs/FSDefs.hh>
 #include <imagine/time/Time.hh>
+#include <imagine/base/baseDefs.hh>
 #endif
 
 namespace EmuEx
@@ -77,7 +78,13 @@ private:
 		static constexpr int volumeRootMaxDepth = 1;
 		static constexpr size_t maxGames = 5000;
 		static constexpr size_t maxEntries = 30000;
-		static constexpr SteadyClockDuration budget = Milliseconds{5000};
+		// How long one frame may spend listing. The scan is spread over frames
+		// rather than run to completion, so this is what keeps the app drawing
+		// and answering touches while a big folder is walked.
+		static constexpr SteadyClockDuration frameSlice = Milliseconds{6};
+		// Overall stop, so a folder nobody meant to scan can't keep the app
+		// busy forever. Nothing is blocked while it runs, so it can be generous.
+		static constexpr SteadyClockDuration budget = Milliseconds{20000};
 
 		int maxDepth{defaultMaxDepth};
 		SteadyClockTimePoint deadline{SteadyClock::now() + budget};
@@ -95,8 +102,26 @@ private:
 		int depth{};
 	};
 
+	// What a listing finds, before it becomes a menu item. Building the
+	// TextMenuItems is what costs (every glyph of every name), so that is left
+	// until the whole list is known.
+	struct ScannedFile
+	{
+		std::string path;
+		std::string name;
+		std::string dir;
+	};
+
 	std::vector<GameEntry> gameList{};
+	// Live only while a scan is running
+	std::vector<PendingDir> pendingDirs{};
+	std::vector<ScannedFile> scannedFiles{};
+	ScanLimits scanLimits{};
+	size_t nextPendingDir{};
+	OnFrameDelegate scanFrame{};
+	bool scanning{};
 	TextMenuItem selectFolderBtn;
+	TextMenuItem scanningItem;
 	TextMenuItem titleItem;
 	TextMenuItem fastForwardBtn;
 	FS::PathString lastLoadedPath{};
@@ -108,9 +133,11 @@ private:
 	bool fastForwardActive{};
 
 	void loadGameList();
-	void scanContentFolder(CStringView rootUri, ScanLimits &limits);
-	void listDirectory(CStringView uri, std::string_view relDir, int depth,
-		std::vector<PendingDir> &pending, ScanLimits &limits);
+	void beginScan();
+	bool advanceScan();
+	void finishScan();
+	void endScan();
+	void listDirectory(CStringView uri, std::string_view relDir, int depth);
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 };
