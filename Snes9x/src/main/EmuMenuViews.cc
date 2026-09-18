@@ -347,7 +347,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		bsxMenuName(system().bsxBiosPath), attachParams(),
 		[this](const Input::Event &e)
 		{
-			pushAndShow(makeViewWithName<DataFileSelectView<>>("BS-X BIOS",
+			pushAndShow(makeViewWithName<DataFileSelectView<>>("BS-X BIOS 文件",
 				app().validSearchPath(FS::dirnameUri(system().bsxBiosPath)),
 				[this](CStringView path, FS::file_type)
 				{
@@ -361,7 +361,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string bsxMenuName(CStringView path) const
 	{
-		return std::format("BS-X BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("BS-X BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 	TextMenuItem sufamiBios
@@ -369,7 +369,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		sufamiMenuName(system().sufamiBiosPath), attachParams(),
 		[this](const Input::Event &e)
 		{
-			pushAndShow(makeViewWithName<DataFileSelectView<>>("Sufami Turbo BIOS",
+			pushAndShow(makeViewWithName<DataFileSelectView<>>("Sufami Turbo BIOS 文件",
 				app().validSearchPath(FS::dirnameUri(system().sufamiBiosPath)),
 				[this](CStringView path, FS::file_type)
 				{
@@ -383,7 +383,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string sufamiMenuName(CStringView path) const
 	{
-		return std::format("Sufami Turbo BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("Sufami Turbo BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 public:

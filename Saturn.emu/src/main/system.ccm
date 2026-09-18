@@ -110,7 +110,7 @@ export bool hasCDExtension(std::string_view name)
 	// are bare images with no track table; a CUE sheet is generated for them
 	// at load time (see mednafen-emuex/RawDiscImage.hh).
 	return endsWithAnyCaseless(name, ".toc", ".cue", ".ccd", ".chd", ".m3u",
-		".iso", ".img", ".bin");
+		".iso", ".img", ".bin", ".mdf");
 }
 
 extern "C++" class CheatCode

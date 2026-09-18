@@ -196,7 +196,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string machinePathMenuEntryStr(CStringView path) const
 	{
-		return std::format("BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 	TextMenuItem machineFilePath

@@ -414,7 +414,7 @@ std::string Device::keyString(Key k, KeyNameFlags flags) const
 	}
 	else
 	{
-		return std::format("Key Code {:#X}", k);
+		return std::format("键码 {:#X}", k);
 	}
 }
 

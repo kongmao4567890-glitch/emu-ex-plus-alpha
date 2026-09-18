@@ -190,7 +190,7 @@ static bool isDiscDescriptor(std::string_view name)
 
 static bool isBareDiscImage(std::string_view name)
 {
-	return endsWithAnyCaseless(name, ".bin", ".img", ".iso");
+	return endsWithAnyCaseless(name, ".bin", ".img", ".iso", ".mdf");
 }
 
 static bool containsCaseless(std::string_view haystack, std::string_view needle)

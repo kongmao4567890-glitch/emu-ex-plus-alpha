@@ -15,8 +15,8 @@
 	You should have received a copy of the GNU General Public License
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
-// Support for disc images that ship without a descriptor file -- .iso, .img
-// and a bare .bin.
+// Support for disc images that ship without a usable descriptor file -- .iso,
+// .img, a bare .bin, and .mdf (whose .mds descriptor this does not parse).
 //
 // Nothing here decodes sectors. CDAccess_Image already reads both cooked
 // 2048-byte tracks (re-encoding them to raw with encode_mode1_sector) and raw

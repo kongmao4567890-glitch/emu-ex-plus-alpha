@@ -116,7 +116,7 @@ void state_load(const unsigned char *buffer)
 			if(result != Z_OK)
 			{
 				//logErr("error %d in uncompress loading state", result);
-				throw std::runtime_error(std::format("Error {} during uncompress", result));
+				throw std::runtime_error(std::format("解压存档失败，错误码 {}", result));
 			}
 		}
   }
@@ -132,13 +132,13 @@ void state_load(const unsigned char *buffer)
   version[16] = 0;
   if (strncmp(version,STATE_VERSION,11))
   {
-    throw std::runtime_error("Missing header");
+    throw std::runtime_error("存档缺少文件头");
   }
 
   /* version check (1.5.0 and above) */
   if ((version[11] < 0x31) || ((version[11] == 0x31) && (version[13] < 0x35)))
   {
-    throw std::runtime_error("Version too old");
+    throw std::runtime_error("存档版本过旧");
   }
 
   unsigned exVersion = (version[15] >= 0x32) ? version[15] - 0x31 : 0;
@@ -225,7 +225,7 @@ void state_load(const unsigned char *buffer)
   		logErr("unexpected amount of bytes remaining in state:%d, should be %d or %d",
   			bytesLeft, bytesLeft32, bytesLeft64);
   		system_reset();
-  		throw std::runtime_error("Can't determine if created on 32 or 64-bit system");
+  		throw std::runtime_error("无法判断存档来自 32 位还是 64 位系统");
   	}
   	bufferptr += sound_context_load(&state[bufferptr], version, true, ptrSize);
   }
@@ -297,7 +297,7 @@ void state_load(const unsigned char *buffer)
 	if(bufferptr != outbytes)
 	{
 		system_reset();
-		throw std::runtime_error(std::format("Expected {} size state but got {}", bufferptr, (int)outbytes));
+		throw std::runtime_error(std::format("存档大小应为 {} 字节，实际为 {}", bufferptr, (int)outbytes));
 	}
 }
 

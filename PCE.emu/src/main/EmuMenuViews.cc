@@ -192,7 +192,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string biosMenuEntryStr(std::string_view path) const
 	{
-		return std::format("System Card: {}", appContext().fileUriDisplayName(path));
+		return std::format("系统卡：{}", appContext().fileUriDisplayName(path));
 	}
 
 public:

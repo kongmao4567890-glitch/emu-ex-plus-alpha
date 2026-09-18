@@ -128,7 +128,7 @@ void SyntheticCueVFS::get_file_path_components(const std::string &file_path, std
 
 bool hasRawDiscImageExtension(std::string_view name)
 {
-	return endsWithAnyCaseless(name, ".iso", ".img", ".bin");
+	return endsWithAnyCaseless(name, ".iso", ".img", ".bin", ".mdf");
 }
 
 namespace
