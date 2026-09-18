@@ -323,9 +323,17 @@ struct StartupTimer
 	int64_t totalMs() const { return duration_cast<Milliseconds>(SteadyClock::now() - begin).count(); }
 };
 
+// Namespace scope on purpose. The window's init callback doesn't run inline on
+// Android (shouldRunOnInitAfterAddingWindow is false there), it runs once the
+// system hands over a native window -- long after mainInitCommon has returned.
+// A timer on that function's stack would be dead by then. Living here also
+// means `begin` is set when the library loads, so the total covers everything
+// from that point to the game list being on screen.
+StartupTimer startupTimer;
+
 void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext ctx)
 {
-	StartupTimer startupTimer;
+	startupTimer.phase("载入到入口");
 	loadConfigFile(ctx);
 	startupTimer.phase("配置");
 	system().onOptionsLoaded();
@@ -373,8 +381,10 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 	WindowConfig winConf{ .title = ApplicationMeta::name };
 	winConf.setFormat(windowDrawableConfig.pixelFormat);
 	ctx.makeWindow(winConf,
-		[this, &startupTimer](ApplicationContext ctx, Window &win)
+		[this](ApplicationContext ctx, Window &win)
 		{
+			// Everything up to here was waiting on the system for a window
+			startupTimer.phase("等窗口");
 			renderer.initMainTask(&win, windowDrawableConfig);
 			startupTimer.phase("渲染器");
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
