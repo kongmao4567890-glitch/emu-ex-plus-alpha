@@ -116,6 +116,9 @@ private:
 	// Live only while a scan is running
 	std::vector<PendingDir> pendingDirs{};
 	std::vector<ScannedFile> scannedFiles{};
+	// What the last completed scan found, as restored from disk. Kept so the
+	// re-scan can tell whether anything actually changed.
+	std::vector<ScannedFile> cachedFiles{};
 	ScanLimits scanLimits{};
 	size_t nextPendingDir{};
 	OnFrameDelegate scanFrame{};
@@ -138,6 +141,14 @@ private:
 	void finishScan();
 	void endScan();
 	void listDirectory(CStringView uri, std::string_view relDir, int depth);
+	void buildGameList(std::vector<ScannedFile> &files);
+	// Walking the folder is the slow part and its result rarely changes, so a
+	// completed scan is written out and replayed on the next launch. The list
+	// shows immediately from it while a fresh scan runs to catch any changes.
+	FS::PathString listCachePath() const;
+	std::vector<ScannedFile> loadListCache(std::string_view searchPath) const;
+	void saveListCache(std::string_view searchPath, const std::vector<ScannedFile> &files) const;
+	static bool sameScannedFiles(const std::vector<ScannedFile> &a, const std::vector<ScannedFile> &b);
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 };

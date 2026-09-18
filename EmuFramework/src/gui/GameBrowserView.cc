@@ -255,6 +255,130 @@ void GameBrowserView::listDirectory(CStringView uri, std::string_view relDir, in
 	}
 }
 
+// ---------------------------------------------------------------- list cache
+
+// Little-endian, app-private, and rewritten whole, so the only thing it has to
+// survive is a truncated write: every length is bounds-checked against what is
+// actually left in the buffer before it's used.
+constexpr std::string_view listCacheMagic{"EXGLIST1"};
+
+static void appendU32(std::vector<unsigned char> &out, uint32_t v)
+{
+	out.push_back(v & 0xff);
+	out.push_back((v >> 8) & 0xff);
+	out.push_back((v >> 16) & 0xff);
+	out.push_back((v >> 24) & 0xff);
+}
+
+static void appendString(std::vector<unsigned char> &out, std::string_view s)
+{
+	appendU32(out, uint32_t(s.size()));
+	out.insert(out.end(), s.begin(), s.end());
+}
+
+struct CacheReader
+{
+	std::span<const unsigned char> buff;
+	size_t pos{};
+
+	bool readU32(uint32_t &v)
+	{
+		if(buff.size() - pos < 4)
+			return false;
+		v = uint32_t(buff[pos]) | (uint32_t(buff[pos + 1]) << 8)
+			| (uint32_t(buff[pos + 2]) << 16) | (uint32_t(buff[pos + 3]) << 24);
+		pos += 4;
+		return true;
+	}
+
+	bool readString(std::string &s)
+	{
+		uint32_t size;
+		if(!readU32(size) || buff.size() - pos < size)
+			return false;
+		s.assign(reinterpret_cast<const char*>(buff.data()) + pos, size);
+		pos += size;
+		return true;
+	}
+};
+
+FS::PathString GameBrowserView::listCachePath() const
+{
+	return FS::pathString(appContext().supportPath(), "gameList.cache");
+}
+
+std::vector<GameBrowserView::ScannedFile> GameBrowserView::loadListCache(std::string_view searchPath) const
+{
+	auto buff = FileUtils::bufferFromPath(listCachePath(), {.test = true});
+	if(!buff.size())
+		return {};
+	CacheReader r{{buff.data(), buff.size()}};
+	if(buff.size() < listCacheMagic.size()
+		|| std::string_view{reinterpret_cast<const char*>(buff.data()), listCacheMagic.size()} != listCacheMagic)
+	{
+		log.info("ignoring game list cache with unknown format");
+		return {};
+	}
+	r.pos = listCacheMagic.size();
+	std::string cachedSearchPath;
+	uint32_t count;
+	if(!r.readString(cachedSearchPath) || !r.readU32(count))
+		return {};
+	if(cachedSearchPath != searchPath)
+	{
+		log.info("game list cache is for a different folder");
+		return {};
+	}
+	if(count > ScanLimits::maxGames)
+		return {};
+	std::vector<ScannedFile> files;
+	files.reserve(count);
+	for(uint32_t i = 0; i < count; i++)
+	{
+		ScannedFile f;
+		if(!r.readString(f.path) || !r.readString(f.name) || !r.readString(f.dir))
+		{
+			log.warn("game list cache is truncated, ignoring it");
+			return {};
+		}
+		files.emplace_back(std::move(f));
+	}
+	log.info("restored {} entries from the game list cache", files.size());
+	return files;
+}
+
+void GameBrowserView::saveListCache(std::string_view searchPath, const std::vector<ScannedFile> &files) const
+{
+	std::vector<unsigned char> out;
+	out.insert(out.end(), listCacheMagic.begin(), listCacheMagic.end());
+	appendString(out, searchPath);
+	appendU32(out, uint32_t(files.size()));
+	for(auto &f : files)
+	{
+		appendString(out, f.path);
+		appendString(out, f.name);
+		appendString(out, f.dir);
+	}
+	if(FileUtils::writeToPath(listCachePath(), out) == -1)
+		log.error("can't write the game list cache");
+}
+
+// True when two scans found the same files. Paths alone decide it: the name and
+// folder are just parts of the path.
+bool GameBrowserView::sameScannedFiles(const std::vector<ScannedFile> &a, const std::vector<ScannedFile> &b)
+{
+	if(a.size() != b.size())
+		return false;
+	std::vector<std::string_view> pathsA, pathsB;
+	pathsA.reserve(a.size());
+	pathsB.reserve(b.size());
+	for(auto &f : a) pathsA.emplace_back(f.path);
+	for(auto &f : b) pathsB.emplace_back(f.path);
+	std::ranges::sort(pathsA);
+	std::ranges::sort(pathsB);
+	return pathsA == pathsB;
+}
+
 void GameBrowserView::loadGameList()
 {
 	beginScan();
@@ -287,6 +411,16 @@ void GameBrowserView::beginScan()
 	pendingDirs.clear();
 	scannedFiles.clear();
 	nextPendingDir = 0;
+	// The folder usually holds what it held last time, so show that straight
+	// away and let the scan below confirm it. Nothing is trusted blindly: if the
+	// scan disagrees the list is rebuilt from what it actually found.
+	cachedFiles = loadListCache(std::string_view{searchPath});
+	if(cachedFiles.size())
+	{
+		auto files = cachedFiles;
+		buildGameList(files);
+		place();
+	}
 	pendingDirs.emplace_back(std::string{searchPath.data(), searchPath.size()}, std::string{}, 0);
 	scanning = true;
 	// Listing runs a slice at a time from the frame clock instead of all at once
@@ -324,20 +458,14 @@ bool GameBrowserView::advanceScan()
 	return false;
 }
 
-void GameBrowserView::finishScan()
+void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
 {
-	scanning = false;
-	log.info("scanned {} directories, {} entries, found {} files{}",
-		scanLimits.dirsListed, scanLimits.entriesSeen, scannedFiles.size(),
-		scanLimits.truncated ? " (truncated)" : "");
-	gameList.reserve(scannedFiles.size());
-	for(auto &f : scannedFiles)
+	gameList.clear();
+	gameList.reserve(files.size());
+	for(auto &f : files)
 	{
 		gameList.emplace_back(attachParams(), std::move(f.path), f.name, std::move(f.dir));
 	}
-	scannedFiles = {};
-	pendingDirs = {};
-	nextPendingDir = 0;
 	// Group by folder first so a sub-folder's games stay together.
 	std::ranges::sort(gameList,
 		[](const GameEntry &a, const GameEntry &b)
@@ -347,6 +475,34 @@ void GameBrowserView::finishScan()
 			return caselessLexCompare(a.name, b.name);
 		});
 	dedupeGameList();
+}
+
+void GameBrowserView::finishScan()
+{
+	scanning = false;
+	log.info("scanned {} directories, {} entries, found {} files{}",
+		scanLimits.dirsListed, scanLimits.entriesSeen, scannedFiles.size(),
+		scanLimits.truncated ? " (truncated)" : "");
+	// A partial scan would cache a list that's missing games, and every later
+	// launch would start from it.
+	if(!scanLimits.truncated)
+		saveListCache(std::string_view{app().contentSearchPath}, scannedFiles);
+	bool unchanged = cachedFiles.size() && sameScannedFiles(cachedFiles, scannedFiles);
+	if(unchanged)
+	{
+		// The list on screen is already right, and rebuilding it would throw
+		// away every menu item just to make the same ones again.
+		log.info("folder is unchanged since the last scan");
+	}
+	else
+	{
+		buildGameList(scannedFiles);
+		place();
+	}
+	cachedFiles = {};
+	scannedFiles = {};
+	pendingDirs = {};
+	nextPendingDir = 0;
 	if(scanLimits.truncated)
 	{
 		// Saying "the first 0 games" when nothing was found is useless; that
@@ -356,7 +512,6 @@ void GameBrowserView::finishScan()
 		else
 			app().postMessage(6, false, std::format("文件夹内容过多，只列出了前 {} 个游戏", gameList.size()));
 	}
-	place();
 	postDraw();
 }
 
@@ -369,6 +524,7 @@ void GameBrowserView::endScan()
 	scanFrame = {};
 	pendingDirs = {};
 	scannedFiles = {};
+	cachedFiles = {};
 	nextPendingDir = 0;
 }
 
