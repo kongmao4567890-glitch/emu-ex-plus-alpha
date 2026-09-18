@@ -296,12 +296,43 @@ static Screen *extraWindowScreen(ApplicationContext ctx)
 	return ctx.windows()[1]->screen();
 }
 
+// Startup happens behind the system's placeholder window, so a slow phase shows
+// up only as the app taking a while to appear, with no way to tell which part is
+// slow. This times each phase; when the total is bad enough to notice, the
+// breakdown is put on screen so it can be read without attaching a debugger.
+struct StartupTimer
+{
+	SteadyClockTimePoint begin{SteadyClock::now()};
+	SteadyClockTimePoint last{begin};
+	std::string breakdown;
+
+	void phase(const char *name)
+	{
+		auto now = SteadyClock::now();
+		auto ms = duration_cast<Milliseconds>(now - last).count();
+		log.info("startup: {} took {}ms ({}ms total)", name, ms, totalMs());
+		if(ms >= 1)
+		{
+			if(breakdown.size())
+				breakdown += ' ';
+			breakdown += std::format("{}{}", name, ms);
+		}
+		last = now;
+	}
+
+	int64_t totalMs() const { return duration_cast<Milliseconds>(SteadyClock::now() - begin).count(); }
+};
+
 void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext ctx)
 {
+	StartupTimer startupTimer;
 	loadConfigFile(ctx);
+	startupTimer.phase("配置");
 	system().onOptionsLoaded();
 	loadSystemOptions();
+	startupTimer.phase("选项");
 	updateLegacySavePathOnStoragePath(ctx, system());
+	startupTimer.phase("旧存档路径");
 	system().setInitialLoadPath(parseCommandArgs(initParams.commandArgs()));
 	audio.manager.setMusicVolumeControlHint();
 	if(!renderer.supportsColorSpace())
@@ -338,15 +369,18 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			return true;
 		});
 
+	startupTimer.phase("事件");
 	WindowConfig winConf{ .title = ApplicationMeta::name };
 	winConf.setFormat(windowDrawableConfig.pixelFormat);
 	ctx.makeWindow(winConf,
-		[this](ApplicationContext ctx, Window &win)
+		[this, &startupTimer](ApplicationContext ctx, Window &win)
 		{
 			renderer.initMainTask(&win, windowDrawableConfig);
+			startupTimer.phase("渲染器");
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
 			viewManager.defaultFace = {renderer, fontManager.makeSystem(), fontSettings(win)};
 			viewManager.defaultBoldFace = {renderer, fontManager.makeBoldSystem(), fontSettings(win)};
+			startupTimer.phase("字体");
 			ViewAttachParams viewAttach{viewManager, win, renderer.task()};
 			auto &vController = inputManager.vController;
 			auto &winData = win.makeAppData<MainWindowData>(viewAttach, vController, videoLayer, system());
@@ -359,8 +393,13 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			{
 				vController.setKeyboardImage(asset(AssetID::keyboardOverlay));
 			}
+			startupTimer.phase("输入");
 			winData.viewController.placeElements();
 			winData.viewController.pushAndShow(makeView(viewAttach, ViewID::MAIN_MENU));
+			// Every distinct character of every menu item is rasterised and
+			// uploaded as its own texture the first time it's laid out, so this
+			// covers the cost of the UI's glyphs as well as the views.
+			startupTimer.phase("主菜单");
 			configureSecondaryScreens();
 			video.setRendererTask(renderer.task());
 			video.setTextureBufferMode(system(), textureBufferMode);
@@ -525,6 +564,14 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 					contentSearchPath = sharedPath;
 			}
 			winData.viewController.pushAndShow(std::make_unique<GameBrowserView>(viewAttach), appContext().defaultInputEvent(), false);
+			startupTimer.phase("游戏列表");
+			// Only when it's slow enough that someone would complain about it.
+			// Everything before this point is ours; the rest of the wait before
+			// the app appears is process start and loading the native library.
+			if(auto total = startupTimer.totalMs(); total >= 800)
+			{
+				postMessage(10, false, std::format("启动 {}ms（{}）", total, startupTimer.breakdown));
+			}
 			if(auto launchPathStr = system().contentLocation();
 				launchPathStr.size())
 			{

@@ -233,7 +233,17 @@ void EmuViewController::showMenuView(bool updateTopView)
 void EmuViewController::placeEmuViews()
 {
 	if(previewMode_ && previewDisplayRect_.xSize() > 0)
+	{
 		emuView.setViewRect(previewDisplayRect_, previewDisplayRect_);
+	}
+	else
+	{
+		// Preview mode shrinks the emulator view to the strip above the game
+		// list. Leaving that rect in place once preview is over means the game
+		// keeps drawing into the strip after going full screen, with the rest of
+		// the display left black, so the full-window rect has to be put back.
+		windowData(emuView.window()).applyViewRect(emuView);
+	}
 	emuView.place();
 	inputView.place();
 }
