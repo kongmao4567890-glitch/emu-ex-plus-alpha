@@ -208,6 +208,12 @@ static bool isM3U(std::string_view s)
 	return endsWithAnyCaseless(s, ".m3u");
 }
 
+// Formats that carry a track table of their own.
+static bool isDiscDescriptor(std::string_view s)
+{
+	return endsWithAnyCaseless(s, ".cue", ".ccd", ".toc", ".chd");
+}
+
 static ArchiveIO scanCDImages(ArchiveIO arch)
 {
 	// prioritize .m3u in archives
@@ -217,18 +223,25 @@ static ArchiveIO scanCDImages(ArchiveIO arch)
 		SaturnSystem::log.info("found M3U:{}", arch.name());
 		return arch;
 	}
-	else
+	arch.rewind();
+	// A descriptor beats a bare image, and the search returns whichever entry
+	// comes first: the .bin packed next to a .cue is only one of its tracks, so
+	// picking it would throw away the rest of the disc.
+	if(FS::seekFileInArchive(arch, [](auto &entry) { return isDiscDescriptor(entry.name()); }))
 	{
-		arch.rewind();
-		return FS::findFileInArchive(std::move(arch), [](auto &entry) { return AppMeta::defaultFsFilter(entry.name()); });
+		SaturnSystem::log.info("found disc descriptor:{}", arch.name());
+		return arch;
 	}
+	arch.rewind();
+	return FS::findFileInArchive(std::move(arch), [](auto &entry) { return AppMeta::defaultFsFilter(entry.name()); });
 }
 
-// .iso/.img/.bin hold nothing but sector data, and CDAccess_Image can already
-// read both the cooked and the raw variants -- it just needs a CUE sheet saying
-// which one it is looking at. So one is generated in memory and served through a
-// VFS wrapping the real one. The wrapper is kept in `wrappers`, which the caller
-// must keep alive for as long as the returned interface reads through it.
+// .iso/.img/.bin/.mdf hold nothing but sector data, and CDAccess_Image can
+// already read both the cooked and the raw variants -- it just needs a CUE sheet
+// saying which one it is looking at. So one is generated in memory and served
+// through a VFS wrapping the real one. That wrapper is kept in `wrappers`, which
+// the caller must keep alive for as long as the returned interface reads
+// through it.
 static CDInterface *openCDImage(VirtualFS &vfs, std::string path, bool memcache,
 	std::vector<std::unique_ptr<SyntheticCueVFS>> &wrappers)
 {
