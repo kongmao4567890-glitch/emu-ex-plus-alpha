@@ -23,6 +23,7 @@
 #include <imagine/base/Window.hh>
 #include <imagine/logger/SystemLogger.hh>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 import imagine;
 
@@ -191,35 +192,6 @@ static bool isDiscDescriptor(std::string_view name)
 static bool isBareDiscImage(std::string_view name)
 {
 	return endsWithAnyCaseless(name, ".bin", ".img", ".iso", ".mdf");
-}
-
-static bool containsCaseless(std::string_view haystack, std::string_view needle)
-{
-	if(needle.size() > haystack.size())
-		return false;
-	for(size_t i = 0; i + needle.size() <= haystack.size(); i++)
-	{
-		if(std::ranges::equal(haystack.substr(i, needle.size()), needle, equalsToLower))
-			return true;
-	}
-	return false;
-}
-
-// True if `stem` looks like one of the track files a descriptor with
-// `descriptorStem` refers to: either "Game (Track 01)" next to "Game", or a
-// plainly named "Track01" sitting in the same folder as any descriptor.
-// Equal stems are already collapsed by rank, so only the split-track layouts
-// are left to catch here, and both of them have to say "track" -- otherwise a
-// stray Mega Drive .bin next to an unrelated .cue would disappear.
-static bool isTrackOfDescriptor(std::string_view stem, std::string_view descriptorStem)
-{
-	if(startsWithAnyCaseless(stem, "track"))
-		return true;
-	if(stem.size() <= descriptorStem.size())
-		return false;
-	if(!std::ranges::equal(stem.substr(0, descriptorStem.size()), descriptorStem, equalsToLower))
-		return false;
-	return containsCaseless(stem.substr(descriptorStem.size()), "track");
 }
 
 // Android's own per-app data tree lives here. It holds tens of thousands of
@@ -409,33 +381,26 @@ void GameBrowserView::dedupeGameList()
 			}
 		}
 	}
-	// Pass 3: drop the track files of a descriptor that survived. A cue sheet
-	// sharing its stem with the image already won on rank in pass 1; what is
-	// left is the layout that splits the disc into "Game (Track 01).bin" and
-	// friends, which are useless on their own and would otherwise pad the list
-	// with a dozen entries per game.
-	std::vector<size_t> descriptors;
+	// Pass 3: a folder holding a descriptor hides the bare images in it. The
+	// descriptor already covers the whole disc, and the image next to it is the
+	// data the descriptor points at -- often under a completely different name
+	// ("LANGRISSER_3.cue" beside "梦幻模拟战三.bin"), so matching on the name
+	// isn't enough. Disc dumps live one game to a folder, which is what makes
+	// the folder a safe unit here.
+	std::unordered_set<std::string_view> dirsWithDescriptor;
 	for(size_t i = 0; i < gameList.size(); i++)
 	{
 		if(!drop[i] && isDiscDescriptor(gameList[i].name))
-			descriptors.push_back(i);
+			dirsWithDescriptor.insert(gameList[i].dir);
 	}
-	if(descriptors.size())
+	if(dirsWithDescriptor.size())
 	{
 		for(size_t i = 0; i < gameList.size(); i++)
 		{
 			if(drop[i] || !isBareDiscImage(gameList[i].name))
 				continue;
-			auto stem = stemOf(gameList[i].name);
-			for(auto d : descriptors)
-			{
-				if(gameList[d].dir == gameList[i].dir
-					&& isTrackOfDescriptor(stem, stemOf(gameList[d].name)))
-				{
-					drop[i] = true;
-					break;
-				}
-			}
+			if(dirsWithDescriptor.contains(gameList[i].dir))
+				drop[i] = true;
 		}
 	}
 	if(std::ranges::none_of(drop, [](bool b) { return b; }))

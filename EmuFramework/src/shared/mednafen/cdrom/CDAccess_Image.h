@@ -94,7 +94,7 @@ class CDAccess_Image final: public CDAccess
  std::string base_dir;
 
  void ImageOpen(VirtualFS* vfs, const std::string& path, bool image_memcache);
- void ImageOpenBinary(VirtualFS* vfs, const std::string& path, bool isIso);
+ void ImageOpenBinary(VirtualFS* vfs, const std::string& path, bool nameSuggestsCooked);
  void LoadSBI(VirtualFS* vfs, const std::string& sbi_path);
  void GenerateTOC(void);
  void Cleanup(void);

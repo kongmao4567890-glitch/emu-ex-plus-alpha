@@ -57,9 +57,10 @@ private:
 		// separator; empty for files sitting directly in the root.
 		std::string dir;
 		TextMenuItem text;
+		// The list shows the game's name only: the folder a recursive scan found
+		// it in is bookkeeping for de-duplication, not something to read.
 		GameEntry(ViewAttachParams attach, std::string p, std::string_view n, std::string d)
-			: path{std::move(p)}, name{n}, dir{std::move(d)},
-			text{dir.empty() ? std::string{n} : dir + std::string{n}, attach} {}
+			: path{std::move(p)}, name{n}, dir{std::move(d)}, text{std::string{n}, attach} {}
 		MenuItem &menuItem() { return text; }
 	};
 

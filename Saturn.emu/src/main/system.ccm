@@ -106,9 +106,9 @@ export struct VideoLineRange
 
 export bool hasCDExtension(std::string_view name)
 {
-	// The first five are descriptor formats the core opens directly. The rest
-	// are bare images with no track table; a CUE sheet is generated for them
-	// at load time (see mednafen-emuex/RawDiscImage.hh).
+	// The first five carry a track table of their own. The rest are bare
+	// images holding nothing but sector data, opened as a single data track
+	// by CDAccess_Image::ImageOpenBinary.
 	return endsWithAnyCaseless(name, ".toc", ".cue", ".ccd", ".chd", ".m3u",
 		".iso", ".img", ".bin", ".mdf");
 }
@@ -150,9 +150,6 @@ public:
 	alignas(8) uint32_t pixBuff[maxFrameBuffWidth * maxFrameBuffHeight];
 	MutablePixmapView mSurfacePix;
 	std::vector<CDInterface *> CDInterfaces;
-	// Generated CUE sheets for bare .iso/.img/.bin images; they read lazily,
-	// so each wrapper has to stay alive as long as its CDInterface does.
-	std::vector<std::unique_ptr<Mednafen::SyntheticCueVFS>> syntheticCueVFS;
 	std::string naBiosPath;
 	std::string jpBiosPath;
 	std::string kof95ROMPath;
