@@ -22,6 +22,7 @@
 #include <imagine/gfx/Mat4.hh>
 #include <imagine/base/Window.hh>
 #include <imagine/logger/SystemLogger.hh>
+#include <unordered_map>
 import imagine;
 
 namespace EmuEx
@@ -117,6 +118,69 @@ GameBrowserView::~GameBrowserView()
 	app().stopPreviewEmulation();
 }
 
+// One game is often present as several files: a disc dump can ship a .cue and
+// a .ccd describing the same disc, someone converts to .chd and keeps the
+// original, or a multi-disc set has an .m3u next to its per-disc sheets. All of
+// those are the same game, so the list shows whichever file is the best one to
+// launch and hides the rest.
+
+// Lower ranks win. A playlist covers every disc, a .chd needs no side files,
+// and a loose descriptor beats an archive of the same name.
+static int contentRank(std::string_view name)
+{
+	if(endsWithAnyCaseless(name, ".m3u"))
+		return 0;
+	if(endsWithAnyCaseless(name, ".chd"))
+		return 1;
+	if(endsWithAnyCaseless(name, ".cue"))
+		return 2;
+	if(endsWithAnyCaseless(name, ".ccd"))
+		return 3;
+	if(endsWithAnyCaseless(name, ".toc"))
+		return 4;
+	if(EmuApp::hasArchiveExtension(name))
+		return 6;
+	return 5;
+}
+
+static std::string_view stemOf(std::string_view name)
+{
+	auto dot = name.rfind('.');
+	return dot == std::string_view::npos ? name : name.substr(0, dot);
+}
+
+// True if `stem` is `playlistStem` followed by a disc marker, e.g. the sheets
+// "Game (Disc 1)" and "Game - Disc 2" alongside the playlist "Game". A bare
+// prefix test would also swallow unrelated titles -- "Sonic Jam" next to a
+// "Sonic" playlist -- so the remainder has to actually name a disc.
+static bool isDiscOfPlaylist(std::string_view stem, std::string_view playlistStem)
+{
+	if(stem.size() <= playlistStem.size())
+		return false;
+	if(!std::ranges::equal(stem.substr(0, playlistStem.size()), playlistStem, equalsToLower))
+		return false;
+	auto rest = stem.substr(playlistStem.size());
+	while(rest.size() && (rest.front() == ' ' || rest.front() == '_' || rest.front() == '-'
+		|| rest.front() == '(' || rest.front() == '['))
+	{
+		rest = rest.substr(1);
+	}
+	for(std::string_view word : {std::string_view{"disc"}, std::string_view{"disk"},
+		std::string_view{"cd"}})
+	{
+		if(rest.size() <= word.size())
+			continue;
+		if(!std::ranges::equal(rest.substr(0, word.size()), word, equalsToLower))
+			continue;
+		auto after = rest.substr(word.size());
+		while(after.size() && after.front() == ' ')
+			after = after.substr(1);
+		if(after.size() && after.front() >= '0' && after.front() <= '9')
+			return true;
+	}
+	return false;
+}
+
 void GameBrowserView::loadGameList()
 {
 	gameList.clear();
@@ -151,6 +215,7 @@ void GameBrowserView::loadGameList()
 		{
 			return caselessLexCompare(a.path, b.path);
 		});
+	dedupeGameList();
 	resetItemSource(
 		[this](TableView::ItemMessage msg)
 		{
@@ -169,6 +234,77 @@ void GameBrowserView::loadGameList()
 			});
 		});
 	postDraw();
+}
+
+void GameBrowserView::dedupeGameList()
+{
+	if(gameList.size() < 2)
+		return;
+	auto before = gameList.size();
+	// Pass 1: for each stem keep the best-ranked file. A folder can hold
+	// thousands of entries, so this groups by a lowercased stem rather than
+	// comparing every pair.
+	std::unordered_map<std::string, size_t> bestOfStem;
+	bestOfStem.reserve(gameList.size());
+	std::vector<bool> drop(gameList.size(), false);
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		auto stem = stemOf(gameList[i].name);
+		std::string key;
+		key.reserve(stem.size());
+		for(auto c : stem)
+			key.push_back(toLower(c));
+		auto [it, inserted] = bestOfStem.try_emplace(std::move(key), i);
+		if(inserted)
+			continue;
+		auto &best = it->second;
+		// On a tie the earlier entry wins, so exactly one survives.
+		if(contentRank(gameList[i].name) < contentRank(gameList[best].name))
+		{
+			drop[best] = true;
+			best = i;
+		}
+		else
+		{
+			drop[i] = true;
+		}
+	}
+	// Pass 2: drop the per-disc sheets of any playlist that survived. Playlists
+	// are rare, so this only walks the ones actually present.
+	std::vector<size_t> playlists;
+	for(auto &[_key, idx] : bestOfStem)
+	{
+		if(!drop[idx] && endsWithAnyCaseless(gameList[idx].name, ".m3u"))
+			playlists.push_back(idx);
+	}
+	if(playlists.size())
+	{
+		for(size_t i = 0; i < gameList.size(); i++)
+		{
+			if(drop[i])
+				continue;
+			auto stem = stemOf(gameList[i].name);
+			for(auto p : playlists)
+			{
+				if(p != i && isDiscOfPlaylist(stem, stemOf(gameList[p].name)))
+				{
+					drop[i] = true;
+					break;
+				}
+			}
+		}
+	}
+	if(std::ranges::none_of(drop, [](bool b) { return b; }))
+		return;
+	std::vector<GameEntry> deduped;
+	deduped.reserve(gameList.size());
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		if(!drop[i])
+			deduped.emplace_back(std::move(gameList[i]));
+	}
+	gameList = std::move(deduped);
+	log.info("hid {} duplicate entries, {} games listed", before - gameList.size(), gameList.size());
 }
 
 void GameBrowserView::onGameClicked(int idx, const Input::Event &e)

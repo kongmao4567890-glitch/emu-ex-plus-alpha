@@ -68,6 +68,7 @@ private:
 	bool fastForwardActive{};
 
 	void loadGameList();
+	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 };
 

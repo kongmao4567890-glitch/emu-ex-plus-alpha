@@ -189,8 +189,12 @@ static std::vector<std::string> m3uFilenames(auto &io)
 	auto in = IStream<MapIO>{MapIO{io}};
 	for(std::string line; std::getline(in, line);)
 	{
-		if(line.back() == '\r') // ignore CR on Windows text files
+		// back() on an empty line is undefined, and a playlist may well hold
+		// blank lines or '#' comments, so drop those before looking at it.
+		if(line.size() && line.back() == '\r') // ignore CR on Windows text files
 			line.pop_back();
+		if(line.empty() || line.front() == '#')
+			continue;
 		filenames.emplace_back(std::move(line));
 		if(filenames.size() > 15)
 			break;
