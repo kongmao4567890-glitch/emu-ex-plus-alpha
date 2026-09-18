@@ -191,15 +191,25 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 	// inside the callback would hold a cursor open per level on Android's
 	// storage provider.
 	std::vector<std::pair<std::string, std::string>> subDirs;
+	// DirectoryEntryDelegate stores the callable inline in 3 pointers' worth of
+	// space, so the lambda may capture at most `this` plus one more reference.
+	// Everything else it needs is bundled here and passed by reference.
+	struct ScanContext
+	{
+		ScanLimits &limits;
+		std::vector<std::pair<std::string, std::string>> &subDirs;
+		std::string_view relDir;
+		int depth;
+	} ctx{limits, subDirs, relDir, depth};
 	try
 	{
 		appContext().forEachInDirectoryUri(uri,
-			[&](auto &entry)
+			[this, &ctx](auto &entry)
 			{
-				if(++limits.entriesSeen > ScanLimits::maxEntries
+				if(++ctx.limits.entriesSeen > ScanLimits::maxEntries
 					|| gameList.size() >= ScanLimits::maxGames)
 				{
-					limits.truncated = true;
+					ctx.limits.truncated = true;
 					return false;
 				}
 				auto name = entry.name();
@@ -207,15 +217,15 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 					return true;
 				if(entry.type() == FS::file_type::directory)
 				{
-					if(depth < ScanLimits::maxDepth)
-						subDirs.emplace_back(std::string{entry.path()},
-							std::string{relDir} + std::string{name} + "/");
+					if(ctx.depth < ScanLimits::maxDepth)
+						ctx.subDirs.emplace_back(std::string{entry.path()},
+							std::string{ctx.relDir} + std::string{name} + "/");
 					return true;
 				}
 				if(!AppMeta::defaultFsFilter(name) && !EmuApp::hasArchiveExtension(name))
 					return true;
 				gameList.emplace_back(attachParams(), std::string{entry.path()}, name,
-					std::string{relDir});
+					std::string{ctx.relDir});
 				return true;
 			});
 	}
