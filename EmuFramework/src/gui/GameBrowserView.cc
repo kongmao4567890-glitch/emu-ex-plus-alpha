@@ -23,6 +23,7 @@
 #include <imagine/base/Window.hh>
 #include <imagine/logger/SystemLogger.hh>
 #include <unordered_map>
+#include <utility>
 import imagine;
 
 namespace EmuEx
@@ -181,6 +182,55 @@ static bool isDiscOfPlaylist(std::string_view stem, std::string_view playlistSte
 	return false;
 }
 
+void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, int depth, ScanLimits &limits)
+{
+	if(limits.truncated)
+		return;
+	// Sub-directories are collected first and descended into afterwards, so at
+	// most one directory handle is open at a time -- nesting a second listing
+	// inside the callback would hold a cursor open per level on Android's
+	// storage provider.
+	std::vector<std::pair<std::string, std::string>> subDirs;
+	try
+	{
+		appContext().forEachInDirectoryUri(uri,
+			[&](auto &entry)
+			{
+				if(++limits.entriesSeen > ScanLimits::maxEntries
+					|| gameList.size() >= ScanLimits::maxGames)
+				{
+					limits.truncated = true;
+					return false;
+				}
+				auto name = entry.name();
+				if(name.starts_with('.'))
+					return true;
+				if(entry.type() == FS::file_type::directory)
+				{
+					if(depth < ScanLimits::maxDepth)
+						subDirs.emplace_back(std::string{entry.path()},
+							std::string{relDir} + std::string{name} + "/");
+					return true;
+				}
+				if(!AppMeta::defaultFsFilter(name) && !EmuApp::hasArchiveExtension(name))
+					return true;
+				gameList.emplace_back(attachParams(), std::string{entry.path()}, name,
+					std::string{relDir});
+				return true;
+			});
+	}
+	catch(std::system_error &err)
+	{
+		log.error("can't open directory:{}", uri);
+	}
+	for(auto &[subUri, subRel] : subDirs)
+	{
+		if(limits.truncated)
+			break;
+		scanDirectory(subUri, subRel, depth + 1, limits);
+	}
+}
+
 void GameBrowserView::loadGameList()
 {
 	gameList.clear();
@@ -190,30 +240,19 @@ void GameBrowserView::loadGameList()
 		postDraw();
 		return;
 	}
-	try
+	ScanLimits limits;
+	scanDirectory(searchPath, "", 0, limits);
+	if(limits.truncated)
 	{
-		appContext().forEachInDirectoryUri(searchPath,
-			[this](auto &entry)
-			{
-				if(entry.type() == FS::file_type::directory)
-					return true;
-				if(entry.name().starts_with('.'))
-					return true;
-				if(!AppMeta::defaultFsFilter(entry.name()) &&
-				!EmuApp::hasArchiveExtension(entry.name()))
-				return true;
-				gameList.emplace_back(attachParams(), std::string{entry.path()}, entry.name());
-				return true;
-			});
+		app().postMessage(6, false, std::format("文件夹内容过多，只列出前 {} 个游戏", gameList.size()));
 	}
-	catch(std::system_error &err)
-	{
-		log.error("can't open directory:{}", searchPath);
-	}
+	// Group by folder first so a sub-folder's games stay together.
 	std::ranges::sort(gameList,
 		[](const GameEntry &a, const GameEntry &b)
 		{
-			return caselessLexCompare(a.path, b.path);
+			if(a.dir != b.dir)
+				return caselessLexCompare(a.dir, b.dir);
+			return caselessLexCompare(a.name, b.name);
 		});
 	dedupeGameList();
 	resetItemSource(
@@ -249,9 +288,11 @@ void GameBrowserView::dedupeGameList()
 	std::vector<bool> drop(gameList.size(), false);
 	for(size_t i = 0; i < gameList.size(); i++)
 	{
+		// The folder is part of the key: two sub-folders may legitimately hold
+		// same-named files, and those are different entries.
 		auto stem = stemOf(gameList[i].name);
-		std::string key;
-		key.reserve(stem.size());
+		std::string key = gameList[i].dir;
+		key.reserve(key.size() + stem.size());
 		for(auto c : stem)
 			key.push_back(toLower(c));
 		auto [it, inserted] = bestOfStem.try_emplace(std::move(key), i);
@@ -286,7 +327,8 @@ void GameBrowserView::dedupeGameList()
 			auto stem = stemOf(gameList[i].name);
 			for(auto p : playlists)
 			{
-				if(p != i && isDiscOfPlaylist(stem, stemOf(gameList[p].name)))
+				if(p != i && gameList[p].dir == gameList[i].dir
+					&& isDiscOfPlaylist(stem, stemOf(gameList[p].name)))
 				{
 					drop[i] = true;
 					break;

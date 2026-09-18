@@ -48,11 +48,30 @@ private:
 	struct GameEntry
 	{
 		std::string path;
+		// File name on its own. This is also handed to createSystemWithMedia as
+		// the content's display name, which decides save file names, so the
+		// sub-folder must stay out of it.
 		std::string name;
+		// Folder holding the file, relative to the search root, with a trailing
+		// separator; empty for files sitting directly in the root.
+		std::string dir;
 		TextMenuItem text;
-		GameEntry(ViewAttachParams attach, std::string p, std::string_view n)
-			: path{std::move(p)}, name{n}, text{n, attach} {}
+		GameEntry(ViewAttachParams attach, std::string p, std::string_view n, std::string d)
+			: path{std::move(p)}, name{n}, dir{std::move(d)},
+			text{dir.empty() ? std::string{n} : dir + std::string{n}, attach} {}
 		MenuItem &menuItem() { return text; }
+	};
+
+	// Scanning runs on the UI thread, so a deep or huge tree has to be bounded
+	// rather than merely slow.
+	struct ScanLimits
+	{
+		static constexpr int maxDepth = 6;
+		static constexpr size_t maxGames = 5000;
+		static constexpr size_t maxEntries = 50000;
+
+		size_t entriesSeen{};
+		bool truncated{};
 	};
 
 	std::vector<GameEntry> gameList{};
@@ -68,6 +87,7 @@ private:
 	bool fastForwardActive{};
 
 	void loadGameList();
+	void scanDirectory(CStringView uri, std::string_view relDir, int depth, ScanLimits &limits);
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 };
