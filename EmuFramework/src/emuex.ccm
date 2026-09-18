@@ -50,6 +50,7 @@ module;
 	#define MDFN_UTILS
 	#include <mednafen-emuex/MDFNUtils.hh>
 	#include <mednafen-emuex/ArchiveVFS.hh>
+	#include <mednafen-emuex/RawDiscImage.hh>
 #endif
 
 export module emuex;
@@ -183,5 +184,8 @@ export namespace Mednafen
 {
 	using Mednafen::DriveMediaStatus;
 	using Mednafen::ArchiveVFS;
+	using Mednafen::SyntheticCueVFS;
+	using Mednafen::hasRawDiscImageExtension;
+	using Mednafen::makeCueForRawDiscImage;
 }
 #endif

@@ -38,6 +38,7 @@ target_sources(
 	mednafen/hw_cpu/m68k/m68k.cpp
 	mednafen-emuex/CDImpl.cc
 	mednafen-emuex/ArchiveVFS.cc
+	mednafen-emuex/RawDiscImage.cc
 	mednafen/cdrom/CDAFReader.cpp
 	mednafen/cdrom/CDAFReader_FLAC.cpp
 	mednafen/cdrom/CDAFReader_MPC.cpp

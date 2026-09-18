@@ -158,6 +158,7 @@ void SaturnSystem::closeSystem()
 {
 	mdfnGameInfo.CloseGame();
 	clearCDInterfaces(CDInterfaces);
+	syntheticCueVFS.clear();
 	backupRamFileIO = {};
 	cartRamFileIO = {};
 	stvEepromFileIO = {};
@@ -223,10 +224,28 @@ static ArchiveIO scanCDImages(ArchiveIO arch)
 	}
 }
 
+// .iso/.img/.bin hold nothing but sector data, and CDAccess_Image can already
+// read both the cooked and the raw variants -- it just needs a CUE sheet saying
+// which one it is looking at. So one is generated in memory and served through a
+// VFS wrapping the real one. The wrapper is kept in `wrappers`, which the caller
+// must keep alive for as long as the returned interface reads through it.
+static CDInterface *openCDImage(VirtualFS &vfs, std::string path, bool memcache,
+	std::vector<std::unique_ptr<SyntheticCueVFS>> &wrappers)
+{
+	if(!hasRawDiscImageExtension(path))
+		return CDInterface::Open(&vfs, path, memcache, 0);
+	auto cueText = makeCueForRawDiscImage(vfs, path);
+	if(cueText.empty())
+		throw std::runtime_error("无法识别的光盘镜像格式");
+	auto &wrapper = wrappers.emplace_back(
+		std::make_unique<SyntheticCueVFS>(vfs, std::move(path), std::move(cueText)));
+	return CDInterface::Open(wrapper.get(), wrapper->cueFilePath(), memcache, 0);
+}
+
 void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegate)
 {
 	bool isArchive = EmuApp::hasArchiveExtension(contentFileName());
-	auto unloadCD = scopeGuard([&]() { clearCDInterfaces(CDInterfaces); });
+	auto unloadCD = scopeGuard([&]() { clearCDInterfaces(CDInterfaces); syntheticCueVFS.clear(); });
 	if(isArchive)
 	{
 		auto cdImgFile = scanCDImages(ArchiveIO{std::move(io)});
@@ -243,9 +262,13 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 			filenames.emplace_back(cdImgFile.name());
 		}
 		ArchiveVFS archVFS{std::move(cdImgFile)};
+		// Archives are read into memory at open time, so the wrappers only have
+		// to live as long as archVFS does; declaring them here destroys them
+		// first, before the VFS they reference.
+		std::vector<std::unique_ptr<SyntheticCueVFS>> archWrappers;
 		for(auto &fn : filenames)
 		{
-			CDInterfaces.emplace_back(CDInterface::Open(&archVFS, std::move(fn), true, 0));
+			CDInterfaces.emplace_back(openCDImage(archVFS, std::move(fn), true, archWrappers));
 		}
 	}
 	else
@@ -270,7 +293,7 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 		}
 		for(auto &fn : filenames)
 		{
-			CDInterfaces.emplace_back(CDInterface::Open(&NVFS, std::move(fn), false, 0));
+			CDInterfaces.emplace_back(openCDImage(NVFS, std::move(fn), false, syntheticCueVFS));
 		}
 	}
 	if(!CDInterfaces.size())
