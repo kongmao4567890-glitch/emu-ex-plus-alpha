@@ -202,25 +202,20 @@ static bool isSystemDirectory(std::string_view name, int depth)
 	return depth == 0 && (name == "Android" || name == "LOST.DIR");
 }
 
-void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, int depth, ScanLimits &limits)
+void GameBrowserView::listDirectory(CStringView uri, std::string_view relDir, int depth,
+	std::vector<PendingDir> &pending, ScanLimits &limits)
 {
-	if(limits.truncated)
-		return;
-	// Sub-directories are collected first and descended into afterwards, so at
-	// most one directory handle is open at a time -- nesting a second listing
-	// inside the callback would hold a cursor open per level on Android's
-	// storage provider.
-	std::vector<std::pair<std::string, std::string>> subDirs;
+	limits.dirsListed++;
 	// DirectoryEntryDelegate stores the callable inline in 3 pointers' worth of
 	// space, so the lambda may capture at most `this` plus one more reference.
 	// Everything else it needs is bundled here and passed by reference.
 	struct ScanContext
 	{
 		ScanLimits &limits;
-		std::vector<std::pair<std::string, std::string>> &subDirs;
+		std::vector<PendingDir> &pending;
 		std::string_view relDir;
 		int depth;
-	} ctx{limits, subDirs, relDir, depth};
+	} ctx{limits, pending, relDir, depth};
 	try
 	{
 		appContext().forEachInDirectoryUri(uri,
@@ -241,8 +236,10 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 				if(entry.type() == FS::file_type::directory)
 				{
 					if(ctx.depth < ctx.limits.maxDepth && !isSystemDirectory(name, ctx.depth))
-						ctx.subDirs.emplace_back(std::string{entry.path()},
-							std::string{ctx.relDir} + std::string{name} + "/");
+					{
+						ctx.pending.emplace_back(std::string{entry.path()},
+							std::string{ctx.relDir} + std::string{name} + "/", ctx.depth + 1);
+					}
 					return true;
 				}
 				if(!AppMeta::defaultFsFilter(name) && !EmuApp::hasArchiveExtension(name))
@@ -256,7 +253,21 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 	{
 		log.error("can't open directory:{}", uri);
 	}
-	for(auto &[subUri, subRel] : subDirs)
+}
+
+void GameBrowserView::scanContentFolder(CStringView rootUri, ScanLimits &limits)
+{
+	// Breadth-first. Depth-first would follow the first sub-folder all the way
+	// down before coming back up, so one oversized branch could swallow the
+	// whole budget and the games sitting directly in the chosen folder would
+	// never be reached -- which is exactly what an empty list after a timeout
+	// looks like. Listing a whole level before descending means whatever gets
+	// cut off is the deepest, least likely material.
+	std::vector<PendingDir> pending;
+	pending.emplace_back(std::string{rootUri.data(), rootUri.size()}, std::string{}, 0);
+	// Sub-directories are appended while this walks the queue, so the vector may
+	// reallocate; take copies of what the call needs before making it.
+	for(size_t i = 0; i < pending.size(); i++)
 	{
 		if(limits.truncated)
 			break;
@@ -265,7 +276,10 @@ void GameBrowserView::scanDirectory(CStringView uri, std::string_view relDir, in
 			limits.truncated = true;
 			break;
 		}
-		scanDirectory(subUri, subRel, depth + 1, limits);
+		auto uri = pending[i].uri;
+		auto relDir = pending[i].relDir;
+		auto depth = pending[i].depth;
+		listDirectory(uri, relDir, depth, pending, limits);
 	}
 }
 
@@ -283,13 +297,27 @@ void GameBrowserView::loadGameList()
 	// thread before the first frame is drawn, so recursing there would leave the
 	// app on a black screen for minutes. Only a folder the user actually pointed
 	// at is descended into; the volume root is listed one level deep, as before.
+	auto trimSlash = [](std::string_view p)
+	{
+		while(p.size() > 1 && p.back() == '/')
+			p.remove_suffix(1);
+		return p;
+	};
 	auto sharedPath = appContext().sharedStoragePath();
-	bool isVolumeRoot = sharedPath.size() && std::string_view{searchPath} == std::string_view{sharedPath};
-	ScanLimits limits{.maxDepth = isVolumeRoot ? 0 : ScanLimits::defaultMaxDepth};
-	scanDirectory(searchPath, "", 0, limits);
+	bool isVolumeRoot = sharedPath.size()
+		&& trimSlash(std::string_view{searchPath}) == trimSlash(std::string_view{sharedPath});
+	ScanLimits limits{.maxDepth = isVolumeRoot ? ScanLimits::volumeRootMaxDepth : ScanLimits::defaultMaxDepth};
+	scanContentFolder(searchPath, limits);
+	log.info("scanned {} directories, {} entries, found {} games{}",
+		limits.dirsListed, limits.entriesSeen, gameList.size(), limits.truncated ? " (truncated)" : "");
 	if(limits.truncated)
 	{
-		app().postMessage(6, false, std::format("文件夹内容过多，只列出了前 {} 个游戏", gameList.size()));
+		// Saying "the first 0 games" when nothing was found is useless; that
+		// case needs to tell the user what to do instead.
+		if(gameList.empty())
+			app().postErrorMessage(8, "扫描超时：这个文件夹太大。请用「选择游戏文件夹」直接指向存放游戏的文件夹");
+		else
+			app().postMessage(6, false, std::format("文件夹内容过多，只列出了前 {} 个游戏", gameList.size()));
 	}
 	// Group by folder first so a sub-folder's games stay together.
 	std::ranges::sort(gameList,

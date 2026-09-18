@@ -65,25 +65,34 @@ private:
 	};
 
 	// Scanning runs on the UI thread, and the first frame can't be drawn until
-	// it returns, so it has to be bounded rather than merely slow. The entry and
-	// game caps bound a wide tree; the deadline is the backstop that holds no
-	// matter how slow the provider answering each listing is -- a second of
-	// delay on a huge folder is a bad first frame, a minute of it is a bug
-	// report about the app being dead.
+	// it returns, so it has to be bounded. The deadline is an emergency brake
+	// against a folder nobody meant to scan, not a routine limit: a real games
+	// folder finishes in a fraction of it, and cutting a real one short leaves
+	// the user staring at a list that is missing games for no visible reason.
 	struct ScanLimits
 	{
 		static constexpr int defaultMaxDepth = 4;
+		// The storage volume as a whole isn't a games folder, but a games folder
+		// one level inside it is a normal way to keep them.
+		static constexpr int volumeRootMaxDepth = 1;
 		static constexpr size_t maxGames = 5000;
-		static constexpr size_t maxEntries = 20000;
-		static constexpr SteadyClockDuration budget = Milliseconds{1000};
+		static constexpr size_t maxEntries = 30000;
+		static constexpr SteadyClockDuration budget = Milliseconds{5000};
 
-		// 0 lists the folder without descending into it at all.
 		int maxDepth{defaultMaxDepth};
 		SteadyClockTimePoint deadline{SteadyClock::now() + budget};
 		size_t entriesSeen{};
+		size_t dirsListed{};
 		bool truncated{};
 
 		bool spent() const { return SteadyClock::now() > deadline; }
+	};
+
+	struct PendingDir
+	{
+		std::string uri;
+		std::string relDir;
+		int depth{};
 	};
 
 	std::vector<GameEntry> gameList{};
@@ -99,7 +108,9 @@ private:
 	bool fastForwardActive{};
 
 	void loadGameList();
-	void scanDirectory(CStringView uri, std::string_view relDir, int depth, ScanLimits &limits);
+	void scanContentFolder(CStringView rootUri, ScanLimits &limits);
+	void listDirectory(CStringView uri, std::string_view relDir, int depth,
+		std::vector<PendingDir> &pending, ScanLimits &limits);
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 };
