@@ -41,7 +41,12 @@ enum class ImageEffectId: uint8_t
 	CRT_SCANLINES = 7,
 	CRT_LOTTES = 8,
 	CRT_LOTTES_FAST = 9,
-	DOT_CLEAR = 10
+	DOT_CLEAR = 10,
+	APERTURE_GRILLE = 11,
+	SLOT_MASK = 12,
+	LCD_GRID = 13,
+	PIXEL_GRID = 14,
+	COMPOSITE = 15
 };
 
 class VideoImageEffect

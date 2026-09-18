@@ -54,7 +54,7 @@ protected:
 	MultiChoiceMenuItem contentRotation;
 	TextMenuItem placeVideo;
 	BoolMenuItem imgFilter;
-	TextMenuItem imgEffectItem[11];
+	TextMenuItem imgEffectItem[16];
 	MultiChoiceMenuItem imgEffect;
 	TextMenuItem overlayEffectItem[8];
 	MultiChoiceMenuItem overlayEffect;

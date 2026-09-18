@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Composite video: sharp luma, smeared chroma.
+//
+// An RF or composite connection carries brightness at full bandwidth and
+// colour at roughly a third of it, which is why console art of the era leans
+// on colours bleeding into each other -- dithered skies reading as gradients,
+// adjacent columns blending into shades the palette never had. This
+// reproduces the bandwidth split rather than the modulation: luma is taken
+// from the pixel itself, chroma from a weighted run of horizontal neighbours.
+//
+// Luma is bandwidth-limited too, just far less than chroma, so it gets a
+// light three-tap smear of its own -- without it a greyscale image would come
+// out pixel-identical to no filter at all.
+//
+// No frame counter is involved, so there is no dot crawl and no flicker; this
+// is the still-frame half of the look.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+// How far the colour carrier is allowed to bleed, in source pixels.
+const float CHROMA_TAPS = 2.0;
+// Weight of each horizontal neighbour in the luma smear.
+const float LUMA_BLEED = 0.14;
+
+// Chroma is carried as the colour difference from luma, so it can be filtered
+// on its own and added back without touching brightness.
+vec3 chromaAt(vec2 uv)
+{
+    vec3 color = TEXTURE(TEX, uv).rgb;
+    return color - vec3(dot(color, LUMA));
+}
+
+void main()
+{
+    vec2 center = (floor(texUVOut * srcPixels) + 0.5) / srcPixels;
+    float stepX = 1.0 / srcPixels.x;
+
+    vec3 own = TEXTURE(TEX, center).rgb;
+    float luma = dot(own, LUMA) * (1.0 - 2.0 * LUMA_BLEED)
+        + dot(TEXTURE(TEX, center - vec2(stepX, 0.0)).rgb, LUMA) * LUMA_BLEED
+        + dot(TEXTURE(TEX, center + vec2(stepX, 0.0)).rgb, LUMA) * LUMA_BLEED;
+
+    // Triangular window over +/- CHROMA_TAPS neighbours: 1,2,3,2,1.
+    vec3 chroma = chromaAt(center) * 3.0;
+    chroma += (chromaAt(center - vec2(stepX, 0.0)) + chromaAt(center + vec2(stepX, 0.0))) * 2.0;
+    chroma += chromaAt(center - vec2(stepX * CHROMA_TAPS, 0.0))
+            + chromaAt(center + vec2(stepX * CHROMA_TAPS, 0.0));
+    chroma /= 9.0;
+
+    FRAGCOLOR = vec4(clamp(vec3(luma) + chroma, 0.0, 1.0), 1.0);
+}

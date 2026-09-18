@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Aperture grille: the vertical RGB phosphor stripes of a Trinitron-style
+// arcade monitor, plus a gentle scanline.
+//
+// The 3x render target gives exactly three output columns per source pixel, so
+// one column can be handed to each phosphor with no resampling. The mask
+// swallows roughly half the light, so the result is divided by the mask's own
+// average to keep the picture as bright as it went in; all of that happens in
+// linear light, otherwise the compensation overshoots the midtones.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+// How much light the two unlit stripes of a triad still pass.
+const float MASK_FLOOR = 0.28;
+// Scanline beam half-width, in source lines, at black and at white.
+const float NARROW = 0.38;
+const float WIDE = 0.58;
+const float SQRT_TWO_PI = 2.5066283;
+
+void main()
+{
+    vec3 linear = pow(TEXTURE(TEX, texUVOut).rgb, vec3(2.2));
+    float lum = dot(linear, vec3(0.2126, 0.7152, 0.0722));
+
+    // Which of the three phosphor columns this output pixel falls on.
+    float column = mod(floor(texUVOut.x * srcPixels.x * 3.0), 3.0);
+    vec3 mask = vec3(MASK_FLOOR);
+    mask.r += (1.0 - MASK_FLOOR) * (1.0 - min(abs(column - 0.0), 1.0));
+    mask.g += (1.0 - MASK_FLOOR) * (1.0 - min(abs(column - 1.0), 1.0));
+    mask.b += (1.0 - MASK_FLOOR) * (1.0 - min(abs(column - 2.0), 1.0));
+    // Average transmission of one triad, used to undo the mask's dimming.
+    const float maskAverage = (1.0 + 2.0 * MASK_FLOOR) / 3.0;
+
+    float offset = fract(texUVOut.y * srcPixels.y) - 0.5;
+    float width = mix(NARROW, WIDE, lum);
+    float beam = exp(-(offset * offset) / (2.0 * width * width));
+    float area = min(width * SQRT_TWO_PI, 1.0);
+
+    linear *= mask / maskAverage * (beam / area);
+    FRAGCOLOR = vec4(pow(clamp(linear, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+}

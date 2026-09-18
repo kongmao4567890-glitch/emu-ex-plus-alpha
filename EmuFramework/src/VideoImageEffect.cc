@@ -41,6 +41,16 @@ constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lo
 
 constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}};
 
+constexpr VideoImageEffect::EffectDesc apertureGrilleDesc{"filter-v.txt", "aperture-grille-f.txt", {3, 3}};
+
+constexpr VideoImageEffect::EffectDesc slotMaskDesc{"filter-v.txt", "slot-mask-f.txt", {3, 3}};
+
+constexpr VideoImageEffect::EffectDesc lcdGridDesc{"filter-v.txt", "lcd-grid-f.txt", {4, 4}};
+
+constexpr VideoImageEffect::EffectDesc pixelGridDesc{"filter-v.txt", "pixel-grid-f.txt", {3, 3}};
+
+constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}};
+
 static constexpr const char *effectName(ImageEffectId id)
 {
 	switch(id)
@@ -56,6 +66,11 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::CRT_LOTTES: return "CRT Lottes";
 		case ImageEffectId::CRT_LOTTES_FAST: return "CRT Lottes Fast";
 		case ImageEffectId::DOT_CLEAR: return "Dot Clear";
+		case ImageEffectId::APERTURE_GRILLE: return "Aperture Grille";
+		case ImageEffectId::SLOT_MASK: return "Slot Mask";
+		case ImageEffectId::LCD_GRID: return "LCD Grid";
+		case ImageEffectId::PIXEL_GRID: return "Pixel Grid";
+		case ImageEffectId::COMPOSITE: return "Composite";
 	}
 	return nullptr;
 }
@@ -75,6 +90,11 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::CRT_LOTTES: return crtLottesDesc;
 		case ImageEffectId::CRT_LOTTES_FAST: return crtLottesFastDesc;
 		case ImageEffectId::DOT_CLEAR: return dotClearDesc;
+		case ImageEffectId::APERTURE_GRILLE: return apertureGrilleDesc;
+		case ImageEffectId::SLOT_MASK: return slotMaskDesc;
+		case ImageEffectId::LCD_GRID: return lcdGridDesc;
+		case ImageEffectId::PIXEL_GRID: return pixelGridDesc;
+		case ImageEffectId::COMPOSITE: return compositeDesc;
 	}
 	return {};
 }

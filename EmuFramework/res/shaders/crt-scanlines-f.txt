@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Static scanlines in source-pixel space; no frame-dependent flicker.
+//
+// The beam is a gaussian across each source line, evaluated in linear light so
+// darkening does not crush midtones the way a plain sRGB multiply does, and
+// normalised by the beam's own area so average brightness survives.  A bright
+// line gets a wider beam, which is what makes real scanlines fade out in
+// highlights instead of striping them uniformly.
 #ifdef GL_ES
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -11,9 +17,24 @@ precision mediump float;
 in mediump vec2 texUVOut;
 uniform vec2 srcPixels;
 
+// half-width of the beam, in source lines, at black and at white
+const float NARROW = 0.30;
+const float WIDE = 0.52;
+const float SQRT_TWO_PI = 2.5066283;
+
 void main()
 {
     vec3 color = TEXTURE(TEX, texUVOut).rgb;
-    float beam = 0.80 + 0.20 * cos(6.28318530718 * (texUVOut.y * srcPixels.y - 0.5));
-    FRAGCOLOR = vec4(color * beam, 1.0);
+    vec3 linear = pow(color, vec3(2.2));
+    float lum = dot(linear, vec3(0.2126, 0.7152, 0.0722));
+
+    float offset = fract(texUVOut.y * srcPixels.y) - 0.5;
+    float width = mix(NARROW, WIDE, lum);
+    float beam = exp(-(offset * offset) / (2.0 * width * width));
+    // Area of the beam over one line, capped so a wide beam cannot dim the
+    // picture below unity.
+    float area = min(width * SQRT_TWO_PI, 1.0);
+
+    linear *= beam / area;
+    FRAGCOLOR = vec4(pow(clamp(linear, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
 }
