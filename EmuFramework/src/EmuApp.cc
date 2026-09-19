@@ -300,10 +300,6 @@ static Screen *extraWindowScreen(ApplicationContext ctx)
 	return ctx.windows()[1]->screen();
 }
 
-// Startup happens behind the system's placeholder window, so a slow phase shows
-// up only as the app taking a while to appear, with no way to tell which part is
-// slow. This times each phase; when the total is bad enough to notice, the
-// breakdown is put on screen so it can be read without attaching a debugger.
 // Milliseconds since this process was forked. /proc/self/stat field 22 holds the
 // start time in clock ticks since boot and /proc/uptime holds the current
 // uptime, so the difference covers what ran before any of our code did: process
@@ -354,25 +350,21 @@ static int64_t processAgeMs()
 	return int64_t((uptimeSecs - double(startTicks) / double(hz)) * 1000.);
 }
 
+// Startup happens behind the system's placeholder window, so a slow phase shows
+// up only as the app taking a while to appear. This times each phase, and
+// records how much of the wait was already over before any of our code ran.
 struct StartupTimer
 {
 	SteadyClockTimePoint begin{SteadyClock::now()};
 	SteadyClockTimePoint last{begin};
 	// How much of the wait was already over before this object existed
 	int64_t ageBeforeUs{processAgeMs()};
-	std::string breakdown;
 
 	void phase(const char *name)
 	{
 		auto now = SteadyClock::now();
-		auto ms = duration_cast<Milliseconds>(now - last).count();
-		log.info("startup: {} took {}ms ({}ms total)", name, ms, totalMs());
-		if(ms >= 1)
-		{
-			if(breakdown.size())
-				breakdown += ' ';
-			breakdown += std::format("{}{}", name, ms);
-		}
+		log.info("startup: {} took {}ms ({}ms total)", name,
+			duration_cast<Milliseconds>(now - last).count(), totalMs());
 		last = now;
 	}
 
@@ -631,11 +623,8 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			}
 			winData.viewController.pushAndShow(std::make_unique<GameBrowserView>(viewAttach), appContext().defaultInputEvent(), false);
 			startupTimer.phase("游戏列表");
-			// Temporary, until the slow part of startup is identified: the
-			// split between what happened before our code ran and what our own
-			// phases cost, straight on screen so it needs no debugger.
-			postMessage(12, false, std::format("启动{}ms 进程+库{}ms｜{}",
-				processAgeMs(), startupTimer.ageBeforeUs, startupTimer.breakdown));
+			log.info("startup: {}ms total since process start, {}ms of it before our code ran",
+				processAgeMs(), startupTimer.ageBeforeUs);
 			if(auto launchPathStr = system().contentLocation();
 				launchPathStr.size())
 			{
