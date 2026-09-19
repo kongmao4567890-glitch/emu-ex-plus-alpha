@@ -25,6 +25,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <atomic>
+#include <memory>
 import imagine;
 
 namespace EmuEx
@@ -54,6 +56,10 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 				},
 			});
 		}
+	},
+	scanPollTimer
+	{
+		{.debugLabel = "GameBrowserView::scanPollTimer"}, [this]{ pollScan(); }
 	},
 	selectFolderBtn
 	{
@@ -118,7 +124,8 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 
 GameBrowserView::~GameBrowserView()
 {
-	// The frame delegate is registered on the window, which outlives this view
+	// A scan may still be walking a folder on its own thread; it holds the job
+	// alive by itself and drops out once it sees the cancel flag.
 	endScan();
 	app().stopPreviewEmulation();
 }
@@ -197,6 +204,45 @@ static bool isBareDiscImage(std::string_view name)
 	return endsWithAnyCaseless(name, ".bin", ".img", ".iso", ".mdf");
 }
 
+// A scan in progress. The worker thread owns every field until it publishes
+// `done`; the view holds a reference only so it can cancel and collect, and
+// never reaches in while the worker is running.
+struct GameBrowserView::ScanJob
+{
+	struct PendingDir
+	{
+		std::string uri;
+		std::string relDir;
+		int depth{};
+	};
+
+	ApplicationContext ctx;
+	std::string searchPath;
+	int maxDepth{ScanLimits::defaultMaxDepth};
+	SteadyClockTimePoint deadline{SteadyClock::now() + ScanLimits::budget};
+	// Set by the UI thread when the result is no longer wanted
+	std::atomic<bool> cancelled{};
+	// Release-stored by the worker once everything below is final
+	std::atomic<bool> done{};
+
+	// Worker-thread only until `done` is published
+	std::vector<ScannedFile> files;
+	size_t entriesSeen{};
+	size_t dirsListed{};
+	bool truncated{};
+	std::vector<PendingDir> pendingDirs;
+	size_t nextPendingDir{};
+
+	ScanJob(ApplicationContext ctx, std::string searchPath, int maxDepth):
+		ctx{ctx}, searchPath{std::move(searchPath)}, maxDepth{maxDepth} {}
+
+	bool spent() const { return SteadyClock::now() > deadline; }
+	bool isCancelled() const { return cancelled.load(std::memory_order_relaxed); }
+
+	void listDirectory(CStringView uri, std::string_view relDir, int depth);
+	void run();
+};
+
 // Android's own per-app data tree lives here. It holds tens of thousands of
 // files, never holds a user's games, and is the single biggest reason a scan of
 // a whole storage volume takes minutes.
@@ -205,9 +251,9 @@ static bool isSystemDirectory(std::string_view name, int depth)
 	return depth == 0 && (name == "Android" || name == "LOST.DIR");
 }
 
-void GameBrowserView::listDirectory(CStringView uri, std::string_view relDir, int depth)
+void GameBrowserView::ScanJob::listDirectory(CStringView uri, std::string_view relDir, int depth)
 {
-	scanLimits.dirsListed++;
+	dirsListed++;
 	// DirectoryEntryDelegate stores the callable inline in 3 pointers' worth of
 	// space, so the lambda may capture at most `this` plus one more reference.
 	// Everything else it needs is bundled here and passed by reference.
@@ -215,37 +261,39 @@ void GameBrowserView::listDirectory(CStringView uri, std::string_view relDir, in
 	{
 		std::string_view relDir;
 		int depth;
-	} ctx{relDir, depth};
+	} sc{relDir, depth};
 	try
 	{
-		appContext().forEachInDirectoryUri(uri,
-			[this, &ctx](auto &entry)
+		ctx.forEachInDirectoryUri(uri,
+			[this, &sc](auto &entry)
 			{
-				// The overall deadline is checked per entry, not just per
-				// directory: a single listing can itself run long.
-				if(++scanLimits.entriesSeen > ScanLimits::maxEntries
-					|| scannedFiles.size() >= ScanLimits::maxGames
-					|| scanLimits.spent())
+				// Checked per entry, not just per directory: one listing can
+				// itself run long, and a closed view shouldn't be waited on.
+				if(++entriesSeen > ScanLimits::maxEntries
+					|| files.size() >= ScanLimits::maxGames
+					|| spent())
 				{
-					scanLimits.truncated = true;
+					truncated = true;
 					return false;
 				}
+				if(isCancelled())
+					return false;
 				auto name = entry.name();
 				if(name.starts_with('.'))
 					return true;
 				if(entry.type() == FS::file_type::directory)
 				{
-					if(ctx.depth < scanLimits.maxDepth && !isSystemDirectory(name, ctx.depth))
+					if(sc.depth < maxDepth && !isSystemDirectory(name, sc.depth))
 					{
 						pendingDirs.emplace_back(std::string{entry.path()},
-							std::string{ctx.relDir} + std::string{name} + "/", ctx.depth + 1);
+							std::string{sc.relDir} + std::string{name} + "/", sc.depth + 1);
 					}
 					return true;
 				}
 				if(!AppMeta::defaultFsFilter(name) && !EmuApp::hasArchiveExtension(name))
 					return true;
-				scannedFiles.emplace_back(std::string{entry.path()}, std::string{name},
-					std::string{ctx.relDir});
+				files.emplace_back(std::string{entry.path()}, std::string{name},
+					std::string{sc.relDir});
 				return true;
 			});
 	}
@@ -253,6 +301,34 @@ void GameBrowserView::listDirectory(CStringView uri, std::string_view relDir, in
 	{
 		log.error("can't open directory:{}", uri);
 	}
+}
+
+// Breadth-first: a folder nobody meant to scan can hold more entries than the
+// whole budget allows, and depth-first would spend all of it inside that one
+// branch and come back with nothing.
+void GameBrowserView::ScanJob::run()
+{
+	pendingDirs.emplace_back(searchPath, std::string{}, 0);
+	while(nextPendingDir < pendingDirs.size())
+	{
+		if(truncated || isCancelled())
+			break;
+		if(spent())
+		{
+			truncated = true;
+			break;
+		}
+		// Sub-directories are appended while this walks the queue, so the vector
+		// may reallocate; take copies of what the call needs before making it.
+		auto i = nextPendingDir++;
+		auto uri = pendingDirs[i].uri;
+		auto relDir = pendingDirs[i].relDir;
+		auto depth = pendingDirs[i].depth;
+		listDirectory(uri, relDir, depth);
+	}
+	pendingDirs = {};
+	nextPendingDir = 0;
+	done.store(true, std::memory_order_release);
 }
 
 // ---------------------------------------------------------------- list cache
@@ -407,10 +483,10 @@ void GameBrowserView::beginScan()
 	auto sharedPath = appContext().sharedStoragePath();
 	bool isVolumeRoot = sharedPath.size()
 		&& trimSlash(std::string_view{searchPath}) == trimSlash(std::string_view{sharedPath});
-	scanLimits = {.maxDepth = isVolumeRoot ? ScanLimits::volumeRootMaxDepth : ScanLimits::defaultMaxDepth};
-	pendingDirs.clear();
-	scannedFiles.clear();
-	nextPendingDir = 0;
+	// Set before laying anything out: with no list yet the view shows the
+	// "scanning" item instead of the "pick a folder" button, and whichever one
+	// it is has to be the one place() measures.
+	scanning = true;
 	// The folder usually holds what it held last time, so show that straight
 	// away and let the scan below confirm it. Nothing is trusted blindly: if the
 	// scan disagrees the list is rebuilt from what it actually found.
@@ -419,43 +495,32 @@ void GameBrowserView::beginScan()
 	{
 		auto files = cachedFiles;
 		buildGameList(files);
-		place();
 	}
-	pendingDirs.emplace_back(std::string{searchPath.data(), searchPath.size()}, std::string{}, 0);
-	scanning = true;
-	// Listing runs a slice at a time from the frame clock instead of all at once
-	// before the first frame. Walking a folder over the system's storage
-	// provider takes as long as it takes; doing it inline just meant the app
-	// showed nothing at all until it finished.
-	scanFrame = [this](FrameParams) { return advanceScan(); };
-	window().addOnFrame(scanFrame);
+	// Listing a folder is blocking I/O and on Android it's a call into the
+	// system's storage provider, so it runs on its own thread. Slicing it across
+	// frames wasn't enough: a single listing can outlast a frame several times
+	// over, and every one of them landed on the thread that has to draw.
+	auto job = std::make_shared<ScanJob>(appContext(),
+		std::string{searchPath.data(), searchPath.size()},
+		isVolumeRoot ? ScanLimits::volumeRootMaxDepth : ScanLimits::defaultMaxDepth);
+	scanJob = job;
+	makeDetachedThread([job]{ job->run(); });
+	scanPollTimer.runIn(ScanLimits::pollInterval, ScanLimits::pollInterval);
+	place();
 	postDraw();
 }
 
-bool GameBrowserView::advanceScan()
+void GameBrowserView::pollScan()
 {
-	auto sliceEnd = SteadyClock::now() + ScanLimits::frameSlice;
-	while(nextPendingDir < pendingDirs.size())
+	if(!scanJob)
 	{
-		if(scanLimits.truncated)
-			break;
-		if(scanLimits.spent())
-		{
-			scanLimits.truncated = true;
-			break;
-		}
-		// Sub-directories are appended while this walks the queue, so the vector
-		// may reallocate; take copies of what the call needs before making it.
-		auto i = nextPendingDir++;
-		auto uri = pendingDirs[i].uri;
-		auto relDir = pendingDirs[i].relDir;
-		auto depth = pendingDirs[i].depth;
-		listDirectory(uri, relDir, depth);
-		if(SteadyClock::now() >= sliceEnd)
-			return true; // resume on the next frame
+		scanPollTimer.cancel();
+		return;
 	}
+	if(!scanJob->done.load(std::memory_order_acquire))
+		return;
+	scanPollTimer.cancel();
 	finishScan();
-	return false;
 }
 
 void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
@@ -479,15 +544,16 @@ void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
 
 void GameBrowserView::finishScan()
 {
+	auto job = std::move(scanJob);
 	scanning = false;
 	log.info("scanned {} directories, {} entries, found {} files{}",
-		scanLimits.dirsListed, scanLimits.entriesSeen, scannedFiles.size(),
-		scanLimits.truncated ? " (truncated)" : "");
+		job->dirsListed, job->entriesSeen, job->files.size(),
+		job->truncated ? " (truncated)" : "");
 	// A partial scan would cache a list that's missing games, and every later
 	// launch would start from it.
-	if(!scanLimits.truncated)
-		saveListCache(std::string_view{app().contentSearchPath}, scannedFiles);
-	bool unchanged = cachedFiles.size() && sameScannedFiles(cachedFiles, scannedFiles);
+	if(!job->truncated)
+		saveListCache(std::string_view{app().contentSearchPath}, job->files);
+	bool unchanged = cachedFiles.size() && sameScannedFiles(cachedFiles, job->files);
 	if(unchanged)
 	{
 		// The list on screen is already right, and rebuilding it would throw
@@ -496,14 +562,11 @@ void GameBrowserView::finishScan()
 	}
 	else
 	{
-		buildGameList(scannedFiles);
+		buildGameList(job->files);
 		place();
 	}
 	cachedFiles = {};
-	scannedFiles = {};
-	pendingDirs = {};
-	nextPendingDir = 0;
-	if(scanLimits.truncated)
+	if(job->truncated)
 	{
 		// Saying "the first 0 games" when nothing was found is useless; that
 		// case needs to tell the user what to do instead.
@@ -517,15 +580,16 @@ void GameBrowserView::finishScan()
 
 void GameBrowserView::endScan()
 {
-	if(!scanning)
-		return;
+	scanPollTimer.cancel();
+	if(scanJob)
+	{
+		// The worker holds its own reference and drops out as soon as it sees
+		// this, so nothing here has to wait for it.
+		scanJob->cancelled.store(true, std::memory_order_relaxed);
+		scanJob = {};
+	}
 	scanning = false;
-	window().removeOnFrame(scanFrame);
-	scanFrame = {};
-	pendingDirs = {};
-	scannedFiles = {};
 	cachedFiles = {};
-	nextPendingDir = 0;
 }
 
 void GameBrowserView::dedupeGameList()

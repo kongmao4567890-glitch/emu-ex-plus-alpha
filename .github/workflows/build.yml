@@ -183,23 +183,6 @@ jobs:
       run: |
         make -f android.mk android-apk CONFIG=Release V=1 -j`nproc`
         cp build/android/build/outputs/apk/release/Snes9xEXPlus-release.apk "../EX-Emulators/Snes9xEXPlus-${COMMIT_PREFIX}.apk"
-    - name: Report Snes9x startup-relevant binary stats
-      if: ${{ matrix.image == 'Snes9x' }}
-      working-directory: ${{ matrix.image }}
-      run: |
-        # A cold start is dominated by loading this library, so record what
-        # loading it costs: its size, how many relocations the dynamic linker
-        # has to apply, and how many static constructors run before any of our
-        # own code does.
-        so=$(find build -name libmain.so -path '*arm64*' | head -1)
-        echo "lib: $so"
-        ls -l "$so"
-        readelf -d "$so" | grep -E 'RELACOUNT|RELASZ|RELR|FLAGS|INIT_ARRAYSZ' || true
-        echo "relocation entries: $(readelf -r "$so" | grep -c R_AARCH64 || true)"
-        readelf -S "$so" | grep -E 'init_array|\.text|\.rodata|data\.rel\.ro' || true
-        apk=$(ls ../EX-Emulators/Snes9xEXPlus-*.apk | head -1)
-        echo "apk: $apk"; ls -l "$apk"
-        unzip -l "$apk" | sort -k1 -n -r | head -12
     - name: Build Snes9x-1.43-9
       if: ${{ matrix.image == 'Snes9x-1.43' }}
       working-directory: Snes9x/1.43

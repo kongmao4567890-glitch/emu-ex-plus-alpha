@@ -23,7 +23,9 @@
 #include <imagine/fs/FSDefs.hh>
 #include <imagine/time/Time.hh>
 #include <imagine/base/baseDefs.hh>
+#include <imagine/base/Timer.hh>
 #endif
+#include <memory>
 
 namespace EmuEx
 {
@@ -65,11 +67,11 @@ private:
 		MenuItem &menuItem() { return text; }
 	};
 
-	// Scanning runs on the UI thread, and the first frame can't be drawn until
-	// it returns, so it has to be bounded. The deadline is an emergency brake
-	// against a folder nobody meant to scan, not a routine limit: a real games
-	// folder finishes in a fraction of it, and cutting a real one short leaves
-	// the user staring at a list that is missing games for no visible reason.
+	// Walking a folder is blocking I/O, and on Android it goes through the
+	// system's storage provider: a single listing can take hundreds of
+	// milliseconds and can't be interrupted part-way. Slicing it across frames
+	// still put that I/O on the UI thread, which is why startup stayed slow, so
+	// the walk now runs on its own thread and the UI only collects the result.
 	struct ScanLimits
 	{
 		static constexpr int defaultMaxDepth = 4;
@@ -78,28 +80,12 @@ private:
 		static constexpr int volumeRootMaxDepth = 1;
 		static constexpr size_t maxGames = 5000;
 		static constexpr size_t maxEntries = 30000;
-		// How long one frame may spend listing. The scan is spread over frames
-		// rather than run to completion, so this is what keeps the app drawing
-		// and answering touches while a big folder is walked.
-		static constexpr SteadyClockDuration frameSlice = Milliseconds{6};
-		// Overall stop, so a folder nobody meant to scan can't keep the app
-		// busy forever. Nothing is blocked while it runs, so it can be generous.
+		// Overall stop, so a folder nobody meant to scan can't keep a thread
+		// busy forever. Nothing on screen waits for it, so it can be generous.
 		static constexpr SteadyClockDuration budget = Milliseconds{20000};
-
-		int maxDepth{defaultMaxDepth};
-		SteadyClockTimePoint deadline{SteadyClock::now() + budget};
-		size_t entriesSeen{};
-		size_t dirsListed{};
-		bool truncated{};
-
-		bool spent() const { return SteadyClock::now() > deadline; }
-	};
-
-	struct PendingDir
-	{
-		std::string uri;
-		std::string relDir;
-		int depth{};
+		// How often the UI thread looks at the worker. Nothing blocks on this,
+		// so it only decides how soon a finished scan shows up.
+		static constexpr SteadyClockDuration pollInterval = Milliseconds{50};
 	};
 
 	// What a listing finds, before it becomes a menu item. Building the
@@ -112,16 +98,17 @@ private:
 		std::string dir;
 	};
 
+	// Everything the worker thread touches lives here, not in the view: the view
+	// can be closed while a scan is still running, so the job is shared and the
+	// worker only ever writes to it.
+	struct ScanJob;
+
 	std::vector<GameEntry> gameList{};
-	// Live only while a scan is running
-	std::vector<PendingDir> pendingDirs{};
-	std::vector<ScannedFile> scannedFiles{};
 	// What the last completed scan found, as restored from disk. Kept so the
 	// re-scan can tell whether anything actually changed.
 	std::vector<ScannedFile> cachedFiles{};
-	ScanLimits scanLimits{};
-	size_t nextPendingDir{};
-	OnFrameDelegate scanFrame{};
+	std::shared_ptr<ScanJob> scanJob{};
+	Timer scanPollTimer;
 	bool scanning{};
 	TextMenuItem selectFolderBtn;
 	TextMenuItem scanningItem;
@@ -137,10 +124,9 @@ private:
 
 	void loadGameList();
 	void beginScan();
-	bool advanceScan();
+	void pollScan();
 	void finishScan();
 	void endScan();
-	void listDirectory(CStringView uri, std::string_view relDir, int depth);
 	void buildGameList(std::vector<ScannedFile> &files);
 	// Walking the folder is the slow part and its result rarely changes, so a
 	// completed scan is written out and replayed on the next launch. The list

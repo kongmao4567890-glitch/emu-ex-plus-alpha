@@ -172,8 +172,21 @@ bool AndroidApplication::createDirectoryUri(JNIEnv *env, jobject baseActivity, C
 bool AndroidApplication::forEachInDirectoryUri(JNIEnv *env, jobject baseActivity,
 	CStringView uri, DirectoryEntryDelegate del, FS::DirOpenFlags flags) const
 {
-	log.info("listing directory URI:{}", uri);
-	if(!listUriFiles(env, baseActivity, (jlong)&del, env->NewStringUTF(uri)))
+	log.debug("listing directory URI:{}", uri);
+	// A recursive walk calls this once per directory, and it may run on a worker
+	// thread, where nothing pops the thread's local reference frame in between.
+	// Without a frame of its own the reference made per listing is kept until
+	// the thread detaches, and a few hundred directories overflow the table.
+	if(env->PushLocalFrame(4) != 0)
+	{
+		if(flags.test)
+			return false;
+		else
+			throw std::system_error{ENOMEM, std::generic_category(), uri};
+	}
+	bool listed = listUriFiles(env, baseActivity, (jlong)&del, env->NewStringUTF(uri));
+	env->PopLocalFrame(nullptr);
+	if(!listed)
 	{
 		if(flags.test)
 			return false;
