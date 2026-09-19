@@ -470,16 +470,17 @@ void GameBrowserView::beginScan()
 		postDraw();
 		return;
 	}
-	// On a first run the search path defaults to the whole storage volume, which
-	// is not a games folder. Only a folder the user actually pointed at is
-	// descended into; the volume root gets one level, enough to find a games
-	// folder sitting in it.
+	// The search path is the config's "last browsed folder"; on a first run
+	// nothing has been browsed, so it holds the whole storage volume. Only a
+	// folder the user actually pointed at is descended into.
 	auto trimSlash = [](std::string_view p)
 	{
 		while(p.size() > 1 && p.back() == '/')
 			p.remove_suffix(1);
 		return p;
 	};
+	// This is the same path EmuApp fills the setting in with when it's empty, so
+	// matching it means the user never chose anything.
 	auto sharedPath = appContext().sharedStoragePath();
 	bool isVolumeRoot = sharedPath.size()
 		&& trimSlash(std::string_view{searchPath}) == trimSlash(std::string_view{sharedPath});
@@ -518,7 +519,16 @@ void GameBrowserView::pollScan()
 		return;
 	}
 	if(!scanJob->done.load(std::memory_order_acquire))
+	{
+		// deadline is fixed before the worker starts, so reading it here is safe
+		if(SteadyClock::now() <= scanJob->deadline + ScanLimits::overrun)
+			return;
+		log.error("giving up on a scan that ran past its deadline");
+		endScan();
+		place();
+		postDraw();
 		return;
+	}
 	scanPollTimer.cancel();
 	finishScan();
 }

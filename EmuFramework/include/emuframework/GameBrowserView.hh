@@ -75,9 +75,17 @@ private:
 	struct ScanLimits
 	{
 		static constexpr int defaultMaxDepth = 4;
-		// The storage volume as a whole isn't a games folder, but a games folder
-		// one level inside it is a normal way to keep them.
-		static constexpr int volumeRootMaxDepth = 1;
+		// The search path is the config's "last browsed folder", and on a first
+		// run nothing has been browsed yet, so it gets filled in with the whole
+		// storage volume. That is not a folder the user pointed at, so it gets
+		// listed once and never descended into: walking a whole volume the user
+		// never chose is minutes of work for a list they didn't ask for.
+		static constexpr int volumeRootMaxDepth = 0;
+		// How long past its own deadline a scan may go before the view stops
+		// waiting on it. The worker checks the deadline between entries, so this
+		// only matters if a single listing wedges in the system's storage
+		// provider -- better to offer the folder button than spin forever.
+		static constexpr SteadyClockDuration overrun = Milliseconds{5000};
 		static constexpr size_t maxGames = 5000;
 		static constexpr size_t maxEntries = 30000;
 		// Overall stop, so a folder nobody meant to scan can't keep a thread
