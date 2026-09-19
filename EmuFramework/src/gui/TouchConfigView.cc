@@ -304,6 +304,9 @@ public:
 				btn.key.flags.turbo = item.flipBoolValue(*this);
 				key.set2ndName(app().inputManager.toString(btn.key));
 				key.place2nd();
+				// The rate row appears and disappears with the switch
+				reloadItems();
+				place();
 				onChange.callSafe();
 			}
 		},
@@ -317,6 +320,33 @@ public:
 				key.set2ndName(app().inputManager.toString(btn.key));
 				key.place2nd();
 				onChange.callSafe();
+			}
+		},
+		// The rate lives on the one TurboInput every turbo key runs through, so
+		// it is the same value the input settings show. It is repeated here
+		// because this is where turbo gets switched on for an on-screen button,
+		// and nobody using the on-screen pad would go looking for it under the
+		// key/gamepad settings.
+		turboRateItem
+		{
+			{"30 次/秒", attach, MenuItem::Config{.id = 2}},
+			{"20 次/秒", attach, MenuItem::Config{.id = 3}},
+			{"15 次/秒", attach, MenuItem::Config{.id = 4}},
+			{"10 次/秒", attach, MenuItem::Config{.id = 6}},
+			{"7.5 次/秒", attach, MenuItem::Config{.id = 8}},
+			{"5 次/秒", attach, MenuItem::Config{.id = 12}},
+		},
+		turboRate
+		{
+			"连发速度（全局）", attach,
+			MenuId{},
+			turboRateItem,
+			MultiChoiceMenuItem::Config
+			{
+				.defaultItemOnSelect = [this](TextMenuItem &item)
+				{
+					app().inputManager.turboActions.frames = item.id;
+				}
 			}
 		},
 		remove
@@ -338,6 +368,9 @@ public:
 			}
 		}
 	{
+		// No view overload: nothing is placed yet, and TableView::place() will
+		// lay the item out with the rest.
+		turboRate.setSelected(MenuId{app().inputManager.turboActions.frames});
 		reloadItems();
 	}
 
@@ -349,6 +382,8 @@ private:
 	DualTextMenuItem key;
 	BoolMenuItem turbo;
 	BoolMenuItem toggle;
+	TextMenuItem turboRateItem[6];
+	MultiChoiceMenuItem turboRate;
 	TextMenuItem remove;
 	std::vector<MenuItem*> item;
 
@@ -359,6 +394,8 @@ private:
 		if(!btn.key.flags.appCode)
 		{
 			item.emplace_back(&turbo);
+			if(btn.key.flags.turbo)
+				item.emplace_back(&turboRate);
 			item.emplace_back(&toggle);
 		}
 		item.emplace_back(&remove);
