@@ -416,7 +416,25 @@ bool EmuVideoLayer::readConfig(MapIO &io, unsigned key)
 		case CFGKEY_CONTENT_SCALE: return readOptionValue(io, scale);
 		case CFGKEY_VIDEO_BRIGHTNESS: return readOptionValue(io, brightnessUnscaled);
 		case CFGKEY_GAME_IMG_FILTER: return readOptionValue(io, useLinearFilter);
-		case CFGKEY_IMAGE_EFFECT: return readOptionValue(io, userEffectId, [](auto m){return m <= lastEnum<ImageEffectId>;});
+		case CFGKEY_IMAGE_EFFECT:
+			return readOptionValue<ImageEffectId>(io,
+				[&](auto id)
+				{
+					// The two grid patterns don't vary with the picture, so they
+					// belong to the overlay, which tiles them against the display
+					// grid instead of resampling them out of a 3x/4x render
+					// target. Carry an old setting over rather than leave it
+					// pointing at a menu entry that no longer exists.
+					if(id == ImageEffectId::LCD_GRID || id == ImageEffectId::PIXEL_GRID)
+					{
+						userOverlayEffectId = id == ImageEffectId::LCD_GRID
+							? ImageOverlayId::LCD : ImageOverlayId::PIXEL_GRID;
+						userEffectId = ImageEffectId::DIRECT;
+						return;
+					}
+					userEffectId = id;
+				},
+				[](auto m){return m <= lastEnum<ImageEffectId>;});
 		case CFGKEY_OVERLAY_EFFECT: return readOptionValue(io, userOverlayEffectId, [](auto m){return m <= lastEnum<ImageOverlayId>;});
 		case CFGKEY_OVERLAY_EFFECT_LEVEL: return readOptionValue<int8_t>(io, [&](auto i){if(i >= 0 && i <= 100) setOverlayIntensity(i / 100.f); });
 	}

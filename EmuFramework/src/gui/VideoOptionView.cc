@@ -265,8 +265,8 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"Dot Clear（荧光点）", attach, {.id = ImageEffectId::DOT_CLEAR}},
 		{"光栅掩膜（街机 CRT）", attach, {.id = ImageEffectId::APERTURE_GRILLE}},
 		{"槽状掩膜（电视 CRT）", attach, {.id = ImageEffectId::SLOT_MASK}},
-		{"LCD 网格（掌机）", attach, {.id = ImageEffectId::LCD_GRID}},
-		{"像素网格（清晰）", attach, {.id = ImageEffectId::PIXEL_GRID}},
+		// LCD 网格和像素网格只在「叠加效果」里：它们是不随画面内容变化的固定
+		// 网格，叠加层按屏幕像素铺贴，比在 3x/4x 渲染目标里画完再缩放要清晰。
 		{"复合视频（色散）", attach, {.id = ImageEffectId::COMPOSITE}},
 	},
 	imgEffect
