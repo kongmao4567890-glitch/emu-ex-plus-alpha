@@ -28,6 +28,10 @@
 #include "gui/AutosaveSlotView.hh"
 #include "WindowData.hh"
 #include "InputDeviceData.hh"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unistd.h>
 import imagine;
 import configFile;
 import pathUtils;
@@ -300,10 +304,62 @@ static Screen *extraWindowScreen(ApplicationContext ctx)
 // up only as the app taking a while to appear, with no way to tell which part is
 // slow. This times each phase; when the total is bad enough to notice, the
 // breakdown is put on screen so it can be read without attaching a debugger.
+// Milliseconds since this process was forked. /proc/self/stat field 22 holds the
+// start time in clock ticks since boot and /proc/uptime holds the current
+// uptime, so the difference covers what ran before any of our code did: process
+// creation and loading the native library. -1 where /proc isn't available.
+static int64_t processAgeMs()
+{
+	auto slurp = [](const char *path, char *buff, size_t size)
+	{
+		auto f = fopen(path, "re");
+		if(!f)
+			return false;
+		auto got = fread(buff, 1, size - 1, f);
+		fclose(f);
+		buff[got] = '\0';
+		return got > 0;
+	};
+	char buff[1024];
+	if(!slurp("/proc/uptime", buff, sizeof(buff)))
+		return -1;
+	double uptimeSecs = strtod(buff, nullptr);
+	if(!slurp("/proc/self/stat", buff, sizeof(buff)))
+		return -1;
+	// The comm field is parenthesised and may itself contain spaces and
+	// parentheses, so start counting fields after its final ')'
+	auto s = strrchr(buff, ')');
+	if(!s)
+		return -1;
+	s++;
+	// The first field after comm is field 3, so field 22 is the 20th one along
+	unsigned long long startTicks = 0;
+	for(int field = 1; field <= 20; field++)
+	{
+		while(*s == ' ')
+			s++;
+		if(!*s)
+			return -1;
+		if(field == 20)
+		{
+			startTicks = strtoull(s, nullptr, 10);
+			break;
+		}
+		while(*s && *s != ' ')
+			s++;
+	}
+	auto hz = sysconf(_SC_CLK_TCK);
+	if(hz <= 0)
+		return -1;
+	return int64_t((uptimeSecs - double(startTicks) / double(hz)) * 1000.);
+}
+
 struct StartupTimer
 {
 	SteadyClockTimePoint begin{SteadyClock::now()};
 	SteadyClockTimePoint last{begin};
+	// How much of the wait was already over before this object existed
+	int64_t ageBeforeUs{processAgeMs()};
 	std::string breakdown;
 
 	void phase(const char *name)
@@ -575,13 +631,11 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			}
 			winData.viewController.pushAndShow(std::make_unique<GameBrowserView>(viewAttach), appContext().defaultInputEvent(), false);
 			startupTimer.phase("游戏列表");
-			// Only when it's slow enough that someone would complain about it.
-			// Everything before this point is ours; the rest of the wait before
-			// the app appears is process start and loading the native library.
-			if(auto total = startupTimer.totalMs(); total >= 800)
-			{
-				postMessage(10, false, std::format("启动 {}ms（{}）", total, startupTimer.breakdown));
-			}
+			// Temporary, until the slow part of startup is identified: the
+			// split between what happened before our code ran and what our own
+			// phases cost, straight on screen so it needs no debugger.
+			postMessage(12, false, std::format("启动{}ms 进程+库{}ms｜{}",
+				processAgeMs(), startupTimer.ageBeforeUs, startupTimer.breakdown));
 			if(auto launchPathStr = system().contentLocation();
 				launchPathStr.size())
 			{
