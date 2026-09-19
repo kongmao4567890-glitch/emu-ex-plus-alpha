@@ -34,22 +34,22 @@ constexpr VideoImageEffect::EffectDesc prescale2xDesc{"direct-v.txt", "direct-f.
 constexpr VideoImageEffect::EffectDesc prescale3xDesc{"direct-v.txt", "direct-f.txt", {3, 3}};
 constexpr VideoImageEffect::EffectDesc prescale4xDesc{"direct-v.txt", "direct-f.txt", {4, 4}};
 
-constexpr VideoImageEffect::EffectDesc sharpBilinearDesc{"filter-v.txt", "sharp-bilinear-f.txt", {3, 3}};
-constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-scanlines-f.txt", {3, 3}};
-constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}};
-constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n"};
+constexpr VideoImageEffect::EffectDesc sharpBilinearDesc{"filter-v.txt", "sharp-bilinear-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-scanlines-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n", true};
 
-constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}, false, {}, true};
 
-constexpr VideoImageEffect::EffectDesc apertureGrilleDesc{"filter-v.txt", "aperture-grille-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc apertureGrilleDesc{"filter-v.txt", "aperture-grille-f.txt", {3, 3}, false, {}, true};
 
-constexpr VideoImageEffect::EffectDesc slotMaskDesc{"filter-v.txt", "slot-mask-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc slotMaskDesc{"filter-v.txt", "slot-mask-f.txt", {3, 3}, false, {}, true};
 
 constexpr VideoImageEffect::EffectDesc lcdGridDesc{"filter-v.txt", "lcd-grid-f.txt", {4, 4}};
 
 constexpr VideoImageEffect::EffectDesc pixelGridDesc{"filter-v.txt", "pixel-grid-f.txt", {3, 3}};
 
-constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}};
+constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
 
 static constexpr const char *effectName(ImageEffectId id)
 {
@@ -144,12 +144,27 @@ VideoImageEffect::VideoImageEffect(Gfx::Renderer &r, Id effect, PixelFormat fmt,
 	compile(r, effectDesc(effect), samplerConf);
 }
 
+// Where the effect's output actually gets rasterised. For a pattern effect
+// that's one texel per screen pixel, so nothing resamples the pattern on the
+// way to the display; for an upscaler it stays the exact integer multiple the
+// algorithm writes.
+WSize VideoImageEffect::targetImgSize() const
+{
+	if(scaleToDisplay && displayImgSize.x > 0 && displayImgSize.y > 0)
+	{
+		// Never below the source: a window smaller than the emulated image
+		// would throw away detail before the effect ever sees it.
+		return {std::max(displayImgSize.x, inputImgSize.x),
+			std::max(displayImgSize.y, inputImgSize.y)};
+	}
+	return {inputImgSize.x * renderTargetScale.x, inputImgSize.y * renderTargetScale.y};
+}
+
 void VideoImageEffect::initRenderTargetTexture(Gfx::Renderer &r, Gfx::TextureSamplerConfig samplerConf)
 {
 	if(!renderTargetScale.x)
 		return;
-	renderTargetImgSize.x = inputImgSize.x * renderTargetScale.x;
-	renderTargetImgSize.y = inputImgSize.y * renderTargetScale.y;
+	renderTargetImgSize = targetImgSize();
 	PixmapDesc renderPix{renderTargetImgSize, format};
 	if(!renderTarget_)
 	{
@@ -171,6 +186,7 @@ void VideoImageEffect::compile(Gfx::Renderer &r, EffectDesc desc, Gfx::TextureSa
 		return;
 	}
 	renderTargetScale = desc.scale;
+	scaleToDisplay = desc.scaleToDisplay;
 	initRenderTargetTexture(r, samplerConf);
 	try
 	{
@@ -242,14 +258,21 @@ void VideoImageEffect::updateProgramUniforms(Gfx::Renderer&)
 		prog.uniform(srcPixelsU, (float)inputImgSize.x, (float)inputImgSize.y);
 }
 
-void VideoImageEffect::setImageSize(Gfx::Renderer &r, WSize size, Gfx::TextureSamplerConfig samplerConf)
+void VideoImageEffect::setImageSize(Gfx::Renderer &r, WSize size, WSize displaySize,
+	Gfx::TextureSamplerConfig samplerConf)
 {
 	if(size == WSize{0, 0})
 		return;
-	if(inputImgSize == size)
+	bool sizeChanged = inputImgSize != size;
+	// Only matters for an effect that follows the display, and only if it
+	// would actually change the target: re-formatting the texture is a
+	// round trip to the render thread, and place() runs on every layout pass.
+	bool displayChanged = scaleToDisplay && displayImgSize != displaySize;
+	if(!sizeChanged && !displayChanged)
 		return;
 	inputImgSize = size;
-	if(program())
+	displayImgSize = displaySize;
+	if(sizeChanged && program())
 		updateProgramUniforms(r);
 	initRenderTargetTexture(r, samplerConf);
 }

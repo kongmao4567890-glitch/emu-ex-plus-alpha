@@ -130,6 +130,10 @@ void EmuVideoLayer::place(WindowRect viewRect, WindowRect displayRect, EmuInputV
 			contentRect_.setPos(displayRect.center() + WPt{landscapeOffset, 0}, C2DO);
 		}
 		contentRect_.fitIn(displayRect);
+		// An effect that follows the display has to be resized before the quad
+		// is written, so the sprite picks up the new render target.
+		updateEffectImageSize();
+		updateSprite();
 		quad.write(0, {.bounds = contentRect_.as<int16_t>(), .textureSpan = texture, .rotation = rotation});
 		//log.info("placed game rect at pixels {}:{}:{}:{}", contentRect_.x, contentRect_.y, contentRect_.x2, contentRect_.y2);
 	}
@@ -299,9 +303,15 @@ Gfx::Renderer &EmuVideoLayer::renderer()
 void EmuVideoLayer::updateEffectImageSize()
 {
 	auto &r = renderer();
+	// contentRect_ is in screen orientation; a sideways rotation draws the
+	// texture turned, so the target is described the way the texture is.
+	auto displaySize = contentRect_.size();
+	if(isSideways(rotation))
+		std::swap(displaySize.x, displaySize.y);
 	for(auto &e : effects)
 	{
-		e->setImageSize(r, video.size(), e == effects.back() ? samplerConfig() : Gfx::SamplerConfigs::noLinearNoMipClamp);
+		e->setImageSize(r, video.size(), displaySize,
+			e == effects.back() ? samplerConfig() : Gfx::SamplerConfigs::noLinearNoMipClamp);
 	}
 }
 
