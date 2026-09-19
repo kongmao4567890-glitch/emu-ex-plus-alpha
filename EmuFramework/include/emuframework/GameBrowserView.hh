@@ -60,10 +60,22 @@ private:
 		// separator; empty for files sitting directly in the root.
 		std::string dir;
 		TextMenuItem text;
-		// The list shows the game's name only: the folder a recursive scan found
-		// it in is bookkeeping for de-duplication, not something to read.
+		// The list shows the game's name only: the extension is how the file is
+		// stored, and the folder a recursive scan found it in is bookkeeping for
+		// de-duplication -- neither is part of the name. Both stay in `name`,
+		// which is what actually loads the content.
+		static std::string_view withoutExtension(std::string_view n)
+		{
+			auto dot = n.rfind('.');
+			// A leading dot is a hidden file's marker, not an extension, and
+			// those never reach the list anyway.
+			if(dot == std::string_view::npos || !dot)
+				return n;
+			return n.substr(0, dot);
+		}
 		GameEntry(ViewAttachParams attach, std::string p, std::string_view n, std::string d)
-			: path{std::move(p)}, name{n}, dir{std::move(d)}, text{std::string{n}, attach} {}
+			: path{std::move(p)}, name{n}, dir{std::move(d)},
+				text{std::string{withoutExtension(n)}, attach} {}
 		MenuItem &menuItem() { return text; }
 	};
 
