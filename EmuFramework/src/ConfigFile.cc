@@ -104,6 +104,7 @@ void EmuApp::saveConfigFile(FileIO &io)
 	if(emuWindow().supportsFrameClockSource(FrameClockSource::Screen))
 		writeOptionValueIfNotDefault(io, outputFrameRateMode);
 	writeStringOptionValue(io, CFGKEY_LAST_DIR, contentSearchPath);
+	writeStringOptionValue(io, CFGKEY_GAME_LIST_PATH, gameListPath);
 	writeStringOptionValue(io, CFGKEY_SAVE_PATH, system().userSaveDirectory());
 	writeStringOptionValue(io, CFGKEY_SCREENSHOTS_PATH, userScreenshotPath);
 	system().writeConfig(ConfigType::MAIN, io);
@@ -176,6 +177,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_FRAME_RATE_PAL: return readOptionValue<FrameDuration>(io, [&](auto &&val){outputTimingManager.setFrameRateOption(VideoSystem::PAL, val);});
 				case CFGKEY_LAST_DIR:
 					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){contentSearchPath = path;});
+				case CFGKEY_GAME_LIST_PATH:
+					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){gameListPath = path;});
 				case CFGKEY_FONT_Y_SIZE: return readOptionValue(io, fontSize);
 				case CFGKEY_GAME_ORIENTATION: return readOptionValue(io, emuOrientation);
 				case CFGKEY_MENU_ORIENTATION: return readOptionValue(io, menuOrientation);

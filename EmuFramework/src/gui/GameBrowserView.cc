@@ -44,15 +44,22 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		{
 			return msg.visit(overloaded
 			{
+				// Row 0 is always the folder button: it is the only way to set
+				// the games folder, and it has to stay reachable after a folder
+				// has been set so it can be changed.
 				[&](const ItemsMessage&) -> ItemReply
 				{
-					return gameList.empty() ? 1 : gameList.size();
+					if(gameList.size())
+						return 1uz + gameList.size();
+					return scanning ? 2uz : 1uz;
 				},
 				[&](const GetItemMessage& m) -> ItemReply
 				{
+					if(!m.idx)
+						return static_cast<MenuItem*>(&selectFolderBtn);
 					if(gameList.empty())
-						return static_cast<MenuItem*>(scanning ? &scanningItem : &selectFolderBtn);
-					return static_cast<MenuItem*>(&gameList[m.idx].text);
+						return static_cast<MenuItem*>(&scanningItem);
+					return static_cast<MenuItem*>(&gameList[m.idx - 1].text);
 				},
 			});
 		}
@@ -70,6 +77,10 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			picker->setOnSelectPath(
 				[this](FSPicker &picker, CStringView path, std::string_view, const Input::Event &)
 				{
+					// This is the only place a games folder gets chosen. The
+					// picker's own last-visited folder is a separate setting and
+					// is never treated as one.
+					app().gameListPath = path;
 					app().contentSearchPath = path;
 					loadGameList();
 					picker.dismiss();
@@ -110,12 +121,12 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 	setOnSelectElement(
 		[this](const Input::Event &e, int i, MenuItem &item)
 		{
-			if(gameList.empty())
+			if(!i || gameList.empty())
 			{
 				item.inputEvent(e, {.parentPtr = this});
 				return;
 			}
-			onGameClicked(i, e);
+			onGameClicked(i - 1, e);
 		});
 	// Keep the tapped game highlighted until another game is tapped.
 	// Long-presses (and scrolls) must not move or clear this highlight.
@@ -464,29 +475,19 @@ void GameBrowserView::beginScan()
 {
 	endScan();
 	gameList.clear();
-	auto &searchPath = app().contentSearchPath;
+	auto &searchPath = app().gameListPath;
+	selectFolderBtn.setName(searchPath.size() ? "更换游戏文件夹" : "选择游戏文件夹");
+	// Nothing is scanned until a folder is picked with that button. Walking
+	// storage the user never pointed at costs minutes and produces a list nobody
+	// asked for; with no folder set, the button is the whole screen.
 	if(searchPath.empty())
 	{
+		place();
 		postDraw();
 		return;
 	}
-	// The search path is the config's "last browsed folder"; on a first run
-	// nothing has been browsed, so it holds the whole storage volume. Only a
-	// folder the user actually pointed at is descended into.
-	auto trimSlash = [](std::string_view p)
-	{
-		while(p.size() > 1 && p.back() == '/')
-			p.remove_suffix(1);
-		return p;
-	};
-	// This is the same path EmuApp fills the setting in with when it's empty, so
-	// matching it means the user never chose anything.
-	auto sharedPath = appContext().sharedStoragePath();
-	bool isVolumeRoot = sharedPath.size()
-		&& trimSlash(std::string_view{searchPath}) == trimSlash(std::string_view{sharedPath});
-	// Set before laying anything out: with no list yet the view shows the
-	// "scanning" item instead of the "pick a folder" button, and whichever one
-	// it is has to be the one place() measures.
+	// Set before laying anything out: with no list yet this is what decides
+	// whether the "scanning" row exists, and place() has to measure it.
 	scanning = true;
 	// The folder usually holds what it held last time, so show that straight
 	// away and let the scan below confirm it. Nothing is trusted blindly: if the
@@ -502,8 +503,7 @@ void GameBrowserView::beginScan()
 	// frames wasn't enough: a single listing can outlast a frame several times
 	// over, and every one of them landed on the thread that has to draw.
 	auto job = std::make_shared<ScanJob>(appContext(),
-		std::string{searchPath.data(), searchPath.size()},
-		isVolumeRoot ? ScanLimits::volumeRootMaxDepth : ScanLimits::defaultMaxDepth);
+		std::string{searchPath.data(), searchPath.size()}, ScanLimits::defaultMaxDepth);
 	scanJob = job;
 	makeDetachedThread([job]{ job->run(); });
 	scanPollTimer.runIn(ScanLimits::pollInterval, ScanLimits::pollInterval);
@@ -564,7 +564,7 @@ void GameBrowserView::finishScan()
 	// launch would start from it. An unchanged folder already has its cache on
 	// disk, so rewriting the same bytes every launch buys nothing.
 	if(!job->truncated && !unchanged)
-		saveListCache(std::string_view{app().contentSearchPath}, job->files);
+		saveListCache(std::string_view{app().gameListPath}, job->files);
 	if(unchanged)
 	{
 		// The list on screen is already right, and rebuilding it would throw

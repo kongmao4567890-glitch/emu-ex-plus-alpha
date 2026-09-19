@@ -74,13 +74,9 @@ private:
 	// the walk now runs on its own thread and the UI only collects the result.
 	struct ScanLimits
 	{
+		// Only ever applied to a folder the user picked for the game list, so it
+		// can descend far enough to cover per-system sub-folders.
 		static constexpr int defaultMaxDepth = 4;
-		// The search path is the config's "last browsed folder", and on a first
-		// run nothing has been browsed yet, so it gets filled in with the whole
-		// storage volume. That is not a folder the user pointed at, so it gets
-		// listed once and never descended into: walking a whole volume the user
-		// never chose is minutes of work for a list they didn't ask for.
-		static constexpr int volumeRootMaxDepth = 0;
 		// How long past its own deadline a scan may go before the view stops
 		// waiting on it. The worker checks the deadline between entries, so this
 		// only matters if a single listing wedges in the system's storage

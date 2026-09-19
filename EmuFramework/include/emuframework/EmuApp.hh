@@ -341,6 +341,11 @@ public:
 	BluetoothAdapter bluetoothAdapter;
 	RecentContent recentContent;
 	FS::PathString contentSearchPath;
+	// The folder the user picked for the game list, and nothing else. Kept apart
+	// from contentSearchPath, which is just wherever the file picker was last
+	// left: browsing somewhere must not turn that folder into a scan target, and
+	// an empty value here means no folder was chosen, so nothing is scanned.
+	FS::PathString gameListPath;
 	std::string userScreenshotPath;
 	Property<PixelFormat, CFGKEY_RENDER_PIXEL_FORMAT,
 	{
