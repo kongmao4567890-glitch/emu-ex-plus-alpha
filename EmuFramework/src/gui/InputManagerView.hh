@@ -80,7 +80,9 @@ private:
 	ConditionalMember<Config::Bluetooth::scanTime, MultiChoiceMenuItem> btScanSecs;
 	ConditionalMember<Config::Bluetooth::scanCache, BoolMenuItem> btScanCache;
 	BoolMenuItem altGamepadConfirm;
-	StaticArrayList<MenuItem*, 10> item;
+	TextMenuItem turboRateItem[6];
+	MultiChoiceMenuItem turboRate;
+	StaticArrayList<MenuItem*, 12> item;
 };
 
 class InputManagerDeviceView : public TableView, public EmuAppHelper

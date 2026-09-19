@@ -333,6 +333,32 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 		{
 			app().setSwappedConfirmKeys(item.flipBoolValue(*this));
 		}
+	},
+	// The turbo key is held for half the period and released for the other
+	// half, so the rate is the frame rate over the period. Labelled at 60Hz;
+	// a 50Hz system runs proportionally slower, which is what the hardware
+	// would do too.
+	turboRateItem
+	{
+		{"30 次/秒（每 2 帧）", attach, MenuItem::Config{.id = 2}},
+		{"20 次/秒（每 3 帧）", attach, MenuItem::Config{.id = 3}},
+		{"15 次/秒（每 4 帧）", attach, MenuItem::Config{.id = 4}},
+		{"10 次/秒（每 6 帧）", attach, MenuItem::Config{.id = 6}},
+		{"7.5 次/秒（每 8 帧）", attach, MenuItem::Config{.id = 8}},
+		{"5 次/秒（每 12 帧）", attach, MenuItem::Config{.id = 12}},
+	},
+	turboRate
+	{
+		"连发速度", attach,
+		MenuId{app().inputManager.turboActions.frames},
+		turboRateItem,
+		MultiChoiceMenuItem::Config
+		{
+			.defaultItemOnSelect = [this](TextMenuItem &item)
+			{
+				app().inputManager.turboActions.frames = item.id;
+			}
+		}
 	}
 {
 	if constexpr(MOGA_INPUT)
@@ -340,6 +366,7 @@ InputManagerOptionsView::InputManagerOptionsView(ViewAttachParams attach):
 		item.emplace_back(&mogaInputSystem);
 	}
 	item.emplace_back(&altGamepadConfirm);
+	item.emplace_back(&turboRate);
 	#if 0
 	if(Input::hasTrackball())
 	{

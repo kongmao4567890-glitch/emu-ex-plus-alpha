@@ -61,6 +61,8 @@ void EmuApp::saveConfigFile(FileIO &io)
 	writeOptionValueIfNotDefault(io, menuOrientation);
 	writeOptionValue(io, CFGKEY_BACK_NAVIGATION, viewManager.needsBackControlOption());
 	writeOptionValue(io, CFGKEY_SWAPPED_GAMEPAD_CONFIM, swappedConfirmKeysOption());
+	writeOptionValueIfNotDefault(io, CFGKEY_TURBO_FRAMES, inputManager.turboActions.frames,
+		TurboInput::defaultFrames);
 	writeOptionValue(io, CFGKEY_AUDIO_SOLO_MIX, audio.manager.soloMixOption());
 	writeOptionValueIfNotDefault(io, windowDrawableConfig.pixelFormat);
 	writeOptionValueIfNotDefault(io, windowDrawableConfig.colorSpace);
@@ -202,6 +204,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_FAST_MODE_SPEED: return readOptionValue(io, fastModeSpeed);
 				case CFGKEY_SLOW_MODE_SPEED: return readOptionValue(io, slowModeSpeed);
 				case CFGKEY_NOTIFY_INPUT_DEVICE_CHANGE: return readOptionValue(io, notifyOnInputDeviceChange);
+				case CFGKEY_TURBO_FRAMES:
+					return readOptionValue(io, inputManager.turboActions.frames, TurboInput::isValidFrames);
 				case CFGKEY_MOGA_INPUT_SYSTEM:
 					return MOGA_INPUT ? readOptionValue<bool>(io, [&](auto on){setMogaManagerActive(on, false);}) : false;
 				case CFGKEY_TEXTURE_BUFFER_MODE: return readOptionValue(io, textureBufferMode);
