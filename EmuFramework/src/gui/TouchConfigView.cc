@@ -455,12 +455,12 @@ public:
 		},
 		staggerItems
 		{
-			{"-0.75x V", attach, {.id = 0}},
-			{"-0.5x V",  attach, {.id = 1}},
-			{"0",        attach, {.id = 2}},
-			{"0.5x V",   attach, {.id = 3}},
-			{"0.75x V",  attach, {.id = 4}},
-			{"1x H&V",   attach, {.id = 5}},
+			{"竖 -0.75x",  attach, {.id = 0}},
+			{"竖 -0.5x",   attach, {.id = 1}},
+			{"0",          attach, {.id = 2}},
+			{"竖 0.5x",    attach, {.id = 3}},
+			{"竖 0.75x",   attach, {.id = 4}},
+			{"横竖各 1x",  attach, {.id = 5}},
 		},
 		stagger
 		{

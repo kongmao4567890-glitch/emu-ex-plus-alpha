@@ -549,11 +549,12 @@ void GameBrowserView::finishScan()
 	log.info("scanned {} directories, {} entries, found {} files{}",
 		job->dirsListed, job->entriesSeen, job->files.size(),
 		job->truncated ? " (truncated)" : "");
-	// A partial scan would cache a list that's missing games, and every later
-	// launch would start from it.
-	if(!job->truncated)
-		saveListCache(std::string_view{app().contentSearchPath}, job->files);
 	bool unchanged = cachedFiles.size() && sameScannedFiles(cachedFiles, job->files);
+	// A partial scan would cache a list that's missing games, and every later
+	// launch would start from it. An unchanged folder already has its cache on
+	// disk, so rewriting the same bytes every launch buys nothing.
+	if(!job->truncated && !unchanged)
+		saveListCache(std::string_view{app().contentSearchPath}, job->files);
 	if(unchanged)
 	{
 		// The list on screen is already right, and rebuilding it would throw

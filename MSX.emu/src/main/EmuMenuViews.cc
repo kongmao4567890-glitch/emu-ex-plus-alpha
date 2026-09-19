@@ -516,8 +516,8 @@ public:
 	}
 };
 
-const char *MsxIOControlView::romSlotPrefix[2] {"ROM1:", "ROM2:"};
-const char *MsxIOControlView::diskSlotPrefix[2] {"Disk1:", "Disk2:"};
+const char *MsxIOControlView::romSlotPrefix[2] {"卡带1：", "卡带2："};
+const char *MsxIOControlView::diskSlotPrefix[2] {"磁盘1：", "磁盘2："};
 const char *MsxIOControlView::hdSlotPrefix[4] {"IDE1-M:", "IDE1-S:", "IDE2-M:", "IDE2-S:"};
 
 class CustomSystemActionsView : public SystemActionsView, public MainAppHelper
