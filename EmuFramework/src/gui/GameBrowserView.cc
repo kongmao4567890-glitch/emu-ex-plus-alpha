@@ -66,7 +66,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 	},
 	scanPollTimer
 	{
-		{.debugLabel = "GameBrowserView::scanPollTimer"}, [this]{ pollScan(); }
+		{.debugLabel = "GameBrowserView::scanPollTimer"}, [this]{ return pollScan(); }
 	},
 	selectFolderBtn
 	{
@@ -511,26 +511,23 @@ void GameBrowserView::beginScan()
 	postDraw();
 }
 
-void GameBrowserView::pollScan()
+bool GameBrowserView::pollScan()
 {
 	if(!scanJob)
-	{
-		scanPollTimer.cancel();
-		return;
-	}
+		return false;
 	if(!scanJob->done.load(std::memory_order_acquire))
 	{
 		// deadline is fixed before the worker starts, so reading it here is safe
 		if(SteadyClock::now() <= scanJob->deadline + ScanLimits::overrun)
-			return;
+			return true; // keep polling
 		log.error("giving up on a scan that ran past its deadline");
 		endScan();
 		place();
 		postDraw();
-		return;
+		return false;
 	}
-	scanPollTimer.cancel();
 	finishScan();
+	return false;
 }
 
 void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)

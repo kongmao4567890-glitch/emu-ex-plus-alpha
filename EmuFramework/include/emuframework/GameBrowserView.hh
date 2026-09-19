@@ -128,7 +128,10 @@ private:
 
 	void loadGameList();
 	void beginScan();
-	void pollScan();
+	// Returns whether the poll timer should keep running: a CallbackDelegate
+	// built from a void callable reports "don't repeat", which silently turned
+	// this into a one-shot and left the view stuck on "scanning" forever.
+	bool pollScan();
 	void finishScan();
 	void endScan();
 	void buildGameList(std::vector<ScannedFile> &files);
