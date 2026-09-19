@@ -19,7 +19,10 @@ in mediump vec2 texUVOut;
 uniform vec2 srcPixels;
 
 // How much light the two unlit stripes of a triad still pass.
-const float MASK_FLOOR = 0.42;
+// How dark the two phosphors that aren't lit get. A real grille is harsher
+// than this, but on an LCD a hard mask reads as coloured vertical lines rather
+// than as a tube, so it is deliberately gentle.
+const float MASK_FLOOR = 0.55;
 // Scanline beam half-width, in source lines, at black and at white.
 const float NARROW = 0.38;
 const float WIDE = 0.58;
@@ -31,7 +34,14 @@ void main()
     float lum = dot(linear, vec3(0.2126, 0.7152, 0.0722));
 
     // Which of the three phosphor columns this output pixel falls on.
-    float column = mod(floor(texUVOut.x * srcPixels.x * 3.0), 3.0);
+    // The triad belongs to the display, not to the signal: a real grille's
+    // pitch is a property of the tube, and the same is true of every shader
+    // that gets this right (crt-lottes masks off gl_FragCoord too). Tying it
+    // to source pixels made a triad 6.75 screen pixels wide on a Game Boy and
+    // 1.5 on Saturn, and on most systems it lands on a fraction of a pixel, so
+    // the stripes beat against the pixel grid. gl_FragCoord is the target
+    // pixel, and the target is the size of the area drawn on screen.
+    float column = mod(floor(gl_FragCoord.x), 3.0);
     vec3 mask = vec3(MASK_FLOOR);
     mask.r += (1.0 - MASK_FLOOR) * (1.0 - min(abs(column - 0.0), 1.0));
     mask.g += (1.0 - MASK_FLOOR) * (1.0 - min(abs(column - 1.0), 1.0));

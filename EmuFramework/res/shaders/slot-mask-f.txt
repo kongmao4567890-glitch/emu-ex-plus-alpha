@@ -16,7 +16,9 @@ precision mediump float;
 in mediump vec2 texUVOut;
 uniform vec2 srcPixels;
 
-const float MASK_FLOOR = 0.42;
+// See aperture-grille-f.txt: gentle enough that an LCD reads it as a tube
+// rather than as coloured stripes.
+const float MASK_FLOOR = 0.55;
 // How dark the horizontal gap between two slots gets.
 const float SLOT_GAP = 0.68;
 const float NARROW = 0.40;
@@ -40,7 +42,9 @@ void main()
     // Stagger alternate source lines by half a triad.
     float line = floor(texUVOut.y * srcPixels.y);
     float stagger = mod(line, 2.0) * 1.5;
-    float column = mod(floor(texUVOut.x * srcPixels.x * 3.0) + stagger, 3.0);
+    // Triad pitch follows the display, like a real mask; the stagger still
+    // follows the emulated scanlines, which is what makes it a slot mask.
+    float column = mod(floor(gl_FragCoord.x) + stagger, 3.0);
     vec3 mask = vec3(MASK_FLOOR);
     mask.r += (1.0 - MASK_FLOOR) * (1.0 - min(phosphorDistance(column, 0.0), 1.0));
     mask.g += (1.0 - MASK_FLOOR) * (1.0 - min(phosphorDistance(column, 1.0), 1.0));
