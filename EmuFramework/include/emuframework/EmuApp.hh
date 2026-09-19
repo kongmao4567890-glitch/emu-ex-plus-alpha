@@ -282,6 +282,10 @@ public:
 		postMessage(3, error, IG_forward(msg));
 	}
 
+	// Called from the draw path; the first call records how long the app took
+	// to put anything on screen
+	void noteFirstFrameDrawn();
+
 	void postMessage(int secs, bool error, UTF16Convertible auto &&msg)
 	{
 		auto suspendCtx = suspendEmulationThread();

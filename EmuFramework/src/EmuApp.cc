@@ -369,6 +369,19 @@ struct StartupTimer
 	}
 
 	int64_t totalMs() const { return duration_cast<Milliseconds>(SteadyClock::now() - begin).count(); }
+
+	// The system's placeholder window stays up until the app presents a frame,
+	// so the wait the user sees ends here, not when init returns.
+	void firstFrameDrawn()
+	{
+		// Called from the render thread, so the once-only guard has to be atomic
+		if(sawFirstFrame.exchange(true))
+			return;
+		log.info("startup: first frame presented {}ms after process start ({}ms of that before our code ran)",
+			processAgeMs(), ageBeforeUs);
+	}
+
+	std::atomic<bool> sawFirstFrame{};
 };
 
 // Namespace scope on purpose. The window's init callback doesn't run inline on
@@ -378,6 +391,11 @@ struct StartupTimer
 // means `begin` is set when the library loads, so the total covers everything
 // from that point to the game list being on screen.
 StartupTimer startupTimer;
+
+void EmuApp::noteFirstFrameDrawn()
+{
+	startupTimer.firstFrameDrawn();
+}
 
 void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext ctx)
 {

@@ -365,6 +365,7 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 		[this, isBlankFrame = std::exchange(drawBlankFrame, {})](Window &win, Gfx::RendererCommands &cmds)
 	{
 		auto &winData = windowData(win);
+		app().noteFirstFrameDrawn();
 		cmds.basicEffect().setModelViewProjection(cmds, Gfx::Mat4::ident(), winData.projM);
 		if(showingEmulation)
 		{
