@@ -47,7 +47,9 @@ enum class ImageEffectId: uint8_t
 	LCD_GRID = 13,
 	PIXEL_GRID = 14,
 	COMPOSITE = 15,
-	XBR = 16
+	XBR = 16,
+	SABR = 17,
+	NATURAL_VISION = 18
 };
 
 class VideoImageEffect

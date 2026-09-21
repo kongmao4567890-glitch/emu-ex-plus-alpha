@@ -53,6 +53,15 @@ constexpr VideoImageEffect::EffectDesc pixelGridDesc{"filter-v.txt", "pixel-grid
 // pixel, so it keeps the exact integer scale rather than following the display.
 constexpr VideoImageEffect::EffectDesc xbrDesc{"xbr-v.txt", "xbr-f.txt", {2, 2}};
 
+// SABR reconstructs a colour for whatever position it is asked about rather
+// than writing fixed blocks, so it belongs at display resolution: the edges it
+// draws then land on screen pixels instead of being resampled afterwards.
+constexpr VideoImageEffect::EffectDesc sabrDesc{"sabr-v.txt", "sabr-f.txt", {3, 3}, false, {}, true};
+
+// Colour correction only -- one sample, no neighbours -- so it runs at the
+// source's own resolution and the normal display scaler does the rest.
+constexpr VideoImageEffect::EffectDesc naturalVisionDesc{"natural-vision-v.txt", "natural-vision-f.txt", {1, 1}};
+
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
 
 static constexpr const char *effectName(ImageEffectId id)
@@ -76,6 +85,8 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::PIXEL_GRID: return "Pixel Grid";
 		case ImageEffectId::COMPOSITE: return "Composite";
 		case ImageEffectId::XBR: return "xBR";
+		case ImageEffectId::SABR: return "SABR";
+		case ImageEffectId::NATURAL_VISION: return "Natural Vision";
 	}
 	return nullptr;
 }
@@ -101,6 +112,8 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::PIXEL_GRID: return pixelGridDesc;
 		case ImageEffectId::COMPOSITE: return compositeDesc;
 		case ImageEffectId::XBR: return xbrDesc;
+		case ImageEffectId::SABR: return sabrDesc;
+		case ImageEffectId::NATURAL_VISION: return naturalVisionDesc;
 	}
 	return {};
 }

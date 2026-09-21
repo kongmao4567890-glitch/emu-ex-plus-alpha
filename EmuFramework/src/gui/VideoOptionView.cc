@@ -256,6 +256,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"hq2x",        attach, {.id = ImageEffectId::HQ2X}},
 		{"Scale2x",     attach, {.id = ImageEffectId::SCALE2X}},
 		{"xBR 2倍",     attach, {.id = ImageEffectId::XBR}},
+		{"SABR",        attach, {.id = ImageEffectId::SABR}},
 		{"预缩放 2倍", attach, {.id = ImageEffectId::PRESCALE2X}},
 		{"预缩放 3倍", attach, {.id = ImageEffectId::PRESCALE3X}},
 		{"预缩放 4倍", attach, {.id = ImageEffectId::PRESCALE4X}},
@@ -269,6 +270,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		// LCD 网格和像素网格只在「叠加效果」里：它们是不随画面内容变化的固定
 		// 网格，叠加层按屏幕像素铺贴，比在 3x/4x 渲染目标里画完再缩放要清晰。
 		{"复合视频（色散）", attach, {.id = ImageEffectId::COMPOSITE}},
+		{"自然色彩（NTSC 校正）", attach, {.id = ImageEffectId::NATURAL_VISION}},
 	},
 	imgEffect
 	{
