@@ -46,7 +46,8 @@ enum class ImageEffectId: uint8_t
 	SLOT_MASK = 12,
 	LCD_GRID = 13,
 	PIXEL_GRID = 14,
-	COMPOSITE = 15
+	COMPOSITE = 15,
+	XBR = 16
 };
 
 class VideoImageEffect

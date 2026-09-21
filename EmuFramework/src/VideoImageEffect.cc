@@ -49,6 +49,10 @@ constexpr VideoImageEffect::EffectDesc lcdGridDesc{"filter-v.txt", "lcd-grid-f.t
 
 constexpr VideoImageEffect::EffectDesc pixelGridDesc{"filter-v.txt", "pixel-grid-f.txt", {3, 3}};
 
+// Hyllian's xBR: an edge-directed upscaler that writes 2x2 output per source
+// pixel, so it keeps the exact integer scale rather than following the display.
+constexpr VideoImageEffect::EffectDesc xbrDesc{"xbr-v.txt", "xbr-f.txt", {2, 2}};
+
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
 
 static constexpr const char *effectName(ImageEffectId id)
@@ -71,6 +75,7 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::LCD_GRID: return "LCD Grid";
 		case ImageEffectId::PIXEL_GRID: return "Pixel Grid";
 		case ImageEffectId::COMPOSITE: return "Composite";
+		case ImageEffectId::XBR: return "xBR";
 	}
 	return nullptr;
 }
@@ -95,6 +100,7 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::LCD_GRID: return lcdGridDesc;
 		case ImageEffectId::PIXEL_GRID: return pixelGridDesc;
 		case ImageEffectId::COMPOSITE: return compositeDesc;
+		case ImageEffectId::XBR: return xbrDesc;
 	}
 	return {};
 }

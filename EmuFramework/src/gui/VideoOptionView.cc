@@ -255,6 +255,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"关",         attach, {.id = ImageEffectId::DIRECT}},
 		{"hq2x",        attach, {.id = ImageEffectId::HQ2X}},
 		{"Scale2x",     attach, {.id = ImageEffectId::SCALE2X}},
+		{"xBR 2倍",     attach, {.id = ImageEffectId::XBR}},
 		{"预缩放 2倍", attach, {.id = ImageEffectId::PRESCALE2X}},
 		{"预缩放 3倍", attach, {.id = ImageEffectId::PRESCALE3X}},
 		{"预缩放 4倍", attach, {.id = ImageEffectId::PRESCALE4X}},

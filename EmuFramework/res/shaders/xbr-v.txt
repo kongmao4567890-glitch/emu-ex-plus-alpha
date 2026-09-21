@@ -1,0 +1,48 @@
+// Copyright (C) 2011/2017 Hyllian/Jararaca - sergiogdb@gmail.com
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
+// ------------------by Try791023 to Drastic-------NDS模擬器吧-----------------
+// Ported to EmuFramework's shader format: the uniforms and vertex
+// attributes are renamed to the engine's, and v_texture_coordinate is cut
+// from vec4 to vec2 (only .xy was ever read) so the eight varyings fit the
+// eight vectors GLES2 guarantees.
+in vec2 texUV;
+	
+uniform vec2 srcTexelDelta;
+out vec2 vTexUV;
+out vec4 vTexUV_1;
+out vec4 vTexUV_2;
+out vec4 vTexUV_3;
+out vec4 vTexUV_4;
+out vec4 vTexUV_5;
+out vec4 vTexUV_6;
+out vec4 vTexUV_7;
+void main() {
+      float dx = srcTexelDelta.x;
+      float dy = srcTexelDelta.y;
+
+      //     A1 B1 C1
+      //  A0  A  B  C C4
+      //  D0  D  E  F F4
+      //  G0  G  H  I I4
+      //     G5 H5 I5
+
+      gl_Position = POS;
+      vTexUV = texUV;
+      vTexUV_1 = texUV.xxxy + vec4(    -dx, 0.0,  dx, -2.0*dy);  //  A1 B1 C1
+      vTexUV_2 = texUV.xxxy + vec4(    -dx, 0.0,  dx,     -dy);  //   A  B  C
+      vTexUV_3 = texUV.xxxy + vec4(    -dx, 0.0,  dx,     0.0);  //   D  E  F
+      vTexUV_4 = texUV.xxxy + vec4(    -dx, 0.0,  dx,      dy);  //   G  H  I
+      vTexUV_5 = texUV.xxxy + vec4(    -dx, 0.0,  dx,  2.0*dy);  //  G5 H5 I5
+      vTexUV_6 = texUV.xyyy + vec4(-2.0*dx, -dy, 0.0,      dy);  //  A0 D0 G0
+      vTexUV_7 = texUV.xyyy + vec4( 2.0*dx, -dy, 0.0,      dy);  //  C4 F4 I4 
+    }
