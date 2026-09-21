@@ -2,6 +2,14 @@ name: EX Emulators
 
 on: [push, pull_request, workflow_dispatch]
 
+# Pushing again supersedes the run already going: two matrices at once means
+# about thirty Gradle daemons resolving the Android plugin's dependencies
+# against Maven Central at the same time, which comes back as HTTP 429 and
+# fails jobs in about fifteen seconds, before anything is compiled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build base
