@@ -49,7 +49,9 @@ enum class ImageEffectId: uint8_t
 	COMPOSITE = 15,
 	XBR = 16,
 	SABR = 17,
-	NATURAL_VISION = 18
+	NATURAL_VISION = 18,
+	CRT_GEOM = 19,
+	CRT_GEOM_CURVED = 20
 };
 
 class VideoImageEffect
@@ -93,6 +95,9 @@ private:
 	int srcTexelDeltaU{};
 	int srcTexelHalfDeltaU{};
 	int srcPixelsU{};
+	// Size of the target being rasterised into. Only meaningful for an effect
+	// that follows the display, which is the only kind that asks for it.
+	int targetPixelsU{};
 	WSize renderTargetScale{};
 	WSize renderTargetImgSize{};
 	WSize inputImgSize{1, 1};

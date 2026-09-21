@@ -62,6 +62,13 @@ constexpr VideoImageEffect::EffectDesc sabrDesc{"sabr-v.txt", "sabr-f.txt", {3, 
 // source's own resolution and the normal display scaler does the rest.
 constexpr VideoImageEffect::EffectDesc naturalVisionDesc{"natural-vision-v.txt", "natural-vision-f.txt", {1, 1}};
 
+// CRT-Geom builds its scanlines and dot mask against the target it draws into,
+// so it belongs at display resolution. The two entries share one pair of files;
+// only the curvature switch differs, exactly as with CRT Lottes.
+constexpr VideoImageEffect::EffectDesc crtGeomDesc{"crt-geom-v.txt", "crt-geom-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtGeomCurvedDesc{"crt-geom-v.txt", "crt-geom-f.txt", {3, 3}, false,
+	"#define CURVATURE 1.0\n", true};
+
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
 
 static constexpr const char *effectName(ImageEffectId id)
@@ -87,6 +94,8 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::XBR: return "xBR";
 		case ImageEffectId::SABR: return "SABR";
 		case ImageEffectId::NATURAL_VISION: return "Natural Vision";
+		case ImageEffectId::CRT_GEOM: return "CRT-Geom";
+		case ImageEffectId::CRT_GEOM_CURVED: return "CRT-Geom Curved";
 	}
 	return nullptr;
 }
@@ -114,6 +123,8 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::XBR: return xbrDesc;
 		case ImageEffectId::SABR: return sabrDesc;
 		case ImageEffectId::NATURAL_VISION: return naturalVisionDesc;
+		case ImageEffectId::CRT_GEOM: return crtGeomDesc;
+		case ImageEffectId::CRT_GEOM_CURVED: return crtGeomCurvedDesc;
 	}
 	return {};
 }
@@ -258,6 +269,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, EffectDesc desc, bool use
 		{"srcTexelDelta", &srcTexelDeltaU},
 		{"srcTexelHalfDelta", &srcTexelHalfDeltaU},
 		{"srcPixels", &srcPixelsU},
+		{"targetPixels", &targetPixelsU},
 	};
 	prog = {r.task(), vShader, fShader, {.hasTexture = true}, uniformDescs};
 	if(!prog)
@@ -275,6 +287,8 @@ void VideoImageEffect::updateProgramUniforms(Gfx::Renderer&)
 		prog.uniform(srcTexelHalfDeltaU, 0.5f * (1.0f / (float)inputImgSize.x), 0.5f * (1.0f / (float)inputImgSize.y));
 	if(srcPixelsU != -1)
 		prog.uniform(srcPixelsU, (float)inputImgSize.x, (float)inputImgSize.y);
+	if(targetPixelsU != -1)
+		prog.uniform(targetPixelsU, (float)renderTargetImgSize.x, (float)renderTargetImgSize.y);
 }
 
 void VideoImageEffect::setImageSize(Gfx::Renderer &r, WSize size, WSize displaySize,
@@ -291,9 +305,10 @@ void VideoImageEffect::setImageSize(Gfx::Renderer &r, WSize size, WSize displayS
 		return;
 	inputImgSize = size;
 	displayImgSize = displaySize;
-	if(sizeChanged && program())
-		updateProgramUniforms(r);
 	initRenderTargetTexture(r, samplerConf);
+	// After the target is resized, so targetPixels reports the new one
+	if(program())
+		updateProgramUniforms(r);
 }
 
 void VideoImageEffect::setFormat(Gfx::Renderer &r, PixelFormat fmt, Gfx::ColorSpace colSpace, Gfx::TextureSamplerConfig samplerConf)
