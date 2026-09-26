@@ -353,32 +353,49 @@ private:
 	}
 };
 
-// Shown after picking a game: lists its cheats and imports them into the emulator
+// Shown after picking a game: lists its cheats and imports them into the emulator.
+// Consecutive cheats named "分组：选项" (item / character / stage pickers from
+// the Chinese cheat packs, often hundreds of values per slot) collapse into one
+// row that opens its own list, since only one option of a picker makes sense.
 class LocalCheatGameView : public TableView, public EmuAppHelper
 {
 protected:
 	static constexpr size_t perPage = 300;
+	static constexpr size_t minGroupSize = 3;
+	static constexpr std::string_view optionSep{"\xEF\xBC\x9A"}; // full-width colon
+
+	struct Row
+	{
+		size_t start{}, count{};
+		std::string label;
+	};
 
 	DelegateFunc<void()> onChanged;
 	std::vector<CheatDatabase::Entry> entries;
+	std::vector<Row> rows;
 	std::vector<MenuItem*> items;
 	std::vector<DualTextMenuItem> cheatItems;
 	size_t page{};
+	size_t singles{};
+	bool isPicker{};
 	TextMenuItem importAll, prevPage, nextPage;
 	BaseDualTextMenuItem pageInfo;
 
 public:
 	LocalCheatGameView(ViewAttachParams attach, std::string_view title,
-		std::vector<CheatDatabase::Entry> entries_, DelegateFunc<void()> onChanged_):
+		std::vector<CheatDatabase::Entry> entries_, DelegateFunc<void()> onChanged_,
+		bool isPicker_ = false):
 		TableView{std::string{title}, attach, items},
 		onChanged{onChanged_},
 		entries{std::move(entries_)},
+		isPicker{isPicker_},
 		importAll
 		{
 			"全部导入", attach,
 			[this](const Input::Event& e)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>("导入本游戏的全部金手指？",
+				pushAndShowModal(makeView<YesNoAlertView>(singles == entries.size() ?
+					"导入本游戏的全部金手指？" : "导入本游戏的全部金手指？\n（选项组需进入后单独选择）",
 					YesNoAlertView::Delegates{.onYes = [this]{ doImportAll(); }}), e);
 			}
 		},
@@ -390,39 +407,85 @@ public:
 		nextPage
 		{
 			"下一页 →", attach,
-			[this]() { if((page + 1) * perPage < entries.size()) { page++; reload(); } }
+			[this]() { if((page + 1) * perPage < rows.size()) { page++; reload(); } }
 		},
 		pageInfo{"页码", "", attach}
 	{
 		pageInfo.setSelectable(false);
+		buildRows();
 		loadItems();
+	}
+
+	static std::string_view groupOf(std::string_view name)
+	{
+		auto pos = name.find(optionSep);
+		if(pos == std::string_view::npos || pos == 0)
+			return {};
+		return name.substr(0, pos);
+	}
+
+	void buildRows()
+	{
+		rows.clear();
+		singles = 0;
+		for(size_t i = 0; i < entries.size();)
+		{
+			auto group = isPicker ? std::string_view{} : groupOf(entries[i].name);
+			size_t j = i + 1;
+			if(group.size())
+			{
+				while(j < entries.size() && groupOf(entries[j].name) == group)
+					j++;
+			}
+			if(group.size() && j - i >= minGroupSize)
+			{
+				rows.push_back(Row{i, j - i, std::string{group}});
+			}
+			else
+			{
+				for(size_t k = i; k < j; k++)
+				{
+					std::string_view label{entries[k].name};
+					if(isPicker && groupOf(label).size())
+						label.remove_prefix(groupOf(label).size() + optionSep.size());
+					rows.push_back(Row{k, 1, std::string{label}});
+					singles++;
+				}
+			}
+			i = j;
+		}
 	}
 
 	void loadItems()
 	{
-		importAll.setName("全部导入（" + std::to_string(entries.size()) + " 条）");
+		importAll.setName(singles == entries.size() ?
+			"全部导入（" + std::to_string(entries.size()) + " 条）" :
+			"全部导入（" + std::to_string(singles) + " 条，不含选项组）");
 		size_t start = page * perPage;
-		size_t end = std::min(entries.size(), start + perPage);
+		size_t end = std::min(rows.size(), start + perPage);
 		cheatItems.clear();
 		if(end > start)
 			cheatItems.reserve(end - start);
 		for(size_t i = start; i < end; i++)
 		{
-			auto& entry = entries[i];
-			cheatItems.emplace_back(entry.name, std::to_string(entry.codes.size()) + " 码", attachParams(),
-				[this](DualTextMenuItem& item, const Input::Event&) { onSelectCheat(size_t(item.id.val)); },
+			auto& row = rows[i];
+			auto info = row.count > 1 ? std::to_string(row.count) + " 项 ›" :
+				std::to_string(entries[row.start].codes.size()) + " 码";
+			cheatItems.emplace_back(row.label, std::move(info), attachParams(),
+				[this](DualTextMenuItem& item, const Input::Event& e) { onSelectRow(size_t(item.id.val), e); },
 				MenuItem::Config{.id = int32_t(i)});
 		}
 		items.clear();
-		items.emplace_back(&importAll);
-		if(entries.size() > perPage)
+		if(!isPicker && singles)
+			items.emplace_back(&importAll);
+		if(rows.size() > perPage)
 		{
 			pageInfo.set2ndName(std::to_string(page + 1) + " / " +
-				std::to_string((entries.size() + perPage - 1) / perPage));
+				std::to_string((rows.size() + perPage - 1) / perPage));
 			items.emplace_back(&pageInfo);
 			if(page)
 				items.emplace_back(&prevPage);
-			if(end < entries.size())
+			if(end < rows.size())
 				items.emplace_back(&nextPage);
 		}
 		for(auto& c: cheatItems)
@@ -436,6 +499,21 @@ protected:
 		resetScroll();
 		place();
 		postDraw();
+	}
+
+	void onSelectRow(size_t idx, const Input::Event& e)
+	{
+		if(idx >= rows.size())
+			return;
+		auto& row = rows[idx];
+		if(row.count > 1)
+		{
+			std::vector<CheatDatabase::Entry> sub(entries.begin() + row.start,
+				entries.begin() + row.start + row.count);
+			pushAndShow(makeView<LocalCheatGameView>(row.label, std::move(sub), onChanged, true), e);
+			return;
+		}
+		onSelectCheat(row.start);
 	}
 
 	void onSelectCheat(size_t idx)
@@ -454,20 +532,50 @@ protected:
 		}
 	}
 
+	// Some cores keep the name in a fixed buffer (GBA char[32], GBC 64 bytes,
+	// MD 127 bytes); clip on a UTF-8 boundary, putting a picker's option first
+	// so clipped names stay distinguishable
+	std::string cheatName(std::string_view name)
+	{
+		auto sys = system().shortSystemName();
+		size_t limit = sys == "GBA" ? 30 : sys == "GB" ? 60 : 120;
+		std::string out{name};
+		if(out.size() <= limit)
+			return out;
+		if(auto group = groupOf(name); group.size())
+		{
+			auto option = name.substr(group.size() + optionSep.size());
+			out = std::string{option} + "\xC2\xB7" + std::string{group};
+		}
+		out.resize(limit);
+		size_t lead = out.size();
+		while(lead && (static_cast<unsigned char>(out[lead - 1]) & 0xC0) == 0x80)
+			lead--;
+		if(lead)
+		{
+			auto c = static_cast<unsigned char>(out[lead - 1]);
+			size_t len = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+			if(lead - 1 + len > out.size())
+				out.resize(lead - 1);
+		}
+		return out;
+	}
+
 	bool importEntry(const CheatDatabase::Entry& entry)
 	{
 		if(entry.codes.empty())
 			return false;
+		auto name = cheatName(entry.name);
 		Cheat* cheat{};
 		for(const auto& code: entry.codes)
 		{
 			if(!cheat)
 			{
-				cheat = system().newCheat(app(), entry.name.c_str(), {code.text.c_str(), code.flags});
+				cheat = system().newCheat(app(), name.c_str(), {code.text.c_str(), code.flags});
 				if(!cheat && code.flags)
 				{
 					// retry with the alternate format for cores treating flags as a hint
-					cheat = system().newCheat(app(), entry.name.c_str(), {code.text.c_str(), 0});
+					cheat = system().newCheat(app(), name.c_str(), {code.text.c_str(), 0});
 				}
 			}
 			else
@@ -485,9 +593,9 @@ protected:
 	void doImportAll()
 	{
 		int added = 0;
-		for(const auto& entry: entries)
+		for(const auto& row: rows)
 		{
-			if(importEntry(entry))
+			if(row.count == 1 && importEntry(entries[row.start]))
 				added++;
 		}
 		app().postMessage(false, "已添加 " + std::to_string(added) + " 个金手指");
