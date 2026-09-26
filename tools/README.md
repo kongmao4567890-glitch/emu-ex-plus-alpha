@@ -11,19 +11,22 @@
 
 | 平台 | 应用 | 游戏 | 金手指 | 资源大小 |
 |---|---|---:|---:|---:|
-| FC  | NES.emu | 2,343 | 51,709 | 2.15 MB |
-| GBA | GBA.emu | 1,491 | 39,796 | 1.77 MB |
-| GB/GBC | GBC.emu | 1,959 | 39,436 | 1.46 MB |
-| MD  | MD.emu | 1,175 | 62,038 | 3.71 MB |
-| SFC | Snes9x（含 1.43） | 1,412 | 61,822 | 2.53 MB |
-| SS  | Saturn.emu | 250 | 2,734 | 0.27 MB |
-| 合计 | | 8,630 | 257,535 | 14.43 MB |
+| FC  | NES.emu | 3,130 | 259,909 | 11.73 MB |
+| GBA | GBA.emu | 2,511 | 151,695 | 9.62 MB |
+| GB/GBC | GBC.emu | 2,074 | 56,343 | 2.27 MB |
+| MD  | MD.emu | 1,466 | 153,891 | 9.14 MB |
+| SFC | Snes9x（含 1.43） | 1,636 | 256,422 | 13.42 MB |
+| SS  | Saturn.emu | 354 | 5,796 | 0.45 MB |
+| 合计 | | 11,171 | 884,056 | 46.63 MB |
 
-名称汉化率：全中文 53.5%、中英混合 30.5%、仍为英文 16.0%
-（HP/MP/EXP 等约定俗成的缩写保留，不计为英文）。
+全部游戏都有中文名，写作「中文名 ｜ 原名」（原名保留，用 ROM 文件名自动匹配时仍能命中）；
+金手指名称约 94% 为中文（HP/MP/EXP 等约定俗成的缩写保留）。
 
 同一游戏的不同版本（地区版、汉化版、修正版）会合并为一条并去重，标题后用 `｜` 标出版本来源，
 因此「游戏」数少于原始条目数，但每个条目的金手指更全。
+
+道具、角色、职业、关卡这类「选择一项」的金手指（名称为「分组：选项」，一组可达数百项）
+在游戏的金手指列表里折叠成一行，点进去再挑选其中一项；「全部导入」不会导入选项组。
 
 ## 生成
 
@@ -44,6 +47,21 @@ python3 tools/expand-cheat-db.py libretro-database --out-root . [--dry-run]
 
 脚本会把结果写进各应用的 `res/android/assets/cheats.db`，
 编译 APK 时随资源打包，运行时无需联网。
+
+导入中文金手指包（小鸡/悟饭等使用的 INI 格式 `.cht`、VirtuaNES `.vct`、土星 AR 文本）：
+
+```sh
+python3 tools/import-chn-cheats.py <Chnchts 目录> --out-root .
+```
+
+- 自动识别每一行的编码（GBK / Big5 / Big5-HKSCS / Shift-JIS / UTF-8 / UTF-16 混用的文件也能读），
+  繁体统一转为简体（装有 `opencc-python-reimplemented` 时使用完整转换表）。
+- 内容完全相同的文件只保留一份。
+- 地址按各机种内存基址换算（换算规则经与库内已有同款金手指逐一比对验证，见脚本说明），
+  超出可写内存范围的整条丢弃。
+- 游戏中文名依次取自：文件名、`[GameInfo] Name` 括号内的中文、`Text` 开头的中文，
+  最后查 `tools/chn-titles.json`（英文/日文原名 → 中文名对照表，同时用于给库内原有的英文标题补中文名）。
+- 脚本应在导入前的库上执行一次（导入会改写标题，重复执行不保证完全等价）。
 
 `tools/cheat_i18n.py` 负责英文（及少量德文）金手指名的中译：先按
 「Infinite X」「Max X」「X Modifier」「Start with N X」等句式模板翻译，
@@ -68,11 +86,13 @@ python3 tools/expand-cheat-db.py libretro-database --out-root . [--dry-run]
 
 一条金手指里只要有任何一行无法确定格式，整条都不会收录，避免只生效一半。
 名称按各内核的缓冲区上限截断（GBA `char[32]`、GBC `StaticString<64>`、MD `StaticString<127>`），
-截断时不会把一个汉字劈成两半。
+截断时不会把一个汉字劈成两半。中文包导入的名称在库里保留全文，导入到内核时才截断，
+选项组的名称截断时把选项放在前面（「选项·分组」），保证同组的不同选项仍能区分。
 
 ## 来源与授权
 
 - FC / GBA / MD / SFC / SS 及部分 GB/GBC：用户提供的金手指附件，原始压缩包未提交。
+- 中文金手指包（Chnchts）：用户提供的附件，原始压缩包未提交。
 - 六个平台的扩充部分：[libretro-database](https://github.com/libretro/libretro-database)
   （提交 `92a7c5adf8c8362d7b88a35042f0211ae3d88316`，CC BY-SA 4.0）。
 - GB/GBC 补充部分：[libretro-database](https://github.com/libretro/libretro-database)
