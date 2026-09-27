@@ -68,6 +68,12 @@ python3 tools/import-chn-cheats.py <Chnchts 目录> --out-root .
   最后查 `tools/chn-titles.json`（英文/日文原名 → 中文名对照表，同时用于给库内原有的英文标题补中文名）。
 - 脚本应在导入前的库上执行一次（导入会改写标题，重复执行不保证完全等价）。
 
+导出给其他项目使用（每款游戏一个 RetroArch 格式 `.cht`，外加每个平台一个 JSON）：
+
+```sh
+python3 tools/export-cheats.py <输出目录> --zip
+```
+
 `tools/cheat_i18n.py` 按句式模板翻译英文金手指名；模板覆盖不到的自由句子、道具名和人物名
 由 `tools/cheat-names-zh.json.gz`（约 8.8 万条「英文片段 → 中文」对照）补全，
 「分组：选项」的两侧分别查表：
