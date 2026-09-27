@@ -89,6 +89,7 @@
 #include <stdio.h>
 #include <ctype.h>
 #include <string.h>
+#include <algorithm>
 #include "snes9x.h"
 #include "cheats.h"
 #include "memmap.h"
@@ -127,8 +128,8 @@ void S9xDeleteCheat (uint32 which1)
 	if (Cheat.c [which1].enabled)
 	    S9xRemoveCheat (which1);
 
-	memmove (&Cheat.c [which1], &Cheat.c [which1 + 1],
-		 sizeof (Cheat.c [0]) * (Cheat.num_cheats - which1 - 1));
+	// SCheat holds a std::string, so shift with moves rather than memmove
+	std::move (&Cheat.c [which1 + 1], &Cheat.c [Cheat.num_cheats], &Cheat.c [which1]);
 	Cheat.num_cheats--; //MK: This used to set it to 0??
     }
 }
@@ -227,7 +228,7 @@ bool8 S9xLoadCheatFile (const char *filename)
     if (!fs)
 	return (FALSE);
 
-    while (fread ((void *) data, 1, 28, fs) == 28)
+    while (Cheat.num_cheats < MAX_CHEATS && fread ((void *) data, 1, 28, fs) == 28)
     {
 	Cheat.c [Cheat.num_cheats].enabled = (data [0] & 4) == 0;
 	Cheat.c [Cheat.num_cheats].byte = data [1];
@@ -236,6 +237,18 @@ bool8 S9xLoadCheatFile (const char *filename)
 	Cheat.c [Cheat.num_cheats].saved = (data [0] & 8) != 0;
 	char    name [22]{};
 	memmove (name, &data [8], 20);
+	// older files may end in a partial UTF-8 sequence
+	size_t  len = strlen (name);
+	size_t  lead = len;
+	while (lead && ((uint8) name [lead - 1] & 0xC0) == 0x80)
+	    lead--;
+	if (lead)
+	{
+	    uint8 c = (uint8) name [lead - 1];
+	    size_t need = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+	    if (lead - 1 + need > len)
+		name [lead - 1] = 0;
+	}
 	Cheat.c [Cheat.num_cheats++].name = name;
     }
     fclose (fs);
@@ -278,8 +291,16 @@ bool8 S9xSaveCheatFile (const char *filename)
 	data [4] = (uint8) (Cheat.c [i].address >> 16);
 	data [5] = Cheat.c [i].saved_byte;
 
+	// the file keeps 19 name bytes: clip on a UTF-8 boundary, never past
+	// the buffer
 	char    name [22]{};
-	std::ranges::copy(Cheat.c [i].name, name);
+	size_t  len = std::min<size_t> (Cheat.c [i].name.size (), 19);
+	if (len < Cheat.c [i].name.size ())
+	{
+	    while (len && ((uint8) Cheat.c [i].name [len] & 0xC0) == 0x80)
+		len--;
+	}
+	memcpy (name, Cheat.c [i].name.data (), len);
 	memmove (&data [8], name, 19);
 	if (fwrite (data, 28, 1, fs) != 1)
 	{

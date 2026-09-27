@@ -395,7 +395,7 @@ public:
 			[this](const Input::Event& e)
 			{
 				pushAndShowModal(makeView<YesNoAlertView>(singles == entries.size() ?
-					"导入本游戏的全部金手指？" : "导入本游戏的全部金手指？\n（选项组需进入后单独选择）",
+					"导入本游戏的全部金手指？\n（导入后默认关闭，按需开启）" : "导入本游戏的全部金手指？\n（导入后默认关闭，按需开启；选项组需进入后单独选择）",
 					YesNoAlertView::Delegates{.onYes = [this]{ doImportAll(); }}), e);
 			}
 		},
@@ -561,7 +561,7 @@ protected:
 		return out;
 	}
 
-	bool importEntry(const CheatDatabase::Entry& entry)
+	bool importEntry(const CheatDatabase::Entry& entry, bool enable = true)
 	{
 		if(entry.codes.empty())
 			return false;
@@ -586,7 +586,8 @@ protected:
 		}
 		if(!cheat)
 			return false;
-		system().setCheatEnabled(*cheat, true);
+		// some cores create cheats switched on, so always set the state
+		system().setCheatEnabled(*cheat, enable);
 		return true;
 	}
 
@@ -595,10 +596,12 @@ protected:
 		int added = 0;
 		for(const auto& row: rows)
 		{
-			if(row.count == 1 && importEntry(entries[row.start]))
+			// added switched off: a game's list often holds alternative versions
+			// of the same cheat that fight each other when all run at once
+			if(row.count == 1 && importEntry(entries[row.start], false))
 				added++;
 		}
-		app().postMessage(false, "已添加 " + std::to_string(added) + " 个金手指");
+		app().postMessage(false, "已添加 " + std::to_string(added) + " 个金手指（默认关闭，请在金手指菜单中开启需要的项）");
 		if(onChanged)
 			onChanged();
 	}
