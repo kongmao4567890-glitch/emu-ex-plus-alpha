@@ -177,18 +177,18 @@ protected:
 		size_t removed{};
 		for(auto it = idxs.rbegin(); it != idxs.rend(); ++it)
 		{
-			Cheat* target{};
-			size_t i{};
-			system().forEachCheat([&](Cheat& c, std::string_view)
+			// one reference only: the delegate holds two pointers' worth of captures
+			struct { size_t want, i; Cheat* target; } find{*it, 0, nullptr};
+			system().forEachCheat([&find](Cheat& c, std::string_view)
 			{
-				if(i++ == *it)
+				if(find.i++ == find.want)
 				{
-					target = &c;
+					find.target = &c;
 					return false;
 				}
 				return true;
 			});
-			if(target && system().removeCheat(*target))
+			if(find.target && system().removeCheat(*find.target))
 				removed++;
 		}
 		app().postMessage("已删除 " + std::to_string(removed) + " 个金手指");

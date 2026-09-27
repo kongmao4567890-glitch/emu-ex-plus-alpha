@@ -224,12 +224,54 @@ def decode(raw):
 # ---------------------------------------------------------------- parsing
 
 SECTION = re.compile(r"^\s*\[(.*)\]\s*$")
-WRITE = re.compile(r"^\s*([0-9A-Fa-f]{1,8})\s*,\s*([0-9A-Fa-f]{1,2}(?:\s*,\s*[0-9A-Fa-f]{1,2})*)\s*$")
+WRITE = re.compile(r"^\s*([0-9A-Fa-f]{1,8})\s*,\s*([0-9A-Fa-f]{1,8}(?:\s*,\s*[0-9A-Fa-f]{1,8})*)\s*$")
+# "name=value" pairs that ended up on one line: "严峻=851,40 严纲=851,41"
+NEXT_PAIR = re.compile(r"^([^=]*=[0-9A-Fa-f][0-9A-Fa-f,;]*)\s+([^\s=,;]+=.*)$")
 
 
-def parse_writes(val):
+def split_pairs(line):
+    out = []
+    while True:
+        m = NEXT_PAIR.match(line)
+        if not m:
+            out.append(line)
+            return out
+        out.append(m.group(1))
+        line = m.group(2)
+
+# CPUs whose multi-byte values the packs write most-significant byte first
+BIG_ENDIAN = {"MD", "SS"}
+
+
+def value_bytes(tok, big_endian):
+    """'3F' is one byte; wider tokens ('FFFF', '100') are little- or big-endian
+    words, as wide as their digits ('100' -> 2 bytes)."""
+    v = int(tok, 16)
+    if len(tok) <= 2:
+        return [v]
+    n = (len(tok) + 1) // 2
+    raw = v.to_bytes(n, "big")
+    return list(raw if big_endian else raw[::-1])
+
+
+def clean_value(val):
+    """Strips what the packs put around the numbers."""
+    val = val.replace("，", ",").replace("；", ";").strip()
+    # a note in front: "(范围1~3敌方一体速度和防御各减10)9D01,4"
+    if val[:1] in "(（":
+        end = max(val.rfind(")"), val.rfind("）"))
+        if end > 0:
+            val = val[end + 1:].lstrip("=").strip()
+    # separators mangled by re-encoding, stray brackets, trailing commas
+    val = re.sub(r"[^0-9A-Fa-f,;\s]+$", "", val).strip().rstrip(",;").strip()
+    # several writes separated by spaces: "8b6,e7,03 8b8,e7,03"
+    val = re.sub(r"(?<=[0-9A-Fa-f])\s+(?=[0-9A-Fa-f]+\s*,)", ";", val)
+    return val
+
+
+def parse_writes(val, big_endian=False):
     """'ADDR,V1,V2;ADDR,V' -> [(addr, [bytes])] or None if anything is off."""
-    val = val.replace("，", ",").replace("；", ";")
+    val = clean_value(val)
     out = []
     for part in val.split(";"):
         part = part.strip()
@@ -238,11 +280,19 @@ def parse_writes(val):
         m = WRITE.match(part)
         if not m:
             return None
-        out.append((int(m.group(1), 16), [int(x, 16) for x in re.split(r"\s*,\s*", m.group(2))]))
+        toks = re.split(r"\s*,\s*", m.group(2))
+        # a wide value is only unambiguous on its own ("9C,FFFF"); mixed
+        # widths ("F718,F718,2") could mean anything
+        if len(toks) > 1 and any(len(t) > 2 for t in toks):
+            return None
+        data = []
+        for tok in toks:
+            data.extend(value_bytes(tok, big_endian))
+        out.append((int(m.group(1), 16), data))
     return out or None
 
 
-def parse_ini(text):
+def parse_ini(text, big_endian=False):
     """Returns (info, [(name, writes or None), ...])."""
     info = {}
     cheats = []
@@ -257,13 +307,15 @@ def parse_ini(text):
             continue
         if section is None or "=" not in line:
             continue
-        key, _, val = line.partition("=")
-        key, val = key.strip(), val.strip()
-        if section.lower() == "gameinfo":
-            info[key.lower()] = val
-            continue
-        name = section if key.upper() == "ON" else "%s：%s" % (section, key)
-        cheats.append((name, parse_writes(val)))
+        pairs = [line] if section.lower() == "gameinfo" else split_pairs(line)
+        for pair in pairs:
+            key, _, val = pair.partition("=")
+            key, val = key.strip(), val.strip()
+            if section.lower() == "gameinfo":
+                info[key.lower()] = val
+                continue
+            name = section if key.upper() == "ON" else "%s：%s" % (section, key)
+            cheats.append((name, parse_writes(val, big_endian)))
     return info, cheats
 
 
@@ -341,8 +393,13 @@ def conv_writes(platform, writes, gb_base):
                     return None
                 out.append((0, "%06X:00%02X" % (a, v)))
             elif platform == "GBA":
+                # the packs' address space: 0x00000-0x3FFFF is EWRAM, and
+                # 0x40000-0x47FFF is IWRAM (checked against 364 games whose
+                # IWRAM codes are also in the existing database)
                 if a < 0x40000:
                     a += 0x02000000
+                elif a < 0x48000:
+                    a = 0x03000000 + (a - 0x40000)
                 if not (0x02000000 <= a <= 0x0203FFFF or 0x03000000 <= a <= 0x03007FFF):
                     return None
                 out.append((0, "3%07X 00%02X" % (a & 0x0FFFFFFF, v)))
@@ -546,7 +603,7 @@ def load_pack(root, table, stats, untranslated):
                 if ext == ".vct":
                     info, raw = parse_vct(text)
                 elif "[" in text and "=" in text:
-                    info, raw = parse_ini(text)
+                    info, raw = parse_ini(text, platform in BIG_ENDIAN)
                 elif platform == "SS":
                     info, raw = parse_ar_text(text)
                 else:
