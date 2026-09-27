@@ -59,7 +59,7 @@ using namespace IG;
 	    u32 titleOff, u16 titleLen, u16 cheatCount, u32 blobOff, u32 blobLen
 
 	  Cheat blob, cheatCount records
-	    u16 nameLen, u8 codeCount, u8 reserved, char name[nameLen]
+	    u16 nameLen, u16 codeCount, char name[nameLen]
 	    codeCount * { u8 flags, u8 codeLen, char code[codeLen] }
 */
 class CheatDatabase
@@ -155,7 +155,7 @@ public:
 			if(pos + 4 > end)
 				break;
 			size_t nameLen = readU16(pos);
-			size_t codeCount = data[pos + 2];
+			size_t codeCount = readU16(pos + 2);
 			pos += 4;
 			if(pos + nameLen > end)
 				break;
@@ -567,6 +567,9 @@ protected:
 			return false;
 		auto name = cheatName(entry.name);
 		Cheat* cheat{};
+		// "all items" cheats carry 1000+ codes: don't let the core save and
+		// rebuild its cheat state after every one of them
+		system().deferCheatWrites = true;
 		for(const auto& code: entry.codes)
 		{
 			if(!cheat)
@@ -584,9 +587,11 @@ protected:
 					system().addCheatCode(app(), cheat, {code.text.c_str(), 0});
 			}
 		}
+		system().deferCheatWrites = false;
 		if(!cheat)
 			return false;
-		// some cores create cheats switched on, so always set the state
+		// some cores create cheats switched on, so always set the state; this
+		// also saves the cheat file once for the whole entry
 		system().setCheatEnabled(*cheat, enable);
 		return true;
 	}

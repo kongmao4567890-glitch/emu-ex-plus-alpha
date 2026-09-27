@@ -387,6 +387,8 @@ void MdSystem::updateCheats()
 
 void MdSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	auto ctx = appContext();
 	auto path = userFilePath(cheatsDir, ".pat");
 

@@ -37,6 +37,8 @@ static FS::PathString cheatsFilename(Snes9xSystem& sys)
 
 void Snes9xSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	if(!numCheats())
 		Snes9xSystem::log.info("no cheats present, removing .cht file if present");
 	else

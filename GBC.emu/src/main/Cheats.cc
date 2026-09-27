@@ -69,6 +69,8 @@ void GbcSystem::applyCheats()
 
 void GbcSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	auto ctx = appContext();
 	auto path = userFilePath(cheatsDir, ".gbcht");
 

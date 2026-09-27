@@ -42,8 +42,7 @@ Binary layout (all integers little-endian):
 
   Cheat blob, cheatCount records
     u16   nameLen
-    u8    codeCount
-    u8    reserved
+    u16   codeCount          (was u8 + a zero reserved byte, so old files read the same)
     u8    name[nameLen]      UTF-8
     codeCount * { u8 flags; u8 codeLen; u8 code[codeLen] }   ASCII
 """
@@ -746,7 +745,8 @@ def serialize(games):
         blob = bytearray()
         for name, codes in cheats:
             name_b = name.encode("utf-8")
-            blob.extend(struct.pack("<HBB", len(name_b), len(codes), 0))
+            # code count is a u16 split over the old count/reserved bytes (low byte first)
+            blob.extend(struct.pack("<HH", len(name_b), min(len(codes), 0xFFFF)))
             blob.extend(name_b)
             for flags, text in codes:
                 text_b = text.encode("ascii", "ignore")

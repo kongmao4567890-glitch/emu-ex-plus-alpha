@@ -42,8 +42,7 @@ below were checked against games that are also in the existing database
          (+0xC000), otherwise the file is SRAM-window relative (+0xA000) and
          only 0x2000-0x3FFF (-> C000-DFFF) is accepted
 
-A cheat is dropped if any of its writes falls outside those ranges or its
-code count would exceed 255 -- a half-applied cheat is worse than none.
+A cheat is dropped if any of its writes falls outside those ranges -- a half-applied cheat is worse than none.
 Encrypted .chf files are skipped.
 
 Titles
@@ -102,6 +101,10 @@ SOURCE_DIRS = {
 # buffer holds when a cheat is imported (option first, so pickers stay
 # distinguishable).
 NAME_LIMIT = 120
+
+# the database stores a cheat's code count as u16; "all items" style cheats in
+# the Chinese packs write whole inventory tables (1000+ bytes)
+MAX_CODES = 0xFFFF
 
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
 KANA = re.compile(r"[぀-ヿｦ-ﾟ]")
@@ -380,7 +383,7 @@ def convert(platform, cheats, limit):
                 codes.extend(got)
         else:
             codes = conv_writes(platform, writes, gb_base)
-        if not codes or len(codes) > 255:
+        if not codes or len(codes) > MAX_CODES:
             continue
         name = cheat_name(name)
         name = B.clip_utf8(name, limit)

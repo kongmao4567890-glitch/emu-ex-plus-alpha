@@ -320,6 +320,9 @@ protected:
 	ApplicationContext appCtx{};
 public:
 	EmuTiming timing;
+	// set while a many-code cheat is being added: cores skip saving/rebuilding
+	// their cheat state per code, the closing setCheatEnabled() does it once
+	bool deferCheatWrites{};
 protected:
 	double audioFramesPerVideoFrameFloat{};
 	double currentAudioFramesPerVideoFrame{};

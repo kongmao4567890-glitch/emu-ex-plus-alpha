@@ -223,6 +223,8 @@ void GbaSystem::readCheatFile()
 
 void GbaSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	auto ctx = appContext();
 	auto filename = userFilePath(cheatsDir, ".clt");
 	if(cheatsList.empty())

@@ -176,7 +176,7 @@ def read_db(path):
         pos = blob_off
         end = blob_off + blob_len
         while pos + 4 <= end:
-            name_len, code_count, _pad = struct.unpack_from("<HBB", blob, pos)
+            name_len, code_count = struct.unpack_from("<HH", blob, pos)
             pos += 4
             name = blob[pos:pos + name_len].decode("utf-8", "replace")
             pos += name_len

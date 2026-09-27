@@ -47,6 +47,8 @@ void saveCheats()
 
 void syncCheats()
 {
+	if(gSystem().deferCheatWrites)
+		return;
 	saveCheats();
 	RebuildSubCheats();
 }
