@@ -26,6 +26,8 @@
 #include <imagine/gui/MenuItem.hh>
 #endif
 #ifndef IG_USE_MODULE_STD
+#include <algorithm>
+#include <string>
 #include <vector>
 #endif
 
@@ -33,6 +35,171 @@ namespace EmuEx
 {
 
 using namespace IG;
+
+// Deletes many cheats at once: tick the ones to go, or clear all / all
+// switched-off cheats in one step
+class BulkDeleteCheatsView : public TableView, public EmuAppHelper
+{
+public:
+	BulkDeleteCheatsView(ViewAttachParams attach, DelegateFunc<void()> onChanged_):
+		TableView{"批量删除金手指", attach, items},
+		onChanged{onChanged_},
+		deleteSelected
+		{
+			"删除所选", attach,
+			[this](const Input::Event& e)
+			{
+				auto idxs = selectedIndexes();
+				if(idxs.empty())
+				{
+					app().postMessage("请先勾选要删除的金手指");
+					return;
+				}
+				confirmDelete(std::move(idxs), e);
+			}
+		},
+		deleteDisabled
+		{
+			"删除所有已关闭的", attach,
+			[this](const Input::Event& e)
+			{
+				std::vector<size_t> idxs;
+				for(size_t i = 0; i < enabled.size(); i++)
+				{
+					if(!enabled[i])
+						idxs.push_back(i);
+				}
+				if(idxs.empty())
+				{
+					app().postMessage("没有已关闭的金手指");
+					return;
+				}
+				confirmDelete(std::move(idxs), e);
+			}
+		},
+		deleteAll
+		{
+			"删除全部", attach,
+			[this](const Input::Event& e)
+			{
+				std::vector<size_t> idxs(checks.size());
+				for(size_t i = 0; i < idxs.size(); i++)
+					idxs[i] = i;
+				confirmDelete(std::move(idxs), e);
+			}
+		},
+		selectAll
+		{
+			"全选", attach,
+			[this]()
+			{
+				bool any = std::ranges::any_of(checks, [](auto& c){ return !c.boolValue(); });
+				for(auto& c: checks)
+					c.setBoolValue(any);
+				updateLabels();
+				postDraw();
+			}
+		}
+	{
+		loadItems();
+	}
+
+protected:
+	DelegateFunc<void()> onChanged;
+	TextMenuItem deleteSelected, deleteDisabled, deleteAll, selectAll;
+	std::vector<BoolMenuItem> checks;
+	std::vector<bool> enabled;
+	std::vector<size_t> pendingDelete;
+	std::vector<MenuItem*> items;
+
+	void loadItems()
+	{
+		checks.clear();
+		enabled.clear();
+		system().forEachCheat([this](Cheat& c, std::string_view name)
+		{
+			bool on = system().isCheatEnabled(c);
+			enabled.push_back(on);
+			// right-hand text: whether it's ticked for deletion, and whether it's on
+			checks.emplace_back(name, attachParams(), false,
+				on ? "开启中" : "", on ? "已选（开启中）" : "已选",
+				[this](BoolMenuItem& item)
+				{
+					item.flipBoolValue(*this);
+					updateLabels();
+				});
+			return true;
+		});
+		items.clear();
+		items.emplace_back(&deleteSelected);
+		items.emplace_back(&deleteDisabled);
+		items.emplace_back(&deleteAll);
+		items.emplace_back(&selectAll);
+		for(auto& c: checks)
+			items.emplace_back(&c);
+		updateLabels();
+	}
+
+	std::vector<size_t> selectedIndexes() const
+	{
+		std::vector<size_t> idxs;
+		for(size_t i = 0; i < checks.size(); i++)
+		{
+			if(checks[i].boolValue())
+				idxs.push_back(i);
+		}
+		return idxs;
+	}
+
+	void updateLabels()
+	{
+		auto disabled = std::ranges::count(enabled, false);
+		deleteSelected.compile("删除所选（" + std::to_string(selectedIndexes().size()) + " 个）");
+		deleteDisabled.compile("删除所有已关闭的（" + std::to_string(disabled) + " 个）");
+		deleteAll.compile("删除全部（" + std::to_string(checks.size()) + " 个）");
+		bool all = !checks.empty() && std::ranges::all_of(checks, [](auto& c){ return c.boolValue(); });
+		selectAll.compile(all ? "全不选" : "全选");
+	}
+
+	void confirmDelete(std::vector<size_t> idxs, const Input::Event& e)
+	{
+		auto msg = "确定删除 " + std::to_string(idxs.size()) + " 个金手指？此操作不可撤销。";
+		// menu delegates only hold two pointers' worth of captures
+		pendingDelete = std::move(idxs);
+		pushAndShowModal(makeView<YesNoAlertView>(msg,
+			YesNoAlertView::Delegates{.onYes = [this]{ removeAt(pendingDelete); }}), e);
+	}
+
+	// idxs ascending; removing from the back keeps the earlier positions valid
+	// whatever container the core keeps its cheats in
+	void removeAt(const std::vector<size_t>& idxs)
+	{
+		size_t removed{};
+		for(auto it = idxs.rbegin(); it != idxs.rend(); ++it)
+		{
+			Cheat* target{};
+			size_t i{};
+			system().forEachCheat([&](Cheat& c, std::string_view)
+			{
+				if(i++ == *it)
+				{
+					target = &c;
+					return false;
+				}
+				return true;
+			});
+			if(target && system().removeCheat(*target))
+				removed++;
+		}
+		app().postMessage("已删除 " + std::to_string(removed) + " 个金手指");
+		if(onChanged)
+			onChanged();
+		loadItems();
+		resetScroll();
+		place();
+		postDraw();
+	}
+};
 
 class CheatsView : public TableView, public EmuAppHelper
 {
@@ -49,11 +216,14 @@ public:
 					[&](const ItemsMessage&) -> ItemReply { return headerItems() + cheats.size(); },
 					[&](const GetItemMessage& m) -> ItemReply
 					{
-						if(m.idx == 0)
+						size_t idx = m.idx;
+						if(idx == 0)
 							return &edit;
-						if(hasLocalDb && m.idx == 1)
+						if(hasLocalDb && idx == 1)
 							return &local;
-						return &cheats[m.idx - headerItems()];
+						if(!cheats.empty() && idx == headerItems() - 1)
+							return &bulkDelete;
+						return &cheats[idx - headerItems()];
 					},
 				});
 			}
@@ -74,6 +244,14 @@ public:
 			{
 				pushAndShow(makeView<LocalCheatsView>([this]{ onCheatsChanged(); }), e);
 			}
+		},
+		bulkDelete
+		{
+			"批量删除", attach,
+			[this](const Input::Event& e)
+			{
+				pushAndShow(makeView<BulkDeleteCheatsView>([this]{ onCheatsChanged(); }), e);
+			}
 		}
 	{
 		hasLocalDb = CheatDatabase::exists(appContext());
@@ -89,11 +267,11 @@ public:
 	}
 
 protected:
-	TextMenuItem edit, local;
+	TextMenuItem edit, local, bulkDelete;
 	std::vector<BoolMenuItem> cheats;
 	bool hasLocalDb{};
 
-	size_t headerItems() const { return hasLocalDb ? 2 : 1; }
+	size_t headerItems() const { return (hasLocalDb ? 2 : 1) + (cheats.empty() ? 0 : 1); }
 
 	void loadCheatItems()
 	{
