@@ -12,6 +12,13 @@
  * NDS screen's scale factor to find native pixels; here the source is always
  * native, so pixel coordinates are simply texUVOut * srcPixels. Runs at
  * display resolution so the borders between pixels are drawn on screen pixels.
+ *
+ * The pattern comes from a mipmapped texture tile (tools/gen-filter-masks.py)
+ * instead of being evaluated per screen pixel. A phone puts 3.6-4.8 screen
+ * pixels on a source pixel; point-sampling a per-source-pixel pattern there
+ * lands neighbouring cells at different phases and they come out visibly
+ * different. Trilinear filtering averages the tile over each screen pixel's
+ * footprint, as with the overlay LCD grid, so every cell looks the same.
  */
 #ifdef GL_ES
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -21,26 +28,29 @@ precision mediump float;
 #endif
 #endif
 
+// Full precision where the GPU has it: at mediump (fp16 on many mobile GPUs)
+// a coordinate across a 1440-pixel target is only good to about a third of a
+// screen pixel, enough to make a per-source-pixel pattern visibly uneven.
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 in mediump vec2 texUVOut;
-uniform vec2 srcPixels;
-
-#ifndef BORDERMULT
-#define BORDERMULT 14.0
+#else
+in highp vec2 texUVOut;
 #endif
+uniform vec2 srcPixels;
+// Pattern tile, one per source pixel, sampled with REPEAT and trilinear
+// mipmaps; values are stored halved (tools/gen-filter-masks.py, MASK_SCALE)
+uniform sampler2D IMAGE;
+const float MASK_SCALE = 2.0;
+// The GPU's own level of detail, as the overlay LCD grid is drawn: every
+// cell comes out the same (a few levels apart at 4.8 screen pixels per
+// cell). A negative bias would keep more contrast but brings the
+// cell-to-cell beat back (-0.5 lets it reach a quarter of per-pixel
+// sampling, -1.0 all of the plain area average's).
+const float MASK_LOD_BIAS = 0.0;
 
 void main()
 {
-    vec2 texcoordInPixels = texUVOut * srcPixels;
-    vec2 centerCoord = floor(texcoordInPixels) + vec2(0.5, 0.5);
-    vec2 distFromCenter = abs(centerCoord - texcoordInPixels);
-
-    float Y = max(distFromCenter.x, distFromCenter.y);
-    Y = Y * Y;
-    float YY = Y * Y;
-    float YYY = YY * Y;
-
-    float LineWeight = YY - 2.7 * YYY;
-    LineWeight = 1.0 - BORDERMULT * LineWeight;
-
-    FRAGCOLOR = vec4(TEXTURE(TEX, texUVOut).rgb * LineWeight, 1.0);
+    // 1 - BORDERMULT * (Y^4 - 2.7 Y^6), Y = Chebyshev distance to the centre
+    float lineWeight = TEXTURE(IMAGE, texUVOut * srcPixels, MASK_LOD_BIAS).r * MASK_SCALE;
+    FRAGCOLOR = vec4(TEXTURE(TEX, texUVOut).rgb * lineWeight, 1.0);
 }

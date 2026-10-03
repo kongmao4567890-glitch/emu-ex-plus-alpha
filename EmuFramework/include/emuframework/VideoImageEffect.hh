@@ -136,6 +136,11 @@ public:
 		// over the pixel's area evens them out. Not for patterns laid on the
 		// screen's own pixels (an aperture-grille mask), which it would blur.
 		bool supersample{};
+		// The image is a pattern tile, one per source pixel: sampled with
+		// REPEAT and trilinear mipmaps so the GPU averages it over each screen
+		// pixel's footprint -- the way the overlay LCD grid stays even at any
+		// scale. Needs a power-of-two image.
+		bool imageTiled{};
 	};
 
 	// The passes of one effect, run in order. Each pass reads the previous

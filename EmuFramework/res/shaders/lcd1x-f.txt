@@ -7,6 +7,13 @@
  * NDS screen's scale factor to find native pixels; here the source is always
  * native, so pixel coordinates are simply texUVOut * srcPixels. Runs at
  * display resolution so the sine grid is evaluated per screen pixel.
+ *
+ * The pattern comes from a mipmapped texture tile (tools/gen-filter-masks.py)
+ * instead of being evaluated per screen pixel. A phone puts 3.6-4.8 screen
+ * pixels on a source pixel; point-sampling a per-source-pixel pattern there
+ * lands neighbouring cells at different phases and they come out visibly
+ * different. Trilinear filtering averages the tile over each screen pixel's
+ * footprint, as with the overlay LCD grid, so every cell looks the same.
  */
 #ifdef GL_ES
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -16,26 +23,28 @@ precision mediump float;
 #endif
 #endif
 
+// Full precision where the GPU has it: at mediump (fp16 on many mobile GPUs)
+// a coordinate across a 1440-pixel target is only good to about a third of a
+// screen pixel, enough to make a per-source-pixel pattern visibly uneven.
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 in mediump vec2 texUVOut;
+#else
+in highp vec2 texUVOut;
+#endif
 uniform vec2 srcPixels;
-
-#ifndef BRIGHTEN_SCANLINES
-#define BRIGHTEN_SCANLINES 16.0
-#endif
-#ifndef BRIGHTEN_LCD
-#define BRIGHTEN_LCD 4.0
-#endif
-
-#define PI 3.141592654
-
-const float INV_BRIGHTEN_SCANLINES_INC = 1.0 / (BRIGHTEN_SCANLINES + 1.0);
-const float INV_BRIGHTEN_LCD_INC = 1.0 / (BRIGHTEN_LCD + 1.0);
+// Pattern tile, one per source pixel, sampled with REPEAT and trilinear
+// mipmaps; values are stored halved (tools/gen-filter-masks.py, MASK_SCALE)
+uniform sampler2D IMAGE;
+const float MASK_SCALE = 2.0;
+// The GPU's own level of detail, as the overlay LCD grid is drawn: every
+// cell comes out the same (a few levels apart at 4.8 screen pixels per
+// cell). A negative bias would keep more contrast but brings the
+// cell-to-cell beat back (-0.5 lets it reach a quarter of per-pixel
+// sampling, -1.0 all of the plain area average's).
+const float MASK_LOD_BIAS = 0.0;
 
 void main()
 {
-    // the 0.25 pixel offset puts the dark lines between pixels
-    vec2 angle = 2.0 * PI * (texUVOut * srcPixels - 0.25);
-    float yfactor = (BRIGHTEN_SCANLINES + sin(angle.y)) * INV_BRIGHTEN_SCANLINES_INC;
-    float xfactor = (BRIGHTEN_LCD + sin(angle.x)) * INV_BRIGHTEN_LCD_INC;
-    FRAGCOLOR = vec4(yfactor * xfactor * TEXTURE(TEX, texUVOut).rgb, 1.0);
+    float mask = TEXTURE(IMAGE, texUVOut * srcPixels, MASK_LOD_BIAS).r * MASK_SCALE;
+    FRAGCOLOR = vec4(TEXTURE(TEX, texUVOut).rgb * mask, 1.0);
 }

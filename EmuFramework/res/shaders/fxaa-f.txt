@@ -68,7 +68,14 @@ precision mediump float;
 #endif
 #endif
 
+// Full precision where the GPU has it: at mediump (fp16 on many mobile GPUs)
+// a coordinate across a 1440-pixel target is only good to about a third of a
+// screen pixel, enough to make a per-source-pixel pattern visibly uneven.
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 in mediump vec2 texUVOut;
+#else
+in highp vec2 texUVOut;
+#endif
 uniform vec2 srcPixels;
 
 // FXAA_PRESET 6

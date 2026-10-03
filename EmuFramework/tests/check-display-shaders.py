@@ -73,6 +73,7 @@ read = bind(GL, 'glReadPixels', None, I, I, I, I, U, U, P)
 error = bind(GL, 'glGetError', U)
 delete_shader = bind(GL, 'glDeleteShader', None, U)
 delete_program = bind(GL, 'glDeleteProgram', None, U)
+generate_mipmap = bind(GL, 'glGenerateMipmap', None, U)
 
 SHADERS = Path(__file__).resolve().parents[1] / 'res' / 'shaders'
 SOURCE_SIZES = (16, 32)
@@ -81,10 +82,11 @@ TEXTURE_2D, RGBA, UBYTE, FRAMEBUFFER = 0x0DE1, 0x1908, 0x1401, 0x8D40
 ORIG_UNIT, FEEDBACK_UNIT, IMAGE_UNIT, PASS_UNIT0 = 1, 2, 3, 4
 
 
-def p(f, d='', scale=(1, 1), linear=False, feedback=False, image=None, v='filter-v.txt'):
+def p(f, d='', scale=(1, 1), linear=False, feedback=False, image=None, v='filter-v.txt', tiled=False):
     """One EffectDesc. scale='display' for a pass that follows the display,
-    which the test stands in for with 3x its input."""
-    return dict(f=f, d=d, scale=scale, linear=linear, feedback=feedback, image=image, v=v)
+    which the test stands in for with 3x its input. tiled: the image is a
+    pattern tile sampled with REPEAT and trilinear mipmaps (imageTiled)."""
+    return dict(f=f, d=d, scale=scale, linear=linear, feedback=feedback, image=image, v=v, tiled=tiled)
 
 
 D = 'display'
@@ -106,15 +108,15 @@ FILTERS = [
     ('lcd-grid', [p('lcd-grid-f.txt', '', (4, 4))]),
     ('pixel-grid', [p('pixel-grid-f.txt', '', (3, 3))]),
     ('composite', [p('composite-f.txt', '', D)]),
-    ('dot', [p('dot-f.txt', '', D)]),
-    ('dot diagonal', [p('dot-f.txt', '#define DOT_DIAGONAL\n', D)]),
-    ('dot cross', [p('dot-f.txt', '#define DOT_CROSS\n', D)]),
+    ('dot', [p('dot-f.txt', '', D, image='dot-mask.png', tiled=True)]),
+    ('dot diagonal', [p('dot-f.txt', '#define DOT_DIAGONAL\n', D, image='dot-diagonal-mask.png', tiled=True)]),
+    ('dot cross', [p('dot-f.txt', '#define DOT_CROSS\n', D, image='dot-cross-mask.png', tiled=True)]),
     ('hq4x', [p('hq4x-f.txt', '', D)]),
     ('cartoon', [p('cartoon-f.txt', '', D)]),
     ('aa', [p('aa-f.txt', '', D)]),
     ('quilez', [p('quilez-f.txt', '', D)]),
-    ('zfast-lcd', [p('zfast-lcd-f.txt', '', D)]),
-    ('lcd1x', [p('lcd1x-f.txt', '', D)]),
+    ('zfast-lcd', [p('zfast-lcd-f.txt', '', D, image='zfast-lcd-mask.png', tiled=True)]),
+    ('lcd1x', [p('lcd1x-f.txt', '', D, image='lcd1x-mask.png', tiled=True)]),
     ('bloom', [p('bloom-f.txt', '', D)]),
     ('crt-hyllian', [p('crt-hyllian-f.txt', '', D)]),
     ('ddt', [p('ddt-f.txt', '', D)]),
@@ -134,7 +136,7 @@ FILTERS = [
     ('film-grain', [p('film-grain-f.txt', '', D)]),
     ('lut trinitron rgb', [p('lut-f.txt', image='lut-trinitron-rgb.png')]),
     ('lut trinitron composite', [p('lut-f.txt', image='lut-trinitron-composite.png')]),
-    ('scanlines-abs', [p('scanlines-abs-f.txt', '', D)]),
+    ('scanlines-abs', [p('scanlines-abs-f.txt', '', D, image='scanlines-abs-mask.png', tiled=True)]),
     ('fxaa', [p('fxaa-f.txt')]),
     ('bicubic', BICUBIC('(1.0/3.0)', '(1.0/3.0)')),
     ('catmull-rom', BICUBIC('0.0', '0.5')),
@@ -314,6 +316,11 @@ class Chain:
             if d['image']:
                 pixels, (w, h) = read_png(SHADERS / d['image'])
                 image = texture(w, h, (C.c_ubyte * len(pixels)).from_buffer_copy(pixels), True)
+                if d['tiled']:
+                    for key in (0x2802, 0x2803):
+                        texture_parameter(TEXTURE_2D, key, 0x2901)  # REPEAT
+                    texture_parameter(TEXTURE_2D, 0x2801, 0x2703)  # LINEAR_MIPMAP_LINEAR
+                    generate_mipmap(TEXTURE_2D)
             self.passes.append(dict(desc=d, prog=prog, image=image))
 
     def run(self, pixels, size, frames):
