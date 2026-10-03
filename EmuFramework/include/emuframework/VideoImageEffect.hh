@@ -128,6 +128,14 @@ public:
 		// An image under shaders/ the pass reads as IMAGE (a colour lookup
 		// table, a bezel).
 		const char *imageFilename{};
+		// Last pass that follows the display only: render it at twice the
+		// display size and let the linear-filtered draw average each 2x2 block.
+		// A pattern built per source pixel (dots, LCD cells, scanlines) lands
+		// 3.6 or 4.8 screen pixels apart on a phone; sampled once per screen
+		// pixel, neighbouring dots then come out visibly different. Averaging
+		// over the pixel's area evens them out. Not for patterns laid on the
+		// screen's own pixels (an aperture-grille mask), which it would blur.
+		bool supersample{};
 	};
 
 	// The passes of one effect, run in order. Each pass reads the previous
@@ -171,6 +179,7 @@ private:
 		bool scaleToDisplay{};
 		bool linearOutput{};
 		bool feedback{};
+		bool supersample{};
 		bool clearHistory{};
 		bool usesOrig{};
 		bool usesFeedback{};
@@ -193,8 +202,10 @@ private:
 	PixelFormat format;
 	Gfx::ColorSpace colorSpace{Gfx::ColorSpace::LINEAR};
 	Gfx::TextureSamplerConfig outputSamplerConf{};
+	bool supersampled{};
 
 	bool followsDisplay() const;
+	Gfx::TextureSamplerConfig outputSampler() const;
 	void updateSizes();
 	void initRenderTargets(Gfx::Renderer &r);
 	void updateProgramUniforms(Pass &);

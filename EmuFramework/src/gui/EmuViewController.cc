@@ -205,6 +205,9 @@ void EmuViewController::showEmulationView()
 		return;
 	viewStack.top().onHide();
 	showingEmulation = true;
+	// Back in the game from the menu (showUI turned the preview strip on):
+	// the game owns the whole window again.
+	previewMode_ = false;
 	emuView.window().configureFrameClock(app().frameClockSource, FrameClockUsage::fixedRate);
 	configureWindowForEmulation(emuView.window(), true);
 	if(emuView.window() != inputView.window())
@@ -232,7 +235,10 @@ void EmuViewController::showMenuView(bool updateTopView)
 
 void EmuViewController::placeEmuViews()
 {
-	if(previewMode_ && previewDisplayRect_.xSize() > 0)
+	// The preview strip only exists under the game list. While the game itself
+	// is showing, a stale preview flag would keep laying it out in the strip --
+	// after a rotation that is the old portrait-width rect, pinned to one side.
+	if(previewMode_ && !showingEmulation && previewDisplayRect_.xSize() > 0)
 	{
 		emuView.setViewRect(previewDisplayRect_, previewDisplayRect_);
 	}
