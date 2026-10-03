@@ -40,8 +40,7 @@ constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-sca
 constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n", true};
 
-constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}, false, {}, true,
-	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}, false, {}, true};
 
 constexpr VideoImageEffect::EffectDesc apertureGrilleDesc{"filter-v.txt", "aperture-grille-f.txt", {3, 3}, false, {}, true};
 
@@ -74,20 +73,20 @@ constexpr VideoImageEffect::EffectDesc crtGeomCurvedDesc{"crt-geom-v.txt", "crt-
 // From the DraStic / PPSSPP shader pack. All of them work per screen pixel --
 // soft dots, LCD grids, edge-directed smoothing evaluated at sub-texel offsets
 // -- so they follow the display rather than a fixed multiple of the source.
-constexpr VideoImageEffect::EffectDesc dotDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, {}, true,
-	false, false, nullptr, true};
-constexpr VideoImageEffect::EffectDesc dotDiagonalDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_DIAGONAL\n", true,
-	false, false, nullptr, true};
-constexpr VideoImageEffect::EffectDesc dotCrossDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_CROSS\n", true,
-	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc dotDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "dot-f.txt", .scale = {3, 3},
+	.scaleToDisplay = true, .imageFilename = "dot-mask.png", .imageTiled = true};
+constexpr VideoImageEffect::EffectDesc dotDiagonalDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "dot-f.txt", .scale = {3, 3}, .fragmentDefines = "#define DOT_DIAGONAL\n",
+	.scaleToDisplay = true, .imageFilename = "dot-diagonal-mask.png", .imageTiled = true};
+constexpr VideoImageEffect::EffectDesc dotCrossDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "dot-f.txt", .scale = {3, 3}, .fragmentDefines = "#define DOT_CROSS\n",
+	.scaleToDisplay = true, .imageFilename = "dot-cross-mask.png", .imageTiled = true};
 constexpr VideoImageEffect::EffectDesc hq4xSmoothDesc{"filter-v.txt", "hq4x-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc cartoonDesc{"filter-v.txt", "cartoon-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc aaDesc{"filter-v.txt", "aa-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc quilezDesc{"filter-v.txt", "quilez-f.txt", {3, 3}, false, {}, true};
-constexpr VideoImageEffect::EffectDesc zfastLcdDesc{"filter-v.txt", "zfast-lcd-f.txt", {3, 3}, false, {}, true,
-	false, false, nullptr, true};
-constexpr VideoImageEffect::EffectDesc lcd1xDesc{"filter-v.txt", "lcd1x-f.txt", {3, 3}, false, {}, true,
-	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc zfastLcdDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "zfast-lcd-f.txt", .scale = {3, 3},
+	.scaleToDisplay = true, .imageFilename = "zfast-lcd-mask.png", .imageTiled = true};
+constexpr VideoImageEffect::EffectDesc lcd1xDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "lcd1x-f.txt", .scale = {3, 3},
+	.scaleToDisplay = true, .imageFilename = "lcd1x-mask.png", .imageTiled = true};
 constexpr VideoImageEffect::EffectDesc bloomDesc{"filter-v.txt", "bloom-f.txt", {3, 3}, false, {}, true};
 
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
@@ -117,8 +116,8 @@ constexpr VideoImageEffect::EffectDesc lutTrinitronRgbDesc{"filter-v.txt", "lut-
 	false, false, "lut-trinitron-rgb.png"};
 constexpr VideoImageEffect::EffectDesc lutTrinitronCompositeDesc{"filter-v.txt", "lut-f.txt", {1, 1}, false, {}, false,
 	false, false, "lut-trinitron-composite.png"};
-constexpr VideoImageEffect::EffectDesc scanlinesAbsDesc{"filter-v.txt", "scanlines-abs-f.txt", {3, 3}, false, {}, true,
-	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc scanlinesAbsDesc{.vShaderFilename = "filter-v.txt", .fShaderFilename = "scanlines-abs-f.txt", .scale = {3, 3},
+	.scaleToDisplay = true, .imageFilename = "scanlines-abs-mask.png", .imageTiled = true};
 // FXAA looks for jagged edges in the picture itself, so it works on the
 // source pixels and leaves the upscale to the display filter.
 constexpr VideoImageEffect::EffectDesc fxaaDesc{"filter-v.txt", "fxaa-f.txt", {1, 1}};
@@ -491,7 +490,18 @@ void VideoImageEffect::compile(Gfx::Renderer &r, ChainDesc desc)
 				auto img = reader.loadAsset(IG::format<FS::PathString>("shaders/{}", d.imageFilename).c_str(),
 					{.premultiplyAlpha = false});
 				if(img)
-					p.image = r.makeTexture(img, Gfx::SamplerConfigs::noMipClamp, false);
+				{
+					if(d.imageTiled)
+					{
+						Gfx::TextureSamplerConfig conf{.debugLabel = "EffectPatternTile"};
+						conf.setWrapMode(Gfx::WrapMode::REPEAT);
+						p.image = r.makeTexture(img, conf, true);
+					}
+					else
+					{
+						p.image = r.makeTexture(img, Gfx::SamplerConfigs::noMipClamp, false);
+					}
+				}
 				else
 					log.error("error loading effect image:{}", d.imageFilename);
 			}

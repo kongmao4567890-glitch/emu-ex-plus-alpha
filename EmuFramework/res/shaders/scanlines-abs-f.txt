@@ -3,13 +3,13 @@
     An ultra light scanline shader
     by RiskyJumps
 	license: public domain
-*/
-
-/* Ported to EmuFramework's shader format from ReShade's scanlines-abs.fx.
- * Options are fixed at their defaults (amplitude 1.25, phase 0, line blacks 0,
- * line whites 1). texture_sizeY, the number of game lines (240 by default in
- * the original), is srcPixels.y, so there is one dark band between each pair
- * of source lines. Runs at display resolution.
+ *
+ * The pattern comes from a mipmapped texture tile (tools/gen-filter-masks.py)
+ * instead of being evaluated per screen pixel. A phone puts 3.6-4.8 screen
+ * pixels on a source pixel; point-sampling a per-source-pixel pattern there
+ * lands neighbouring cells at different phases and they come out visibly
+ * different. Trilinear filtering averages the tile over each screen pixel's
+ * footprint, as with the overlay LCD grid, so every cell looks the same.
  */
 #ifdef GL_ES
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -19,32 +19,28 @@ precision mediump float;
 #endif
 #endif
 
+// Full precision where the GPU has it: at mediump (fp16 on many mobile GPUs)
+// a coordinate across a 1440-pixel target is only good to about a third of a
+// screen pixel, enough to make a per-source-pixel pattern visibly uneven.
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
 in mediump vec2 texUVOut;
+#else
+in highp vec2 texUVOut;
+#endif
 uniform vec2 srcPixels;
-
-const float amp = 1.25;         // Amplitude, 0.0 - 2.0
-const float phase = 0.0;        // Phase, 0.0 - 2.0
-const float lines_black = 0.0;  // Lines Blacks, 0.0 - 1.0
-const float lines_white = 1.0;  // Lines Whites, 0.0 - 2.0
-
-#define freq             0.500000
-#define offset           0.000000
-#define pi               3.141592654
+// Pattern tile, one per source pixel, sampled with REPEAT and trilinear
+// mipmaps; values are stored halved (tools/gen-filter-masks.py, MASK_SCALE)
+uniform sampler2D IMAGE;
+const float MASK_SCALE = 2.0;
+// Trilinear filtering at the GPU's own level of detail blurs the tile over
+// about two screen pixels: perfectly even, but the pattern loses a quarter of
+// its contrast. Half a level sharper keeps ~90% of it and still cuts the
+// cell-to-cell variation to about a quarter of per-pixel sampling.
+const float MASK_LOD_BIAS = -0.5;
 
 void main()
 {
-	vec3 color = TEXTURE(TEX, texUVOut).xyz;
-
-	float lines;
-
-	float omega = 2.0 * pi * freq;  // Angular frequency
-	float angle = texUVOut.y * omega * srcPixels.y + phase;
-
-	lines = sin(angle);
-	lines *= amp;
-	lines += offset;
-	lines = abs(lines) * (lines_white - lines_black) + lines_black;
-	color *= lines;
-
-	FRAGCOLOR = vec4(color, 1.0);
+    // |sin(pi * line)| * amp, amp 1.25: dark between lines, a little gain on them
+    float lines = TEXTURE(IMAGE, texUVOut * srcPixels, MASK_LOD_BIAS).r * MASK_SCALE;
+    FRAGCOLOR = vec4(TEXTURE(TEX, texUVOut).rgb * lines, 1.0);
 }
