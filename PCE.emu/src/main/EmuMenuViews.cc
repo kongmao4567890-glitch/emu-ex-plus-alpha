@@ -44,7 +44,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	BoolMenuItem arcadeCard
 	{
-		"Arcade Card", attachParams(),
+		"街机卡", attachParams(),
 		(bool)system().optionArcadeCard,
 		[this](BoolMenuItem &item, const Input::Event &e)
 		{
@@ -178,7 +178,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		biosMenuEntryStr(system().sysCardPath), attachParams(),
 		[this](Input::Event e)
 		{
-			pushAndShow(makeViewWithName<DataFileSelectView<>>("System Card",
+			pushAndShow(makeViewWithName<DataFileSelectView<>>("系统卡",
 				app().validSearchPath(FS::dirnameUri(system().sysCardPath)),
 				[this](CStringView path, FS::file_type type)
 				{
@@ -192,7 +192,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string biosMenuEntryStr(std::string_view path) const
 	{
-		return std::format("System Card: {}", appContext().fileUriDisplayName(path));
+		return std::format("系统卡：{}", appContext().fileUriDisplayName(path));
 	}
 
 public:
@@ -392,7 +392,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 				"自定义", attachParams(),
 				[=, this](Input::Event e)
 				{
-					pushAndShowNewCollectValueRangeInputView<int, 0, 200>(attachParams(), e, "Input 0 to 200", "",
+					pushAndShowNewCollectValueRangeInputView<int, 0, 200>(attachParams(), e, "输入 0 到 200", "",
 						[=, this](CollectTextInputView&, auto val)
 						{
 							system().setVolume(type, val);

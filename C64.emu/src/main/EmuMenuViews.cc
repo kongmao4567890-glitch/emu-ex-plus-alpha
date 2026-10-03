@@ -160,7 +160,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 		return [=, this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 0, max>(attachParams(), e,
-			max == 200 ? "Input 0 to 200" : "Input 0 to 400", "",
+			max == 200 ? "输入 0 到 200" : "输入 0 到 400", "",
 			[=, this](CollectTextInputView&, auto val)
 			{
 				val *= 10;
@@ -177,7 +177,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 		{"饱和度", system().colorSettingAsString(ColorSetting::Saturation), attachParams(), colorSettingDel(ColorSetting::Saturation)},
 		{"对比度",   system().colorSettingAsString(ColorSetting::Contrast),   attachParams(), colorSettingDel(ColorSetting::Contrast)},
 		{"亮度", system().colorSettingAsString(ColorSetting::Brightness), attachParams(), colorSettingDel(ColorSetting::Brightness)},
-		{"Gamma",      system().colorSettingAsString(ColorSetting::Gamma),      attachParams(), colorSettingDel<400>(ColorSetting::Gamma)},
+		{"伽马",      system().colorSettingAsString(ColorSetting::Gamma),      attachParams(), colorSettingDel<400>(ColorSetting::Gamma)},
 		{"色调",       system().colorSettingAsString(ColorSetting::Tint),       attachParams(), colorSettingDel(ColorSetting::Tint)}
 	};
 
@@ -347,7 +347,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 					if(type == FS::file_type::none && sysFilePath.size() > 1)
 					{
 						system().setSystemFilesPath(path, type);
-						app().postMessage(5, false, std::format("Using fallback paths:\n{}\n{}", sysFilePath[1], sysFilePath[2]));
+						app().postMessage(5, false, std::format("正在使用备用路径：\n{}\n{}", sysFilePath[1], sysFilePath[2]));
 					}
 					else
 					{
@@ -471,7 +471,7 @@ private:
 			system().plugin.datasette_control(0, DATASETTE_CONTROL_RESET);
 			updateTapeCounter();
 			view.place();
-			app().postMessage("Tape reset");
+			app().postMessage("磁带已重置");
 		}
 	};
 
@@ -484,7 +484,7 @@ private:
 			system().plugin.datasette_control(0, DATASETTE_CONTROL_RESET_COUNTER);
 			updateTapeCounter();
 			view.place();
-			app().postMessage("Tape counter reset");
+			app().postMessage("磁带计数器已归零");
 		}
 	};
 
@@ -523,7 +523,7 @@ private:
 	void updateTapeText()
 	{
 		auto name = system().plugin.tape_get_file_name(0);
-		tapeSlot.setName(std::format("Tape: {}", name ? appContext().fileUriDisplayName(name) : ""));
+		tapeSlot.setName(std::format("磁带：{}", name ? appContext().fileUriDisplayName(name) : ""));
 		datasetteControls.setActive(name);
 	}
 
@@ -562,7 +562,7 @@ private:
 			auto name = system().plugin.tape_get_file_name(0);
 			if(name && strlen(name))
 			{
-				auto multiChoiceView = makeViewWithName<TextTableView>("Tape Drive", std::size(insertEjectMenuStr));
+				auto multiChoiceView = makeViewWithName<TextTableView>("磁带机", std::size(insertEjectMenuStr));
 				multiChoiceView->appendItem(insertEjectMenuStr[0],
 					[this](const Input::Event& e)
 					{
@@ -587,7 +587,7 @@ private:
 
 	TextMenuItem datasetteControls
 	{
-		"Datasette Controls", attachParams(),
+		"磁带机控制", attachParams(),
 		[this](TextMenuItem& item, const Input::Event& e)
 		{
 			if(!item.active())
@@ -599,7 +599,7 @@ private:
 	void updateROMText()
 	{
 		auto name = system().plugin.cartridge_get_file_name(system().plugin.cart_getid_slotmain());
-		romSlot.setName(std::format("ROM: {}", name ? appContext().fileUriDisplayName(name) : ""));
+		romSlot.setName(std::format("卡带 ROM：{}", name ? appContext().fileUriDisplayName(name) : ""));
 	}
 
 public:
@@ -635,7 +635,7 @@ private:
 			auto cartFilename = system().plugin.cartridge_get_file_name(system().plugin.cart_getid_slotmain());
 			if(cartFilename && strlen(cartFilename))
 			{
-				auto multiChoiceView = makeViewWithName<TextTableView>("Cartridge Slot", std::size(insertEjectMenuStr));
+				auto multiChoiceView = makeViewWithName<TextTableView>("卡带插槽", std::size(insertEjectMenuStr));
 				multiChoiceView->appendItem(insertEjectMenuStr[0],
 					[this](const Input::Event& e)
 					{
@@ -694,7 +694,7 @@ public:
 		auto name = system().plugin.file_system_get_disk_name(slot+8, 0);
 		if(name && strlen(name))
 		{
-			auto multiChoiceView = makeViewWithName<TextTableView>("Disk Drive", std::size(insertEjectMenuStr));
+			auto multiChoiceView = makeViewWithName<TextTableView>("磁盘驱动器", std::size(insertEjectMenuStr));
 			multiChoiceView->appendItem(insertEjectMenuStr[0],
 				[this, slot](const Input::Event& e)
 				{
@@ -849,7 +849,7 @@ class Vic20MemoryExpansionsView : public TableView, public MainAppHelper
 
 	BoolMenuItem block0
 	{
-		"Block 0 (3KB @ $0400-$0FFF)", attachParams(),
+		"块 0（3KB @ $0400-$0FFF）", attachParams(),
 		(bool)system().intResource("RamBlock0"),
 		[this](BoolMenuItem &item)
 		{
@@ -859,7 +859,7 @@ class Vic20MemoryExpansionsView : public TableView, public MainAppHelper
 
 	BoolMenuItem block1
 	{
-		"Block 1 (8KB @ $2000-$3FFF)", attachParams(),
+		"块 1（8KB @ $2000-$3FFF）", attachParams(),
 		(bool)system().intResource("RamBlock1"),
 		[this](BoolMenuItem &item)
 		{
@@ -869,7 +869,7 @@ class Vic20MemoryExpansionsView : public TableView, public MainAppHelper
 
 	BoolMenuItem block2
 	{
-		"Block 2 (8KB @ $4000-$5FFF)", attachParams(),
+		"块 2（8KB @ $4000-$5FFF）", attachParams(),
 		(bool)system().intResource("RamBlock2"),
 		[this](BoolMenuItem &item)
 		{
@@ -879,7 +879,7 @@ class Vic20MemoryExpansionsView : public TableView, public MainAppHelper
 
 	BoolMenuItem block3
 	{
-		"Block 3 (8KB @ $6000-$7FFF)", attachParams(),
+		"块 3（8KB @ $6000-$7FFF）", attachParams(),
 		(bool)system().intResource("RamBlock3"),
 		[this](BoolMenuItem &item)
 		{
@@ -889,7 +889,7 @@ class Vic20MemoryExpansionsView : public TableView, public MainAppHelper
 
 	BoolMenuItem block5
 	{
-		"Block 5 (8KB @ $A000-$BFFF)", attachParams(),
+		"块 5（8KB @ $A000-$BFFF）", attachParams(),
 		(bool)system().intResource("RamBlock5"),
 		[this](BoolMenuItem &item)
 		{
@@ -930,7 +930,7 @@ class MachineOptionView : public TableView, public MainAppHelper
 
 	TextMenuItem vic20MemExpansions
 	{
-		"Memory Expansions", attachParams(),
+		"内存扩展", attachParams(),
 		[this](const Input::Event& e)
 		{
 			pushAndShow(makeView<Vic20MemoryExpansionsView>(), e);
@@ -1111,7 +1111,7 @@ class CustomSystemActionsView : public SystemActionsView, public MainAppHelper
 
 	TextMenuItem options
 	{
-		"Machine Options", attachParams(),
+		"机型选项", attachParams(),
 		[this](const Input::Event& e)
 		{
 			if(system().hasContent())
@@ -1366,7 +1366,7 @@ class CustomMainMenuView : public MainMenuView, public MainAppHelper
 					{
 						if(!strlen(str))
 						{
-							app().postMessage(true, "Name can't be blank");
+							app().postMessage(true, "名称不能为空");
 							return true;
 						}
 						newMediaName = str;
@@ -1399,7 +1399,7 @@ class CustomMainMenuView : public MainMenuView, public MainAppHelper
 							});
 						view.dismiss(false);
 						app().pushAndShowModalView(std::move(fPicker));
-						app().postMessage("Set directory to save disk");
+						app().postMessage("请选择保存磁盘的文件夹");
 					}
 					else
 					{
@@ -1436,7 +1436,7 @@ class CustomMainMenuView : public MainMenuView, public MainAppHelper
 		item.emplace_back(&loadNoAutostart);
 		item.emplace_back(&startWithBlankDisk);
 		item.emplace_back(&startWithBlankTape);
-		systemPlugin.setName(std::format("System: {}", VicePlugin::systemName(system().currSystem)));
+		systemPlugin.setName(std::format("机型：{}", VicePlugin::systemName(system().currSystem)));
 		item.emplace_back(&systemPlugin);
 		loadStandardItems();
 	}

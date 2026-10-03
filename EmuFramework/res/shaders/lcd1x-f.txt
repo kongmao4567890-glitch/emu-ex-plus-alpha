@@ -1,0 +1,41 @@
+/* lcd1x - Simple LCD 'scanline' shader, based on lcd3x
+ *
+ * Original code by Gigaherz, released into the public domain.
+ * 'Ported' to DraStic format by jdgleaver (GPL-2.0-or-later).
+ *
+ * Ported to EmuFramework's shader format: the DraStic version divides by the
+ * NDS screen's scale factor to find native pixels; here the source is always
+ * native, so pixel coordinates are simply texUVOut * srcPixels. Runs at
+ * display resolution so the sine grid is evaluated per screen pixel.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+#ifndef BRIGHTEN_SCANLINES
+#define BRIGHTEN_SCANLINES 16.0
+#endif
+#ifndef BRIGHTEN_LCD
+#define BRIGHTEN_LCD 4.0
+#endif
+
+#define PI 3.141592654
+
+const float INV_BRIGHTEN_SCANLINES_INC = 1.0 / (BRIGHTEN_SCANLINES + 1.0);
+const float INV_BRIGHTEN_LCD_INC = 1.0 / (BRIGHTEN_LCD + 1.0);
+
+void main()
+{
+    // the 0.25 pixel offset puts the dark lines between pixels
+    vec2 angle = 2.0 * PI * (texUVOut * srcPixels - 0.25);
+    float yfactor = (BRIGHTEN_SCANLINES + sin(angle.y)) * INV_BRIGHTEN_SCANLINES_INC;
+    float xfactor = (BRIGHTEN_LCD + sin(angle.x)) * INV_BRIGHTEN_LCD_INC;
+    FRAGCOLOR = vec4(yfactor * xfactor * TEXTURE(TEX, texUVOut).rgb, 1.0);
+}

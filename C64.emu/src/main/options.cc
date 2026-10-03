@@ -85,7 +85,7 @@ void C64System::onOptionsLoaded()
 	plugin = loadVicePlugin(currSystem, appContext().libPath().data());
 	if(!plugin)
 	{
-		throw std::runtime_error(std::format("Error loading plugin for system {}: {}",
+		throw std::runtime_error(std::format("加载 {} 机型插件失败：{}",
 			VicePlugin::systemName(currSystem), lastOpenSharedLibraryError()));
 	}
 	plugin.init();

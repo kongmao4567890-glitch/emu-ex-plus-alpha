@@ -106,7 +106,11 @@ export struct VideoLineRange
 
 export bool hasCDExtension(std::string_view name)
 {
-	return endsWithAnyCaseless(name, ".toc", ".cue", ".ccd", ".chd", ".m3u");
+	// The first five carry a track table of their own. The rest are bare
+	// images holding nothing but sector data, opened as a single data track
+	// by CDAccess_Image::ImageOpenBinary.
+	return endsWithAnyCaseless(name, ".toc", ".cue", ".ccd", ".chd", ".m3u",
+		".iso", ".img", ".bin", ".mdf");
 }
 
 extern "C++" class CheatCode

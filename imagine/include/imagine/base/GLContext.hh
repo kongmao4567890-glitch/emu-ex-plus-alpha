@@ -191,7 +191,7 @@ public:
 			if(config)
 				return *config;
 		}
-		throw std::runtime_error("Error finding a GL configuration");
+		throw std::runtime_error("找不到可用的 GL 配置");
 	}
 
 	static bool loadSymbol(Pointer auto &symPtr, const char *name)

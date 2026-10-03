@@ -304,6 +304,9 @@ public:
 				btn.key.flags.turbo = item.flipBoolValue(*this);
 				key.set2ndName(app().inputManager.toString(btn.key));
 				key.place2nd();
+				// The rate row appears and disappears with the switch
+				reloadItems();
+				place();
 				onChange.callSafe();
 			}
 		},
@@ -317,6 +320,33 @@ public:
 				key.set2ndName(app().inputManager.toString(btn.key));
 				key.place2nd();
 				onChange.callSafe();
+			}
+		},
+		// The rate lives on the one TurboInput every turbo key runs through, so
+		// it is the same value the input settings show. It is repeated here
+		// because this is where turbo gets switched on for an on-screen button,
+		// and nobody using the on-screen pad would go looking for it under the
+		// key/gamepad settings.
+		turboRateItem
+		{
+			{"30 次/秒", attach, MenuItem::Config{.id = 2}},
+			{"20 次/秒", attach, MenuItem::Config{.id = 3}},
+			{"15 次/秒", attach, MenuItem::Config{.id = 4}},
+			{"10 次/秒", attach, MenuItem::Config{.id = 6}},
+			{"7.5 次/秒", attach, MenuItem::Config{.id = 8}},
+			{"5 次/秒", attach, MenuItem::Config{.id = 12}},
+		},
+		turboRate
+		{
+			"连发速度（全局）", attach,
+			MenuId{},
+			turboRateItem,
+			MultiChoiceMenuItem::Config
+			{
+				.defaultItemOnSelect = [this](TextMenuItem &item)
+				{
+					app().inputManager.turboActions.frames = item.id;
+				}
 			}
 		},
 		remove
@@ -338,6 +368,9 @@ public:
 			}
 		}
 	{
+		// No view overload: nothing is placed yet, and TableView::place() will
+		// lay the item out with the rest.
+		turboRate.setSelected(MenuId{app().inputManager.turboActions.frames});
 		reloadItems();
 	}
 
@@ -349,6 +382,8 @@ private:
 	DualTextMenuItem key;
 	BoolMenuItem turbo;
 	BoolMenuItem toggle;
+	TextMenuItem turboRateItem[6];
+	MultiChoiceMenuItem turboRate;
 	TextMenuItem remove;
 	std::vector<MenuItem*> item;
 
@@ -359,6 +394,8 @@ private:
 		if(!btn.key.flags.appCode)
 		{
 			item.emplace_back(&turbo);
+			if(btn.key.flags.turbo)
+				item.emplace_back(&turboRate);
 			item.emplace_back(&toggle);
 		}
 		item.emplace_back(&remove);
@@ -455,12 +492,12 @@ public:
 		},
 		staggerItems
 		{
-			{"-0.75x V", attach, {.id = 0}},
-			{"-0.5x V",  attach, {.id = 1}},
-			{"0",        attach, {.id = 2}},
-			{"0.5x V",   attach, {.id = 3}},
-			{"0.75x V",  attach, {.id = 4}},
-			{"1x H&V",   attach, {.id = 5}},
+			{"竖 -0.75x",  attach, {.id = 0}},
+			{"竖 -0.5x",   attach, {.id = 1}},
+			{"0",          attach, {.id = 2}},
+			{"竖 0.5x",    attach, {.id = 3}},
+			{"竖 0.75x",   attach, {.id = 4}},
+			{"横竖各 1x",  attach, {.id = 5}},
 		},
 		stagger
 		{
@@ -805,7 +842,7 @@ TouchConfigView::TouchConfigView(ViewAttachParams attach, VController &vCtrl):
 		{"自定义", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<float, 3, 30>(attachParams(), e, "Input 3.0 to 30.0", "",
+				pushAndShowNewCollectValueRangeInputView<float, 3, 30>(attachParams(), e, "输入 3.0 到 30.0", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						int scaledIntVal = val * 100.0;

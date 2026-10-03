@@ -1,0 +1,63 @@
+/* Cartoon shader
+ *
+ * Copyright (C) 2006 guest(r) - guest.r@gmail.com
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 2 of the License, or (at your option)
+ * any later version.
+ *
+ * As bundled with PPSSPP and DraStic (cartoon.dsd). Ported to EmuFramework's
+ * shader format: the 0.8 texel neighbour offsets from the original vertex
+ * shader are computed here, u_texelDelta -> 1.0 / srcPixels,
+ * sampler0/texture2D -> TEX/TEXTURE. Posterises the colours and darkens edges
+ * into outlines.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+const float bb = 0.5; // effects black border sensitivity; from 0.0 to 1.0
+
+void main()
+{
+    vec2 texel = 0.8 / srcPixels;
+    vec2 dg1 = vec2(texel.x, texel.y);
+    vec2 dg2 = vec2(-texel.x, texel.y);
+    vec2 dx = vec2(texel.x, 0.0);
+    vec2 dy = vec2(0.0, texel.y);
+    vec2 uv = texUVOut;
+
+    vec3 c00 = TEXTURE(TEX, uv - dg1).xyz;
+    vec3 c10 = TEXTURE(TEX, uv - dy).xyz;
+    vec3 c20 = TEXTURE(TEX, uv + dg2).xyz;
+    vec3 c01 = TEXTURE(TEX, uv - dx).xyz;
+    vec3 c11 = TEXTURE(TEX, uv).xyz;
+    vec3 c21 = TEXTURE(TEX, uv + dx).xyz;
+    vec3 c02 = TEXTURE(TEX, uv - dg2).xyz;
+    vec3 c12 = TEXTURE(TEX, uv + dy).xyz;
+    vec3 c22 = TEXTURE(TEX, uv + dg1).xyz;
+    vec3 dt = vec3(1.0, 1.0, 1.0);
+
+    float d1 = dot(abs(c00 - c22), dt);
+    float d2 = dot(abs(c20 - c02), dt);
+    float hl = dot(abs(c01 - c21), dt);
+    float vl = dot(abs(c10 - c12), dt);
+    float d = bb * (d1 + d2 + hl + vl) / (dot(c11, dt) + 0.15);
+
+    float lc = 4.0 * length(c11);
+    float f = fract(lc); f *= f;
+    lc = 0.25 * (floor(lc) + f * f) + 0.05;
+    // normalize() of black is undefined; nudge it off zero
+    c11 = 4.0 * normalize(c11 + vec3(0.00001));
+    vec3 frct = fract(c11); frct *= frct;
+    c11 = floor(c11) + 0.05 * dt + frct * frct;
+    FRAGCOLOR = vec4(0.25 * lc * (1.1 - d * sqrt(d)) * c11, 1.0);
+}

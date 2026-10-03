@@ -37,6 +37,8 @@ static FS::PathString cheatsFilename(Snes9xSystem& sys)
 
 void Snes9xSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	if(!numCheats())
 		Snes9xSystem::log.info("no cheats present, removing .cht file if present");
 	else
@@ -116,46 +118,84 @@ std::string codeConditionalToString(CheatCode& c)
 	return cond ? std::format("{:x}", byte) : std::string{};
 }
 
+#ifdef SNES9X_VERSION_1_4
+// 1.43 keeps one address/byte per entry: a cheat with several codes is a run
+// of entries sharing its name
+static std::vector<std::pair<uint32, uint8>> parseCheatWrites(const char* str)
+{
+	std::vector<std::pair<uint32, uint8>> out;
+	uint8 byte;
+	uint32 address;
+	uint8 bytes[3];
+	bool8 sram;
+	uint8 numBytes;
+	if(!S9xGameGenieToRaw(str, address, byte) || !S9xProActionReplayToRaw(str, address, byte))
+	{
+		out.emplace_back(address, byte);
+	}
+	else if(!S9xGoldFingerToRaw(str, address, sram, numBytes, bytes))
+	{
+		for(auto i: iotaCount(numBytes))
+			out.emplace_back(address + i, bytes[i]);
+	}
+	return out;
+}
+
+// the 1.43 cheat file keeps only 19 name bytes, and entries are grouped by
+// name, so put a picker's option ("分组：选项") first where it would be cut off
+static std::string compactName(std::string_view name)
+{
+	constexpr std::string_view sep{"\xEF\xBC\x9A"};
+	if(name.size() <= 19)
+		return std::string{name};
+	auto pos = name.find(sep);
+	if(pos == std::string_view::npos || !pos)
+		return std::string{name};
+	return std::string{name.substr(pos + sep.size())} + "\xC2\xB7" + std::string{name.substr(0, pos)};
+}
+
+#endif
+
 Cheat* Snes9xSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 {
 	#ifndef SNES9X_VERSION_1_4
 	if(S9xAddCheatGroup(name, desc.str) == -1)
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	Snes9xSystem::log.info("added new cheat, {} total", ::Cheat.group.size());
 	writeCheatFile();
 	return static_cast<Cheat*>(&::Cheat.group.back());
 	#else
-	uint8 byte;
-	uint32 address;
-	uint8 bytes[3];
-	bool8 sram;
-	uint8 numBytes;
-	if(!S9xGameGenieToRaw(desc.str, address, byte))
+	auto writes = parseCheatWrites(desc.str);
+	if(writes.empty() || ::Cheat.num_cheats + writes.size() > MAX_CHEATS)
+	{
+		app.postMessage(true, writes.empty() ? "代码无效" : "金手指数量已达上限");
+		return {};
+	}
+	auto first = ::Cheat.num_cheats;
+	auto entryName = compactName(name);
+	for(auto [address, byte]: writes)
 	{
 		S9xAddCheat(false, true, address, byte);
-		return static_cast<Cheat*>(&::Cheat.c[numCheats() - 1]);
+		::Cheat.c[::Cheat.num_cheats - 1].name = entryName;
 	}
-	else if(!S9xProActionReplayToRaw (desc.str, address, byte))
-	{
-		S9xAddCheat(false, true, address, byte);
-		return static_cast<Cheat*>(&::Cheat.c[numCheats() - 1]);
-	}
-	else if(!S9xGoldFingerToRaw(desc.str, address, sram, numBytes, bytes))
-	{
-		for(auto i: iotaCount(numBytes))
-			S9xAddCheat(false, true, address + i, bytes[i]);
-		// TODO: handle cheat names for multiple codes added at once
-		return static_cast<Cheat*>(&::Cheat.c[numCheats() - 1]);
-	}
-	return {};
+	writeCheatFile();
+	return static_cast<Cheat*>(&::Cheat.c[first]);
 	#endif
 }
 
 bool Snes9xSystem::setCheatName(Cheat& c, const char* name)
 {
+	#ifdef SNES9X_VERSION_1_4
+	std::string oldName = c.name;
+	for(auto& e: ::Cheat.c | std::views::take(::Cheat.num_cheats))
+	{
+		if(e.name == oldName)
+			e.name = name;
+	}
+	#endif
 	c.name = name;
 	writeCheatFile();
 	return true;
@@ -172,11 +212,17 @@ void Snes9xSystem::setCheatEnabled(Cheat& c, bool on)
   	setCheatCodeEnabled(static_cast<CheatCode&>(c), on);
   }
 	#else
-  auto idx = std::distance(::Cheat.c, static_cast<SCheat*>(&c));
-	if(on)
-		S9xEnableCheat(idx);
-	else
-		S9xDisableCheat(idx);
+	std::string name = c.name;
+	for(auto& e: ::Cheat.c | std::views::take(::Cheat.num_cheats))
+	{
+		if(e.name != name)
+			continue;
+		auto idx = std::distance(::Cheat.c, &e);
+		if(on)
+			S9xEnableCheat(idx);
+		else
+			S9xDisableCheat(idx);
+	}
 	#endif
 	writeCheatFile();
 }
@@ -189,7 +235,7 @@ bool Snes9xSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc des
 	SCheat newCheat = S9xTextToCheat(desc.str);
 	if(!newCheat.address)
 	{
-		app.postMessage(true, "Invalid code");
+		app.postMessage(true, "代码无效");
 		return {};
 	}
 	newCheat.enabled = cheatPtr->enabled;
@@ -198,7 +244,25 @@ bool Snes9xSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc des
 	writeCheatFile();
 	return true;
 	#else
-	return false;
+	auto writes = parseCheatWrites(desc.str);
+	if(writes.empty() || ::Cheat.num_cheats + writes.size() > MAX_CHEATS)
+	{
+		app.postMessage(true, writes.empty() ? "代码无效" : "金手指数量已达上限");
+		return false;
+	}
+	auto idx = std::distance(::Cheat.c, static_cast<SCheat*>(cheatPtr));
+	std::string name = cheatPtr->name;
+	bool on = cheatPtr->enabled;
+	for(auto [address, byte]: writes)
+	{
+		S9xAddCheat(false, true, address, byte);
+		::Cheat.c[::Cheat.num_cheats - 1].name = name;
+		if(on)
+			S9xEnableCheat(::Cheat.num_cheats - 1);
+	}
+	cheatPtr = static_cast<Cheat*>(&::Cheat.c[idx]);
+	writeCheatFile();
+	return true;
 	#endif
 }
 
@@ -222,7 +286,12 @@ bool Snes9xSystem::removeCheat(Cheat& c)
 	#ifndef SNES9X_VERSION_1_4
 	S9xDeleteCheatGroup(std::distance(::Cheat.group.data(), static_cast<SCheatGroup*>(&c)));
 	#else
-	S9xDeleteCheat(std::distance(::Cheat.c, static_cast<SCheat*>(&c)));
+	std::string name = c.name;
+	for(auto i = int(::Cheat.num_cheats) - 1; i >= 0; i--)
+	{
+		if(::Cheat.c[i].name == name)
+			S9xDeleteCheat(i);
+	}
 	#endif
 	writeCheatFile();
 	return true;
@@ -236,6 +305,13 @@ void Snes9xSystem::forEachCheat(DelegateFunc<bool(Cheat&, std::string_view)> del
 	for(auto& c: ::Cheat.c | std::views::take(::Cheat.num_cheats))
 	#endif
 	{
+		#ifdef SNES9X_VERSION_1_4
+		// the extra codes of a cheat are entries with the same name: list it once
+		auto idx = std::distance(::Cheat.c, &c);
+		if(std::ranges::any_of(::Cheat.c | std::views::take(idx),
+			[&](const SCheat& e){ return e.name == c.name; }))
+			continue;
+		#endif
 		if(!del(static_cast<Cheat&>(c), c.name))
 			break;
 	}

@@ -122,7 +122,7 @@ void Snes9xSystem::readState(EmuApp &, std::span<uint8_t> buff)
 		buff = uncompArr;
 	}
 	if(!unfreezeStateFrom(buff))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 	IPPU.RenderThisFrame = TRUE;
 }
 
@@ -194,7 +194,7 @@ bool Snes9xSystem::hasBiosExtension(std::string_view name)
 IOBuffer Snes9xSystem::readSufamiTurboBios() const
 {
 	if(sufamiBiosPath.empty())
-		throw std::runtime_error{"No Sufami Turbo BIOS set"};
+		throw std::runtime_error{"未设置 Sufami Turbo BIOS"};
 	log.info("loading Sufami Turbo BIOS:{}", sufamiBiosPath);
 	if(EmuApp::hasArchiveExtension(appCtx.fileUriDisplayName(sufamiBiosPath)))
 	{
@@ -204,16 +204,16 @@ IOBuffer Snes9xSystem::readSufamiTurboBios() const
 				continue;
 			auto buff = entry.buffer(IOBufferMode::Release);
 			if(!isSufamiTurboBios(buff))
-				throw std::runtime_error{"Incompatible Sufami Turbo BIOS"};
+				throw std::runtime_error{"Sufami Turbo BIOS 不兼容"};
 			return buff;
 		}
-		throw std::runtime_error{"Sufami Turbo BIOS not in archive, must end in .bin or .bios"};
+		throw std::runtime_error{"压缩包中没有 Sufami Turbo BIOS，文件名须以 .bin 或 .bios 结尾"};
 	}
 	else
 	{
 		auto buff = appCtx.openFileUri(sufamiBiosPath, {.accessHint = IOAccessHint::All}).releaseBuffer();
 		if(!isSufamiTurboBios(buff))
-			throw std::runtime_error{"Incompatible Sufami Turbo BIOS"};
+			throw std::runtime_error{"Sufami Turbo BIOS 不兼容"};
 		return buff;
 	}
 }
@@ -223,7 +223,7 @@ void Snes9xSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 	auto size = io.size();
 	if(size > CMemory::MAX_ROM_SIZE + 512)
 	{
-		throw std::runtime_error("ROM is too large");
+		throw std::runtime_error("ROM 过大");
 	}
 	#ifndef SNES9X_VERSION_1_4
 	fill(Memory.NSRTHeader);
@@ -256,7 +256,7 @@ void Snes9xSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 			nullptr, 0,
 			biosBuff.data(), biosBuff.size()))
 		{
-			throw std::runtime_error("Error loading ROM");
+			throw std::runtime_error("加载 ROM 失败");
 		}
 	}
 	else
@@ -264,7 +264,7 @@ void Snes9xSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 	{
 		if(!Memory.LoadROMMem((const uint8*)buff.data(), buff.size(), contentFileName().data()))
 		{
-			throw std::runtime_error("Error loading ROM");
+			throw std::runtime_error("加载 ROM 失败");
 		}
 	}
 	setupSNESInput(EmuApp::get(appContext()).defaultVController());

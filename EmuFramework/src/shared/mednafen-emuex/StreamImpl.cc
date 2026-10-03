@@ -31,7 +31,7 @@ std::pair<IG::OpenFlags, uint8_t> modeToAttribs(uint32 mode)
 	switch(mode)
 	{
 		default:
-			throw MDFN_Error(0, _("Unknown FileStream mode."));
+			throw MDFN_Error(0, _("未知的 FileStream 模式。"));
 
 		case FileStream::MODE_READ:
 			return {{.read = true, .accessHint = IOAccessHint::Sequential}, Stream::ATTRIBUTE_READABLE};
@@ -60,7 +60,7 @@ try:
 catch(std::system_error &err)
 {
 	ErrnoHolder ene(err.code().value());
-	throw MDFN_Error(ene.Errno(), _("Error opening file \"%s\": %s"), path.c_str(), ene.StrError());
+	throw MDFN_Error(ene.Errno(), _("打开文件“%s”失败：%s"), path.c_str(), ene.StrError());
 }
 
 FileStream::FileStream(std::span<uint8_t> buff):
@@ -93,10 +93,10 @@ uint64 FileStream::read(void *data, uint64 count, bool error_on_eos)
 		ErrnoHolder ene(errno);
 
 		if(bytes == -1)
-			throw(MDFN_Error(ene.Errno(), _("Error reading from opened file")));
+			throw(MDFN_Error(ene.Errno(), _("读取已打开的文件失败")));
 
 		if(error_on_eos)
-			throw(MDFN_Error(0, _("Unexpected EOF while reading from opened file")));
+			throw(MDFN_Error(0, _("读取已打开的文件时意外到达文件末尾")));
 	}
 	return bytes;
 }
@@ -113,7 +113,7 @@ void FileStream::write(const void *data, uint64 count)
 	{
 		ErrnoHolder ene(errno);
 
-		throw(MDFN_Error(ene.Errno(), _("Error writing to opened file")));
+		throw(MDFN_Error(ene.Errno(), _("写入已打开的文件失败")));
 	}
 }
 
@@ -136,7 +136,7 @@ uint64 FileStream::tell(void)
  {
   ErrnoHolder ene(errno);
 
-  throw(MDFN_Error(ene.Errno(), _("Error getting position in opened file")));
+  throw(MDFN_Error(ene.Errno(), _("获取已打开文件的位置失败")));
  }
  return offset;
 }

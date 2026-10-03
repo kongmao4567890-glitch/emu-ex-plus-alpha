@@ -647,6 +647,7 @@ export namespace IG
 	using IG::containsAny;
 	using IG::equalsToLower;
 	using IG::endsWithAnyCaseless;
+	using IG::startsWithAnyCaseless;
 	using IG::equalsCaseless;
 	using IG::toUpperCase;
 	using IG::withoutDotExtension;

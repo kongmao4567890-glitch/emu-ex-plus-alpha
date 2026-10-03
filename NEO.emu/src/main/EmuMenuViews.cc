@@ -560,9 +560,9 @@ class UnibiosSwitchesView : public TableView
 {
 	TextMenuItem regionItem[3]
 	{
-		{"Japan", attachParams(), [](){ setRegion(0); }},
-		{"USA", attachParams(), [](){ setRegion(1); }},
-		{"Europe", attachParams(), [](){ setRegion(2); }},
+		{"日本", attachParams(), [](){ setRegion(0); }},
+		{"美国", attachParams(), [](){ setRegion(1); }},
+		{"欧洲", attachParams(), [](){ setRegion(2); }},
 	};
 
 	MultiChoiceMenuItem region
@@ -614,7 +614,7 @@ class CustomSystemActionsView : public SystemActionsView
 private:
 	TextMenuItem unibiosSwitches
 	{
-		"Unibios Switches", attachParams(),
+		"Unibios 开关", attachParams(),
 		[this](TextMenuItem &item, View &, Input::Event e)
 		{
 			if(system().hasContent())

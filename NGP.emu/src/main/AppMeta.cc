@@ -27,7 +27,7 @@ namespace EmuEx
 const std::string_view AppMeta::creditsViewStr{CREDITS_INFO_STRING "(c) 2011-2026\nRobert Broglia\nwww.explusalpha.com\n\nPortions (c) the\nMednafen Team\nmednafen.github.io\n\n编译者：九尾猫游戏解说"};
 const std::string_view AppMeta::configFilename{"NgpEmu.config"};
 const bool AppMeta::needsGlobalInstance{true};
-const AspectRatioInfo AppMeta::aspectRatioInfo{"20:19 (Original)", {20, 19}};
+const AspectRatioInfo AppMeta::aspectRatioInfo{"20:19（原始）", {20, 19}};
 const NameFilterFunc AppMeta::defaultFsFilter = [](std::string_view name)
 {
 	return endsWithAnyCaseless(name, ".ngc", ".ngp", ".npc", ".ngpc");
@@ -57,7 +57,7 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad", gpKeyInfo},
+		KeyCategory{"手柄", gpKeyInfo},
 	};
 	return categories;
 }
@@ -66,10 +66,10 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(NgpKey(c))
 	{
-		case NgpKey::Up: return "Up";
-		case NgpKey::Right: return "Right";
-		case NgpKey::Down: return "Down";
-		case NgpKey::Left: return "Left";
+		case NgpKey::Up: return "上";
+		case NgpKey::Right: return "右";
+		case NgpKey::Down: return "下";
+		case NgpKey::Left: return "左";
 		case NgpKey::Option: return "Option";
 		case NgpKey::A: return "A";
 		case NgpKey::B: return "B";
@@ -162,11 +162,11 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
 		InputComponentDesc{"Option", optionKeyInfo, InputComponent::button, RB2DO},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

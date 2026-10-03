@@ -125,7 +125,7 @@ IOBuffer bufferFromPath(CStringView path, OpenFlags openFlags, size_t sizeLimit)
 		if(openFlags.test)
 			return {};
 		else
-			throw std::runtime_error(std::format("{} exceeds {} byte limit", path, sizeLimit));
+			throw std::runtime_error(std::format("{} 超过 {} 字节的大小上限", path, sizeLimit));
 	}
 	return file.buffer(IOBufferMode::Release);
 }

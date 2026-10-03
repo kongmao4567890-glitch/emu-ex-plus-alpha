@@ -79,7 +79,7 @@ constexpr const char* icpButtonName(Key b)
 {
 	switch(b)
 	{
-		case 0: return "None";
+		case 0: return "无";
 		case iControlPadKey::A: return "A";
 		case iControlPadKey::B: return "B";
 		case iControlPadKey::X: return "X";
@@ -88,18 +88,18 @@ constexpr const char* icpButtonName(Key b)
 		case iControlPadKey::R: return "R";
 		case iControlPadKey::START: return "Start";
 		case iControlPadKey::SELECT: return "Select";
-		case iControlPadKey::LNUB_LEFT: return "L:Left";
-		case iControlPadKey::LNUB_RIGHT: return "L:Right";
-		case iControlPadKey::LNUB_UP: return "L:Up";
-		case iControlPadKey::LNUB_DOWN: return "L:Down";
-		case iControlPadKey::RNUB_LEFT: return "R:Left";
-		case iControlPadKey::RNUB_RIGHT: return "R:Right";
-		case iControlPadKey::RNUB_UP: return "R:Up";
-		case iControlPadKey::RNUB_DOWN: return "R:Down";
-		case iControlPadKey::UP: return "Up";
-		case iControlPadKey::RIGHT: return "Right";
-		case iControlPadKey::DOWN: return "Down";
-		case iControlPadKey::LEFT: return "Left";
+		case iControlPadKey::LNUB_LEFT: return "左摇杆:左";
+		case iControlPadKey::LNUB_RIGHT: return "左摇杆:右";
+		case iControlPadKey::LNUB_UP: return "左摇杆:上";
+		case iControlPadKey::LNUB_DOWN: return "左摇杆:下";
+		case iControlPadKey::RNUB_LEFT: return "右摇杆:左";
+		case iControlPadKey::RNUB_RIGHT: return "右摇杆:右";
+		case iControlPadKey::RNUB_UP: return "右摇杆:上";
+		case iControlPadKey::RNUB_DOWN: return "右摇杆:下";
+		case iControlPadKey::UP: return "上";
+		case iControlPadKey::RIGHT: return "右";
+		case iControlPadKey::DOWN: return "下";
+		case iControlPadKey::LEFT: return "左";
 	}
 	return "";
 }

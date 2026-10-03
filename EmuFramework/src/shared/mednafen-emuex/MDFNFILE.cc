@@ -57,16 +57,16 @@ MDFNFILE::MDFNFILE(VirtualFS* vfs, const std::string& path, const std::vector<Fi
 					str = std::make_unique<MemoryStream>(entry.size(), true);
 					if(entry.read(str->map(), str->map_size()) != (int)str->map_size())
 					{
-						throw MDFN_Error(0, "Error reading archive");
+						throw MDFN_Error(0, "读取压缩包失败");
 					}
 					return; // success
 				}
 			}
-			throw MDFN_Error(0, "No recognized file extensions in archive");
+			throw MDFN_Error(0, "压缩包中没有可识别的文件扩展名");
 		}
 		catch(...)
 		{
-			throw MDFN_Error(0, "Error opening archive");
+			throw MDFN_Error(0, "打开压缩包失败");
 		}
 	}
 	else

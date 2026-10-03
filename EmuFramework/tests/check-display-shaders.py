@@ -63,8 +63,18 @@ delete_shader = bind(GL, 'glDeleteShader', None, U)
 delete_program = bind(GL, 'glDeleteProgram', None, U)
 
 SHADERS = Path(__file__).resolve().parents[1] / 'res' / 'shaders'
-FILTERS = [('sharp-bilinear-f.txt', ''), ('crt-scanlines-f.txt', ''),
-           ('crt-lottes-f.txt', ''), ('crt-lottes-f.txt', '#define CRT_LOTTES_FAST\n'), ('dot-clear-f.txt', '')]
+SOURCE_SIZES = (16, 32)
+
+# (fragment shader, extra defines, render target scale from its EffectDesc)
+FILTERS = [('sharp-bilinear-f.txt', '', 3), ('crt-scanlines-f.txt', '', 3),
+           ('crt-lottes-f.txt', '', 3), ('crt-lottes-f.txt', '#define CRT_LOTTES_FAST\n', 3),
+           ('dot-clear-f.txt', '', 3),
+           ('aperture-grille-f.txt', '', 3), ('slot-mask-f.txt', '', 3), ('lcd-grid-f.txt', '', 4),
+           ('pixel-grid-f.txt', '', 3), ('composite-f.txt', '', 3),
+           ('dot-f.txt', '', 3), ('dot-f.txt', '#define DOT_DIAGONAL\n', 3),
+           ('dot-f.txt', '#define DOT_CROSS\n', 3), ('hq4x-f.txt', '', 3), ('cartoon-f.txt', '', 3),
+           ('aa-f.txt', '', 3), ('quilez-f.txt', '', 3), ('zfast-lcd-f.txt', '', 3),
+           ('lcd1x-f.txt', '', 3), ('bloom-f.txt', '', 3)]
 
 
 def checked(obj, getter, logger, flag):
@@ -132,7 +142,10 @@ def run(version):
     assert choose(display, attrs, C.byref(config), 1, C.byref(count)) and count.value
     ctx_attrs = (I * 3)(0x3098, 3 if version != '100' else 2, 0x3038)
     ctx = context(display, config, None, ctx_attrs)
-    surf = surface(display, config, (I * 5)(0x3057, 96, 0x3056, 96, 0x3038))
+    # Must hold the largest filter output: biggest source size times the
+    # biggest render target scale any filter asks for.
+    extent_max = max(SOURCE_SIZES) * max(scale for _f, _d, scale in FILTERS)
+    surf = surface(display, config, (I * 5)(0x3057, extent_max, 0x3056, extent_max, 0x3038))
     assert ctx and surf and current(display, surf, surf, ctx)
     if desktop:
         vao = U()
@@ -154,7 +167,7 @@ def run(version):
                    if version == '100' else 'out mediump vec4 FRAGCOLOR;\n')
     vert = shader(0x8B31, ver + vert_prefix + '#define POS pos\nin vec4 pos;\n' + (SHADERS / 'filter-v.txt').read_text())
     results = []
-    for file, defines in FILTERS:
+    for file, defines, scale in FILTERS:
         frag = shader(0x8B30, ver + frag_prefix + '#define TEXTURE texture\nuniform sampler2D TEX;\n' + defines + (SHADERS / file).read_text())
         prog = create_program()
         attach(prog, vert)
@@ -169,7 +182,7 @@ def run(version):
             enable_attribute(loc)
             attribute_pointer(loc, 2, 0x1406, 0, 16, P(offset))
         # Resize the source and reapply srcPixels, as setImageSize does in-app.
-        for size in (16, 32):
+        for size in SOURCE_SIZES:
             pixels = (C.c_ubyte * (size * size * 4))(*[c for y in range(size) for x in range(size)
                        for c in ([255, 255, 255, 255] if (x // 4 + y // 4) % 2 else [0, 0, 0, 255])])
             if file == 'dot-clear-f.txt':
@@ -179,7 +192,11 @@ def run(version):
                            for c in (*palette[(x // 4 + y // 4) % len(palette)], 255)])
             texture_image(0x0DE1, 0, 0x1908, size, size, 0, 0x1908, 0x1401, pixels)
             uniform2f(uniform_location(prog, b'srcPixels'), size, size)
-            extent = size * 3
+            extent = size * scale
+            # display-following effects size their edges from the target
+            target_loc = uniform_location(prog, b'targetPixels')
+            if target_loc >= 0:
+                uniform2f(target_loc, extent, extent)
             viewport(0, 0, extent, extent)
             draw(0x0005, 0, 4)
             output = (C.c_ubyte * (extent * extent * 4))()
@@ -194,7 +211,12 @@ def run(version):
         delete_shader(frag)
         delete_program(prog)
         print(f'PASS GLSL {version}: {file} {defines.strip()} (compile, link, render, resize)', flush=True)
-    assert len(set(results)) == len(FILTERS), 'filters must produce distinct images'
+    if len(set(results)) != len(FILTERS):
+        seen = {}
+        for (file, defines, _scale), data in zip(FILTERS, results):
+            seen.setdefault(data, []).append(file + ' ' + defines.strip())
+        dupes = [v for v in seen.values() if len(v) > 1]
+        raise AssertionError('filters must produce distinct images: %r' % dupes)
     delete_shader(vert)
     current(display, None, None, None)
     destroy_surface(display, surf)

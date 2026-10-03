@@ -282,6 +282,10 @@ public:
 		postMessage(3, error, IG_forward(msg));
 	}
 
+	// Called from the draw path; the first call records how long the app took
+	// to put anything on screen
+	void noteFirstFrameDrawn();
+
 	void postMessage(int secs, bool error, UTF16Convertible auto &&msg)
 	{
 		auto suspendCtx = suspendEmulationThread();
@@ -337,6 +341,11 @@ public:
 	BluetoothAdapter bluetoothAdapter;
 	RecentContent recentContent;
 	FS::PathString contentSearchPath;
+	// The folder the user picked for the game list, and nothing else. Kept apart
+	// from contentSearchPath, which is just wherever the file picker was last
+	// left: browsing somewhere must not turn that folder into a scan target, and
+	// an empty value here means no folder was chosen, so nothing is scanned.
+	FS::PathString gameListPath;
 	std::string userScreenshotPath;
 	Property<PixelFormat, CFGKEY_RENDER_PIXEL_FORMAT,
 	{

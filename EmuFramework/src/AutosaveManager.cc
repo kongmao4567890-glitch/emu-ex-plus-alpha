@@ -165,9 +165,9 @@ bool AutosaveManager::deleteSlot(std::string_view name)
 std::string AutosaveManager::slotFullName() const
 {
 	if(autoSaveSlot == noAutosaveName)
-		return "No Save";
+		return "不自动存档";
 	else if(autoSaveSlot.empty())
-		return "Main";
+		return "主存档";
 	else
 		return autoSaveSlot;
 }

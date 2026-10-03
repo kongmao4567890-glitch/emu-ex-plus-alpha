@@ -17,11 +17,17 @@
 #include <emuframework/EmuApp.hh>
 #include <emuframework/AppMeta.hh>
 #include <emuframework/FilePicker.hh>
+#include <emuframework/viewUtils.hh>
 #include <imagine/gui/MenuItem.hh>
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/gfx/Mat4.hh>
 #include <imagine/base/Window.hh>
 #include <imagine/logger/SystemLogger.hh>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <atomic>
+#include <memory>
 import imagine;
 
 namespace EmuEx
@@ -39,18 +45,38 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		{
 			return msg.visit(overloaded
 			{
+				// Row 0 is always the folder button: it is the only way to set
+				// the games folder, and it has to stay reachable after a folder
+				// has been set so it can be changed.
 				[&](const ItemsMessage&) -> ItemReply
 				{
-					return gameList.empty() ? 1 : gameList.size();
+					if(gameList.empty())
+						return scanning ? 2uz : 1uz;
+					// a search that matches nothing still shows a row saying so
+					return headerRows() + std::max(visibleCount(), searchActive() ? 1uz : 0uz);
 				},
 				[&](const GetItemMessage& m) -> ItemReply
 				{
-					if(gameList.empty())
+					size_t idx = m.idx;
+					if(!idx)
 						return static_cast<MenuItem*>(&selectFolderBtn);
-					return static_cast<MenuItem*>(&gameList[m.idx].text);
+					if(gameList.empty())
+						return static_cast<MenuItem*>(&scanningItem);
+					if(idx == 1)
+						return static_cast<MenuItem*>(&searchItem);
+					if(searchActive() && idx == 2)
+						return static_cast<MenuItem*>(&clearSearchItem);
+					size_t row = idx - headerRows();
+					if(row >= visibleCount())
+						return static_cast<MenuItem*>(&noMatchItem);
+					return static_cast<MenuItem*>(&gameList[gameIndex(row)].text);
 				},
 			});
 		}
+	},
+	scanPollTimer
+	{
+		{.debugLabel = "GameBrowserView::scanPollTimer"}, [this]{ return pollScan(); }
 	},
 	selectFolderBtn
 	{
@@ -61,6 +87,10 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			picker->setOnSelectPath(
 				[this](FSPicker &picker, CStringView path, std::string_view, const Input::Event &)
 				{
+					// This is the only place a games folder gets chosen. The
+					// picker's own last-visited folder is a separate setting and
+					// is never treated as one.
+					app().gameListPath = path;
 					app().contentSearchPath = path;
 					loadGameList();
 					picker.dismiss();
@@ -68,6 +98,27 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			pushAndShowModal(std::move(picker), e);
 		}
 	},
+	searchItem
+	{
+		"搜索游戏", attach,
+		[this](const Input::Event &e)
+		{
+			pushAndShowNewCollectTextInputView(attachParams(), e, "输入游戏名（中文或英文，多个词用空格分隔）",
+				searchQuery.c_str(),
+				[this](CollectTextInputView &, const char *str)
+				{
+					setSearch(str);
+					return true;
+				});
+		}
+	},
+	clearSearchItem
+	{
+		"清除搜索（显示全部游戏）", attach,
+		[this]{ setSearch({}); }
+	},
+	noMatchItem{"没有找到匹配的游戏", attach},
+	scanningItem{"正在扫描游戏文件夹…", attach},
 	titleItem{"游戏列表", attach},
 	fastForwardBtn
 	{
@@ -100,12 +151,13 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 	setOnSelectElement(
 		[this](const Input::Event &e, int i, MenuItem &item)
 		{
-			if(gameList.empty())
+			size_t row = i;
+			if(gameList.empty() || row < headerRows() || row - headerRows() >= visibleCount())
 			{
 				item.inputEvent(e, {.parentPtr = this});
 				return;
 			}
-			onGameClicked(i, e);
+			onGameClicked(gameIndex(row - headerRows()), e);
 		});
 	// Keep the tapped game highlighted until another game is tapped.
 	// Long-presses (and scrolls) must not move or clear this highlight.
@@ -114,61 +166,628 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 
 GameBrowserView::~GameBrowserView()
 {
+	// A scan may still be walking a folder on its own thread; it holds the job
+	// alive by itself and drops out once it sees the cancel flag.
+	endScan();
 	app().stopPreviewEmulation();
+}
+
+// One game is often present as several files: a disc dump can ship a .cue and
+// a .ccd describing the same disc, someone converts to .chd and keeps the
+// original, or a multi-disc set has an .m3u next to its per-disc sheets. All of
+// those are the same game, so the list shows whichever file is the best one to
+// launch and hides the rest.
+
+// Lower ranks win. A playlist covers every disc, a .chd needs no side files,
+// and a loose descriptor beats an archive of the same name.
+static int contentRank(std::string_view name)
+{
+	if(endsWithAnyCaseless(name, ".m3u"))
+		return 0;
+	if(endsWithAnyCaseless(name, ".chd"))
+		return 1;
+	if(endsWithAnyCaseless(name, ".cue"))
+		return 2;
+	if(endsWithAnyCaseless(name, ".ccd"))
+		return 3;
+	if(endsWithAnyCaseless(name, ".toc"))
+		return 4;
+	if(EmuApp::hasArchiveExtension(name))
+		return 6;
+	return 5;
+}
+
+static std::string_view stemOf(std::string_view name)
+{
+	auto dot = name.rfind('.');
+	return dot == std::string_view::npos ? name : name.substr(0, dot);
+}
+
+// True if `stem` is `playlistStem` followed by a disc marker, e.g. the sheets
+// "Game (Disc 1)" and "Game - Disc 2" alongside the playlist "Game". A bare
+// prefix test would also swallow unrelated titles -- "Sonic Jam" next to a
+// "Sonic" playlist -- so the remainder has to actually name a disc.
+static bool isDiscOfPlaylist(std::string_view stem, std::string_view playlistStem)
+{
+	if(stem.size() <= playlistStem.size())
+		return false;
+	if(!std::ranges::equal(stem.substr(0, playlistStem.size()), playlistStem, equalsToLower))
+		return false;
+	auto rest = stem.substr(playlistStem.size());
+	while(rest.size() && (rest.front() == ' ' || rest.front() == '_' || rest.front() == '-'
+		|| rest.front() == '(' || rest.front() == '['))
+	{
+		rest = rest.substr(1);
+	}
+	for(std::string_view word : {std::string_view{"disc"}, std::string_view{"disk"},
+		std::string_view{"cd"}})
+	{
+		if(rest.size() <= word.size())
+			continue;
+		if(!std::ranges::equal(rest.substr(0, word.size()), word, equalsToLower))
+			continue;
+		auto after = rest.substr(word.size());
+		while(after.size() && after.front() == ' ')
+			after = after.substr(1);
+		if(after.size() && after.front() >= '0' && after.front() <= '9')
+			return true;
+	}
+	return false;
+}
+
+// A descriptor names the tracks of a disc; a bare image is only sector data.
+static bool isDiscDescriptor(std::string_view name)
+{
+	return endsWithAnyCaseless(name, ".cue", ".ccd", ".toc", ".m3u");
+}
+
+static bool isBareDiscImage(std::string_view name)
+{
+	return endsWithAnyCaseless(name, ".bin", ".img", ".iso", ".mdf");
+}
+
+// A scan in progress. The worker thread owns every field until it publishes
+// `done`; the view holds a reference only so it can cancel and collect, and
+// never reaches in while the worker is running.
+struct GameBrowserView::ScanJob
+{
+	struct PendingDir
+	{
+		std::string uri;
+		std::string relDir;
+		int depth{};
+	};
+
+	ApplicationContext ctx;
+	std::string searchPath;
+	int maxDepth{ScanLimits::defaultMaxDepth};
+	SteadyClockTimePoint deadline{SteadyClock::now() + ScanLimits::budget};
+	// Set by the UI thread when the result is no longer wanted
+	std::atomic<bool> cancelled{};
+	// Release-stored by the worker once everything below is final
+	std::atomic<bool> done{};
+
+	// Worker-thread only until `done` is published
+	std::vector<ScannedFile> files;
+	size_t entriesSeen{};
+	size_t dirsListed{};
+	bool truncated{};
+	std::vector<PendingDir> pendingDirs;
+	size_t nextPendingDir{};
+
+	ScanJob(ApplicationContext ctx, std::string searchPath, int maxDepth):
+		ctx{ctx}, searchPath{std::move(searchPath)}, maxDepth{maxDepth} {}
+
+	bool spent() const { return SteadyClock::now() > deadline; }
+	bool isCancelled() const { return cancelled.load(std::memory_order_relaxed); }
+
+	void listDirectory(CStringView uri, std::string_view relDir, int depth);
+	void run();
+};
+
+// Android's own per-app data tree lives here. It holds tens of thousands of
+// files, never holds a user's games, and is the single biggest reason a scan of
+// a whole storage volume takes minutes.
+static bool isSystemDirectory(std::string_view name, int depth)
+{
+	return depth == 0 && (name == "Android" || name == "LOST.DIR");
+}
+
+void GameBrowserView::ScanJob::listDirectory(CStringView uri, std::string_view relDir, int depth)
+{
+	dirsListed++;
+	// DirectoryEntryDelegate stores the callable inline in 3 pointers' worth of
+	// space, so the lambda may capture at most `this` plus one more reference.
+	// Everything else it needs is bundled here and passed by reference.
+	struct ScanContext
+	{
+		std::string_view relDir;
+		int depth;
+	} sc{relDir, depth};
+	try
+	{
+		ctx.forEachInDirectoryUri(uri,
+			[this, &sc](auto &entry)
+			{
+				// Checked per entry, not just per directory: one listing can
+				// itself run long, and a closed view shouldn't be waited on.
+				if(++entriesSeen > ScanLimits::maxEntries
+					|| files.size() >= ScanLimits::maxGames
+					|| spent())
+				{
+					truncated = true;
+					return false;
+				}
+				if(isCancelled())
+					return false;
+				auto name = entry.name();
+				if(name.starts_with('.'))
+					return true;
+				if(entry.type() == FS::file_type::directory)
+				{
+					if(sc.depth < maxDepth && !isSystemDirectory(name, sc.depth))
+					{
+						pendingDirs.emplace_back(std::string{entry.path()},
+							std::string{sc.relDir} + std::string{name} + "/", sc.depth + 1);
+					}
+					return true;
+				}
+				if(!AppMeta::defaultFsFilter(name) && !EmuApp::hasArchiveExtension(name))
+					return true;
+				files.emplace_back(std::string{entry.path()}, std::string{name},
+					std::string{sc.relDir});
+				return true;
+			});
+	}
+	catch(std::system_error &)
+	{
+		log.error("can't open directory:{}", uri);
+	}
+}
+
+// Breadth-first: a folder nobody meant to scan can hold more entries than the
+// whole budget allows, and depth-first would spend all of it inside that one
+// branch and come back with nothing.
+void GameBrowserView::ScanJob::run()
+{
+	pendingDirs.emplace_back(searchPath, std::string{}, 0);
+	while(nextPendingDir < pendingDirs.size())
+	{
+		if(truncated || isCancelled())
+			break;
+		if(spent())
+		{
+			truncated = true;
+			break;
+		}
+		// Sub-directories are appended while this walks the queue, so the vector
+		// may reallocate; take copies of what the call needs before making it.
+		auto i = nextPendingDir++;
+		auto uri = pendingDirs[i].uri;
+		auto relDir = pendingDirs[i].relDir;
+		auto depth = pendingDirs[i].depth;
+		listDirectory(uri, relDir, depth);
+	}
+	pendingDirs = {};
+	nextPendingDir = 0;
+	done.store(true, std::memory_order_release);
+}
+
+// ---------------------------------------------------------------- list cache
+
+// Little-endian, app-private, and rewritten whole, so the only thing it has to
+// survive is a truncated write: every length is bounds-checked against what is
+// actually left in the buffer before it's used.
+constexpr std::string_view listCacheMagic{"EXGLIST1"};
+
+static void appendU32(std::vector<unsigned char> &out, uint32_t v)
+{
+	out.push_back(v & 0xff);
+	out.push_back((v >> 8) & 0xff);
+	out.push_back((v >> 16) & 0xff);
+	out.push_back((v >> 24) & 0xff);
+}
+
+static void appendString(std::vector<unsigned char> &out, std::string_view s)
+{
+	appendU32(out, uint32_t(s.size()));
+	out.insert(out.end(), s.begin(), s.end());
+}
+
+struct CacheReader
+{
+	std::span<const unsigned char> buff;
+	size_t pos{};
+
+	bool readU32(uint32_t &v)
+	{
+		if(buff.size() - pos < 4)
+			return false;
+		v = uint32_t(buff[pos]) | (uint32_t(buff[pos + 1]) << 8)
+			| (uint32_t(buff[pos + 2]) << 16) | (uint32_t(buff[pos + 3]) << 24);
+		pos += 4;
+		return true;
+	}
+
+	bool readString(std::string &s)
+	{
+		uint32_t size;
+		if(!readU32(size) || buff.size() - pos < size)
+			return false;
+		s.assign(reinterpret_cast<const char*>(buff.data()) + pos, size);
+		pos += size;
+		return true;
+	}
+};
+
+FS::PathString GameBrowserView::listCachePath() const
+{
+	return FS::pathString(appContext().supportPath(), "gameList.cache");
+}
+
+std::vector<GameBrowserView::ScannedFile> GameBrowserView::loadListCache(std::string_view searchPath) const
+{
+	auto buff = FileUtils::bufferFromPath(listCachePath(), {.test = true});
+	if(!buff.size())
+		return {};
+	CacheReader r{{buff.data(), buff.size()}};
+	if(buff.size() < listCacheMagic.size()
+		|| std::string_view{reinterpret_cast<const char*>(buff.data()), listCacheMagic.size()} != listCacheMagic)
+	{
+		log.info("ignoring game list cache with unknown format");
+		return {};
+	}
+	r.pos = listCacheMagic.size();
+	std::string cachedSearchPath;
+	uint32_t count;
+	if(!r.readString(cachedSearchPath) || !r.readU32(count))
+		return {};
+	if(cachedSearchPath != searchPath)
+	{
+		log.info("game list cache is for a different folder");
+		return {};
+	}
+	if(count > ScanLimits::maxGames)
+		return {};
+	std::vector<ScannedFile> files;
+	files.reserve(count);
+	for(uint32_t i = 0; i < count; i++)
+	{
+		ScannedFile f;
+		if(!r.readString(f.path) || !r.readString(f.name) || !r.readString(f.dir))
+		{
+			log.warn("game list cache is truncated, ignoring it");
+			return {};
+		}
+		files.emplace_back(std::move(f));
+	}
+	log.info("restored {} entries from the game list cache", files.size());
+	return files;
+}
+
+void GameBrowserView::saveListCache(std::string_view searchPath, const std::vector<ScannedFile> &files) const
+{
+	std::vector<unsigned char> out;
+	out.insert(out.end(), listCacheMagic.begin(), listCacheMagic.end());
+	appendString(out, searchPath);
+	appendU32(out, uint32_t(files.size()));
+	for(auto &f : files)
+	{
+		appendString(out, f.path);
+		appendString(out, f.name);
+		appendString(out, f.dir);
+	}
+	if(FileUtils::writeToPath(listCachePath(), out) == -1)
+		log.error("can't write the game list cache");
+}
+
+// True when two scans found the same files. Paths alone decide it: the name and
+// folder are just parts of the path.
+bool GameBrowserView::sameScannedFiles(const std::vector<ScannedFile> &a, const std::vector<ScannedFile> &b)
+{
+	if(a.size() != b.size())
+		return false;
+	std::vector<std::string_view> pathsA, pathsB;
+	pathsA.reserve(a.size());
+	pathsB.reserve(b.size());
+	for(auto &f : a) pathsA.emplace_back(f.path);
+	for(auto &f : b) pathsB.emplace_back(f.path);
+	std::ranges::sort(pathsA);
+	std::ranges::sort(pathsB);
+	return pathsA == pathsB;
 }
 
 void GameBrowserView::loadGameList()
 {
+	beginScan();
+}
+
+void GameBrowserView::beginScan()
+{
+	endScan();
 	gameList.clear();
-	auto &searchPath = app().contentSearchPath;
+	visibleGames.clear();
+	auto &searchPath = app().gameListPath;
+	selectFolderBtn.setName(searchPath.size() ? "更换游戏文件夹" : "选择游戏文件夹");
+	// Nothing is scanned until a folder is picked with that button. Walking
+	// storage the user never pointed at costs minutes and produces a list nobody
+	// asked for; with no folder set, the button is the whole screen.
 	if(searchPath.empty())
 	{
+		place();
 		postDraw();
 		return;
 	}
-	try
+	// Set before laying anything out: with no list yet this is what decides
+	// whether the "scanning" row exists, and place() has to measure it.
+	scanning = true;
+	// The folder usually holds what it held last time, so show that straight
+	// away and let the scan below confirm it. Nothing is trusted blindly: if the
+	// scan disagrees the list is rebuilt from what it actually found.
+	cachedFiles = loadListCache(std::string_view{searchPath});
+	if(cachedFiles.size())
 	{
-		appContext().forEachInDirectoryUri(searchPath,
-			[this](auto &entry)
-			{
-				if(entry.type() == FS::file_type::directory)
-					return true;
-				if(entry.name().starts_with('.'))
-					return true;
-				if(!AppMeta::defaultFsFilter(entry.name()) &&
-				!EmuApp::hasArchiveExtension(entry.name()))
-				return true;
-				gameList.emplace_back(attachParams(), std::string{entry.path()}, entry.name());
-				return true;
-			});
+		auto files = cachedFiles;
+		buildGameList(files);
 	}
-	catch(std::system_error &err)
+	// Listing a folder is blocking I/O and on Android it's a call into the
+	// system's storage provider, so it runs on its own thread. Slicing it across
+	// frames wasn't enough: a single listing can outlast a frame several times
+	// over, and every one of them landed on the thread that has to draw.
+	auto job = std::make_shared<ScanJob>(appContext(),
+		std::string{searchPath.data(), searchPath.size()}, ScanLimits::defaultMaxDepth);
+	scanJob = job;
+	makeDetachedThread([job]{ job->run(); });
+	scanPollTimer.runIn(ScanLimits::pollInterval, ScanLimits::pollInterval);
+	place();
+	postDraw();
+}
+
+bool GameBrowserView::pollScan()
+{
+	if(!scanJob)
+		return false;
+	if(!scanJob->done.load(std::memory_order_acquire))
 	{
-		log.error("can't open directory:{}", searchPath);
+		// deadline is fixed before the worker starts, so reading it here is safe
+		if(SteadyClock::now() <= scanJob->deadline + ScanLimits::overrun)
+			return true; // keep polling
+		log.error("giving up on a scan that ran past its deadline");
+		endScan();
+		place();
+		postDraw();
+		return false;
 	}
+	finishScan();
+	return false;
+}
+
+void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
+{
+	gameList.clear();
+	gameList.reserve(files.size());
+	for(auto &f : files)
+	{
+		gameList.emplace_back(attachParams(), std::move(f.path), f.name, std::move(f.dir));
+	}
+	// Group by folder first so a sub-folder's games stay together.
 	std::ranges::sort(gameList,
 		[](const GameEntry &a, const GameEntry &b)
 		{
-			return caselessLexCompare(a.path, b.path);
+			if(a.dir != b.dir)
+				return caselessLexCompare(a.dir, b.dir);
+			return caselessLexCompare(a.name, b.name);
 		});
-	resetItemSource(
-		[this](TableView::ItemMessage msg)
-		{
-			return msg.visit(overloaded
-			{
-				[&](const ItemsMessage&) -> ItemReply
-				{
-					return gameList.empty() ? 1 : gameList.size();
-				},
-				[&](const GetItemMessage& m) -> ItemReply
-				{
-					if(gameList.empty())
-						return static_cast<MenuItem*>(&selectFolderBtn);
-					return static_cast<MenuItem*>(&gameList[m.idx].text);
-				},
-			});
-		});
+	dedupeGameList();
+	// a rescan replaces the entries the filter pointed at
+	applySearch();
+}
+
+static std::string lowerAscii(std::string_view s)
+{
+	std::string out{s};
+	for(auto &c : out)
+	{
+		if(c >= 'A' && c <= 'Z')
+			c = char(c - 'A' + 'a');
+	}
+	return out;
+}
+
+void GameBrowserView::setSearch(std::string_view query)
+{
+	// surrounding spaces are noise, not something to match
+	while(query.size() && query.front() == ' ')
+		query.remove_prefix(1);
+	while(query.size() && query.back() == ' ')
+		query.remove_suffix(1);
+	searchQuery = query;
+	applySearch();
+	// rows shift under the filter, so the old highlight would mark another game
+	clearSelection();
+	resetScroll();
+	place();
 	postDraw();
+}
+
+void GameBrowserView::applySearch()
+{
+	visibleGames.clear();
+	if(!searchActive())
+	{
+		searchItem.setName("搜索游戏");
+		return;
+	}
+	// every space-separated word must appear; ASCII compares without case,
+	// Chinese matches as typed
+	std::vector<std::string> words;
+	auto query = lowerAscii(searchQuery);
+	// Chinese keyboards type a full-width space between words
+	for(size_t p; (p = query.find("\xE3\x80\x80")) != std::string::npos;)
+		query.replace(p, 3, " ");
+	for(size_t pos = 0; pos < query.size();)
+	{
+		auto end = query.find(' ', pos);
+		if(end == std::string::npos)
+			end = query.size();
+		if(end > pos)
+			words.emplace_back(query.substr(pos, end - pos));
+		pos = end + 1;
+	}
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		auto haystack = lowerAscii(gameList[i].dir + gameList[i].name);
+		if(std::ranges::all_of(words, [&](auto &w){ return haystack.find(w) != std::string::npos; }))
+			visibleGames.push_back(i);
+	}
+	searchItem.setName(std::format("搜索：{}（{} 个）", searchQuery, visibleGames.size()));
+}
+
+void GameBrowserView::finishScan()
+{
+	auto job = std::move(scanJob);
+	scanning = false;
+	log.info("scanned {} directories, {} entries, found {} files{}",
+		job->dirsListed, job->entriesSeen, job->files.size(),
+		job->truncated ? " (truncated)" : "");
+	bool unchanged = cachedFiles.size() && sameScannedFiles(cachedFiles, job->files);
+	// A partial scan would cache a list that's missing games, and every later
+	// launch would start from it. An unchanged folder already has its cache on
+	// disk, so rewriting the same bytes every launch buys nothing.
+	if(!job->truncated && !unchanged)
+		saveListCache(std::string_view{app().gameListPath}, job->files);
+	if(unchanged)
+	{
+		// The list on screen is already right, and rebuilding it would throw
+		// away every menu item just to make the same ones again.
+		log.info("folder is unchanged since the last scan");
+	}
+	else
+	{
+		buildGameList(job->files);
+		place();
+	}
+	cachedFiles = {};
+	if(job->truncated)
+	{
+		// Saying "the first 0 games" when nothing was found is useless; that
+		// case needs to tell the user what to do instead.
+		if(gameList.empty())
+			app().postErrorMessage(8, "扫描超时：这个文件夹太大。请用「选择游戏文件夹」直接指向存放游戏的文件夹");
+		else
+			app().postMessage(6, false, std::format("文件夹内容过多，只列出了前 {} 个游戏", gameList.size()));
+	}
+	postDraw();
+}
+
+void GameBrowserView::endScan()
+{
+	scanPollTimer.cancel();
+	if(scanJob)
+	{
+		// The worker holds its own reference and drops out as soon as it sees
+		// this, so nothing here has to wait for it.
+		scanJob->cancelled.store(true, std::memory_order_relaxed);
+		scanJob = {};
+	}
+	scanning = false;
+	cachedFiles = {};
+}
+
+void GameBrowserView::dedupeGameList()
+{
+	if(gameList.size() < 2)
+		return;
+	auto before = gameList.size();
+	// Pass 1: for each stem keep the best-ranked file. A folder can hold
+	// thousands of entries, so this groups by a lowercased stem rather than
+	// comparing every pair.
+	std::unordered_map<std::string, size_t> bestOfStem;
+	bestOfStem.reserve(gameList.size());
+	std::vector<bool> drop(gameList.size(), false);
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		// The folder is part of the key: two sub-folders may legitimately hold
+		// same-named files, and those are different entries.
+		auto stem = stemOf(gameList[i].name);
+		std::string key = gameList[i].dir;
+		key.reserve(key.size() + stem.size());
+		for(auto c : stem)
+			key.push_back(toLower(c));
+		auto [it, inserted] = bestOfStem.try_emplace(std::move(key), i);
+		if(inserted)
+			continue;
+		auto &best = it->second;
+		// On a tie the earlier entry wins, so exactly one survives.
+		if(contentRank(gameList[i].name) < contentRank(gameList[best].name))
+		{
+			drop[best] = true;
+			best = i;
+		}
+		else
+		{
+			drop[i] = true;
+		}
+	}
+	// Pass 2: drop the per-disc sheets of any playlist that survived. Playlists
+	// are rare, so this only walks the ones actually present.
+	std::vector<size_t> playlists;
+	for(auto &[_key, idx] : bestOfStem)
+	{
+		if(!drop[idx] && endsWithAnyCaseless(gameList[idx].name, ".m3u"))
+			playlists.push_back(idx);
+	}
+	if(playlists.size())
+	{
+		for(size_t i = 0; i < gameList.size(); i++)
+		{
+			if(drop[i])
+				continue;
+			auto stem = stemOf(gameList[i].name);
+			for(auto p : playlists)
+			{
+				if(p != i && gameList[p].dir == gameList[i].dir
+					&& isDiscOfPlaylist(stem, stemOf(gameList[p].name)))
+				{
+					drop[i] = true;
+					break;
+				}
+			}
+		}
+	}
+	// Pass 3: a folder holding a descriptor hides the bare images in it. The
+	// descriptor already covers the whole disc, and the image next to it is the
+	// data the descriptor points at -- often under a completely different name
+	// ("LANGRISSER_3.cue" beside "梦幻模拟战三.bin"), so matching on the name
+	// isn't enough. Disc dumps live one game to a folder, which is what makes
+	// the folder a safe unit here.
+	std::unordered_set<std::string_view> dirsWithDescriptor;
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		if(!drop[i] && isDiscDescriptor(gameList[i].name))
+			dirsWithDescriptor.insert(gameList[i].dir);
+	}
+	if(dirsWithDescriptor.size())
+	{
+		for(size_t i = 0; i < gameList.size(); i++)
+		{
+			if(drop[i] || !isBareDiscImage(gameList[i].name))
+				continue;
+			if(dirsWithDescriptor.contains(gameList[i].dir))
+				drop[i] = true;
+		}
+	}
+	if(std::ranges::none_of(drop, [](bool b) { return b; }))
+		return;
+	std::vector<GameEntry> deduped;
+	deduped.reserve(gameList.size());
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		if(!drop[i])
+			deduped.emplace_back(std::move(gameList[i]));
+	}
+	gameList = std::move(deduped);
+	log.info("hid {} duplicate entries, {} games listed", before - gameList.size(), gameList.size());
 }
 
 void GameBrowserView::onGameClicked(int idx, const Input::Event &e)
@@ -274,12 +893,15 @@ void GameBrowserView::draw(Gfx::RendererCommands &cmds, ViewDrawParams params) c
 void GameBrowserView::onShow()
 {
 	TableView::onShow();
-	if(gameList.empty())
+	if(gameList.empty() && !scanning)
 		loadGameList();
 }
 
 void GameBrowserView::onHide()
 {
+	// Nothing is shown while hidden, and an in-flight scan would keep asking the
+	// screen for frames; onShow starts it again if the list is still empty.
+	endScan();
 	TableView::onHide();
 }
 

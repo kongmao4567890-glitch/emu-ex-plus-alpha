@@ -132,14 +132,14 @@ const char *saveTypeStr(int type, int size)
 {
 	switch(type)
 	{
-		case GBA_SAVE_AUTO: return "Auto";
+		case GBA_SAVE_AUTO: return "自动";
 		case GBA_SAVE_EEPROM: return "EEPROM";
 		case GBA_SAVE_SRAM: return "SRAM";
-		case GBA_SAVE_FLASH: return size == SIZE_FLASH1M ? "Flash (128K)" : "Flash (64K)";
-		case GBA_SAVE_EEPROM_SENSOR: return "EEPROM + Sensor";
-		case GBA_SAVE_NONE: return "None";
+		case GBA_SAVE_FLASH: return size == SIZE_FLASH1M ? "Flash（128K）" : "Flash（64K）";
+		case GBA_SAVE_EEPROM_SENSOR: return "EEPROM + 传感器";
+		case GBA_SAVE_NONE: return "无";
 	}
-	return "Unknown";
+	return "未知";
 }
 
 bool saveMemoryHasContent()
@@ -216,7 +216,7 @@ int CPULoadRomWithIO(GBASys &gba, IO &io, LoadDestination dest)
 		auto buff = io.buffer(IOBufferMode::Release);
 		romSize = buff.size();
 		if(romSize < 72 * 1024)
-			throw std::runtime_error("ROM size is too small");
+			throw std::runtime_error("ROM 太小");
 		pristineRomSize = romSize;
 		copy_n(buff.data(), std::min(int(SIZE_ROM), romSize), gba.mem.rom);
 		if(romSize > SIZE_ROM)
@@ -225,14 +225,14 @@ int CPULoadRomWithIO(GBASys &gba, IO &io, LoadDestination dest)
 			if (ident == 'M')
 			{
 				if(romSize > SIZE_ROM * 4)
-					throw std::runtime_error("ROM size exceeds 128MB");
+					throw std::runtime_error("ROM 超过 128MB");
 				gba.mem.rom2 = std::move(buff);
 				romSize = 0x01000000;
 				GbaSystem::log.info("GBA Matrix detected");
 			}
 			else
 			{
-				throw std::runtime_error("ROM size exceeds 32MB");
+				throw std::runtime_error("ROM 超过 32MB");
 			}
 		}
 	}

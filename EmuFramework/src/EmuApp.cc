@@ -28,6 +28,10 @@
 #include "gui/AutosaveSlotView.hh"
 #include "WindowData.hh"
 #include "InputDeviceData.hh"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unistd.h>
 import imagine;
 import configFile;
 import pathUtils;
@@ -296,12 +300,113 @@ static Screen *extraWindowScreen(ApplicationContext ctx)
 	return ctx.windows()[1]->screen();
 }
 
+// Milliseconds since this process was forked. /proc/self/stat field 22 holds the
+// start time in clock ticks since boot and /proc/uptime holds the current
+// uptime, so the difference covers what ran before any of our code did: process
+// creation and loading the native library. -1 where /proc isn't available.
+static int64_t processAgeMs()
+{
+	auto slurp = [](const char *path, char *buff, size_t size)
+	{
+		auto f = fopen(path, "re");
+		if(!f)
+			return false;
+		auto got = fread(buff, 1, size - 1, f);
+		fclose(f);
+		buff[got] = '\0';
+		return got > 0;
+	};
+	char buff[1024];
+	if(!slurp("/proc/uptime", buff, sizeof(buff)))
+		return -1;
+	double uptimeSecs = strtod(buff, nullptr);
+	if(!slurp("/proc/self/stat", buff, sizeof(buff)))
+		return -1;
+	// The comm field is parenthesised and may itself contain spaces and
+	// parentheses, so start counting fields after its final ')'
+	auto s = strrchr(buff, ')');
+	if(!s)
+		return -1;
+	s++;
+	// The first field after comm is field 3, so field 22 is the 20th one along
+	unsigned long long startTicks = 0;
+	for(int field = 1; field <= 20; field++)
+	{
+		while(*s == ' ')
+			s++;
+		if(!*s)
+			return -1;
+		if(field == 20)
+		{
+			startTicks = strtoull(s, nullptr, 10);
+			break;
+		}
+		while(*s && *s != ' ')
+			s++;
+	}
+	auto hz = sysconf(_SC_CLK_TCK);
+	if(hz <= 0)
+		return -1;
+	return int64_t((uptimeSecs - double(startTicks) / double(hz)) * 1000.);
+}
+
+// Startup happens behind the system's placeholder window, so a slow phase shows
+// up only as the app taking a while to appear. This times each phase, and
+// records how much of the wait was already over before any of our code ran.
+struct StartupTimer
+{
+	SteadyClockTimePoint begin{SteadyClock::now()};
+	SteadyClockTimePoint last{begin};
+	// How much of the wait was already over before this object existed
+	int64_t ageBeforeUs{processAgeMs()};
+
+	void phase(const char *name)
+	{
+		auto now = SteadyClock::now();
+		log.info("startup: {} took {}ms ({}ms total)", name,
+			duration_cast<Milliseconds>(now - last).count(), totalMs());
+		last = now;
+	}
+
+	int64_t totalMs() const { return duration_cast<Milliseconds>(SteadyClock::now() - begin).count(); }
+
+	// The system's placeholder window stays up until the app presents a frame,
+	// so the wait the user sees ends here, not when init returns.
+	void firstFrameDrawn()
+	{
+		// Called from the render thread, so the once-only guard has to be atomic
+		if(sawFirstFrame.exchange(true))
+			return;
+		log.info("startup: first frame presented {}ms after process start ({}ms of that before our code ran)",
+			processAgeMs(), ageBeforeUs);
+	}
+
+	std::atomic<bool> sawFirstFrame{};
+};
+
+// Namespace scope on purpose. The window's init callback doesn't run inline on
+// Android (shouldRunOnInitAfterAddingWindow is false there), it runs once the
+// system hands over a native window -- long after mainInitCommon has returned.
+// A timer on that function's stack would be dead by then. Living here also
+// means `begin` is set when the library loads, so the total covers everything
+// from that point to the game list being on screen.
+StartupTimer startupTimer;
+
+void EmuApp::noteFirstFrameDrawn()
+{
+	startupTimer.firstFrameDrawn();
+}
+
 void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext ctx)
 {
+	startupTimer.phase("载入到入口");
 	loadConfigFile(ctx);
+	startupTimer.phase("配置");
 	system().onOptionsLoaded();
 	loadSystemOptions();
+	startupTimer.phase("选项");
 	updateLegacySavePathOnStoragePath(ctx, system());
+	startupTimer.phase("旧存档路径");
 	system().setInitialLoadPath(parseCommandArgs(initParams.commandArgs()));
 	audio.manager.setMusicVolumeControlHint();
 	if(!renderer.supportsColorSpace())
@@ -324,7 +429,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 				suspendEmulation(*this);
 				if(showsNotificationIcon)
 				{
-					auto title = std::format("{} was suspended", ApplicationMeta::name);
+					auto title = std::format("{} 已挂起", ApplicationMeta::name);
 					ctx.addNotification(title, title, system().contentDisplayName());
 				}
 			}
@@ -338,15 +443,20 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			return true;
 		});
 
+	startupTimer.phase("事件");
 	WindowConfig winConf{ .title = ApplicationMeta::name };
 	winConf.setFormat(windowDrawableConfig.pixelFormat);
 	ctx.makeWindow(winConf,
 		[this](ApplicationContext ctx, Window &win)
 		{
+			// Everything up to here was waiting on the system for a window
+			startupTimer.phase("等窗口");
 			renderer.initMainTask(&win, windowDrawableConfig);
+			startupTimer.phase("渲染器");
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
 			viewManager.defaultFace = {renderer, fontManager.makeSystem(), fontSettings(win)};
 			viewManager.defaultBoldFace = {renderer, fontManager.makeBoldSystem(), fontSettings(win)};
+			startupTimer.phase("字体");
 			ViewAttachParams viewAttach{viewManager, win, renderer.task()};
 			auto &vController = inputManager.vController;
 			auto &winData = win.makeAppData<MainWindowData>(viewAttach, vController, videoLayer, system());
@@ -359,8 +469,13 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			{
 				vController.setKeyboardImage(asset(AssetID::keyboardOverlay));
 			}
+			startupTimer.phase("输入");
 			winData.viewController.placeElements();
 			winData.viewController.pushAndShow(makeView(viewAttach, ViewID::MAIN_MENU));
+			// Every distinct character of every menu item is rasterised and
+			// uploaded as its own texture the first time it's laid out, so this
+			// covers the cost of the UI's glyphs as well as the views.
+			startupTimer.phase("主菜单");
 			configureSecondaryScreens();
 			video.setRendererTask(renderer.task());
 			video.setTextureBufferMode(system(), textureBufferMode);
@@ -465,11 +580,11 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 						inputManager.updateInputDevices(ctx);
 						if(notifyOnInputDeviceChange && (e.change == Input::DeviceChange::added || e.change == Input::DeviceChange::removed))
 						{
-							postMessage(2, 0, std::format("{} {}", inputDevData(e.device).displayName, e.change == Input::DeviceChange::added ? "connected" : "disconnected"));
+							postMessage(2, 0, std::format("{} {}", inputDevData(e.device).displayName, e.change == Input::DeviceChange::added ? "已连接" : "已断开"));
 						}
 						else if(e.change == Input::DeviceChange::connectError)
 						{
-							postMessage(2, 1, std::format("{} had a connection error", e.device.name()));
+							postMessage(2, 1, std::format("{} 连接出错", e.device.name()));
 						}
 						viewController().onInputDevicesChanged();
 					},
@@ -525,6 +640,9 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 					contentSearchPath = sharedPath;
 			}
 			winData.viewController.pushAndShow(std::make_unique<GameBrowserView>(viewAttach), appContext().defaultInputEvent(), false);
+			startupTimer.phase("游戏列表");
+			log.info("startup: {}ms total since process start, {}ms of it before our code ran",
+				processAgeMs(), startupTimer.ageBeforeUs);
 			if(auto launchPathStr = system().contentLocation();
 				launchPathStr.size())
 			{
@@ -609,7 +727,7 @@ void EmuApp::handleOpenFileCommand(CStringView path)
 	auto name = appContext().fileUriDisplayName(path);
 	if(name.empty())
 	{
-		postErrorMessage(std::format("Can't access path name for:\n{}", path));
+		postErrorMessage(std::format("无法读取路径名称：\n{}", path));
 		return;
 	}
 	if(appContext().fileUriType(path) == FS::file_type::directory)
@@ -814,7 +932,7 @@ void EmuApp::unpostMessage()
 void EmuApp::printScreenshotResult(bool success)
 {
 	postMessage(3, !success, std::format("{}{}",
-		success ? "Wrote screenshot at " : "Error writing screenshot at ",
+		success ? "截图已保存于 " : "截图保存失败于 ",
 		appContext().formatDateAndTime(WallClock::now())));
 }
 
@@ -911,7 +1029,7 @@ void EmuApp::setupStaticBackupMemoryFile(FileIO &io, std::string_view ext, size_
 		return;
 	io = system().openStaticBackupMemoryFile(system().contentSaveFilePath(ext), size, initValue);
 	if(!io) [[unlikely]]
-		throw std::runtime_error(std::format("Error opening {}, please verify save path has write access", system().contentNameExt(ext)));
+		throw std::runtime_error(std::format("打开 {} 失败，请确认存档路径有写入权限", system().contentNameExt(ext)));
 }
 
 void EmuApp::readState(std::span<uint8_t> buff)
@@ -952,7 +1070,7 @@ bool EmuApp::saveState(CStringView path, bool notify)
 	}
 	catch(std::exception &err)
 	{
-		postErrorMessage(4, std::format("Can't save state:\n{}", err.what()));
+		postErrorMessage(4, std::format("无法保存即时存档：\n{}", err.what()));
 		return false;
 	}
 }
@@ -982,7 +1100,7 @@ bool EmuApp::loadState(CStringView path)
 		if(system().hasContent() && !hasWriteAccessToDir(system().contentSaveDirectory()))
 			postErrorMessage(8, "存档文件夹不可访问，请在 选项➔文件路径➔存档 中设置");
 		else
-			postErrorMessage(4, std::format("Can't load state:\n{}", err.what()));
+			postErrorMessage(4, std::format("无法读取即时存档：\n{}", err.what()));
 		return false;
 	}
 }

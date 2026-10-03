@@ -24,11 +24,11 @@ namespace EmuEx
 {
 
 constexpr SystemLogger log{"InputOverridesView"};
-constexpr auto confirmDeleteDeviceSettingsStr = "Delete device settings from the configuration file?";
+constexpr auto confirmDeleteDeviceSettingsStr = "要从配置文件中删除该设备的设置吗？";
 
 InputOverridesView::InputOverridesView(ViewAttachParams attach,
 	InputManager& inputManager_):
-	TableView{"Input Overrides (Per Content)", attach, items},
+	TableView{"输入覆盖（按游戏）", attach, items},
 	inputManager{inputManager_},
 	deleteDeviceConfig
 	{
@@ -182,7 +182,7 @@ InputOverridesDeviceView::InputOverridesDeviceView(UTF16String name, ViewAttachP
 	},
 	devConf{inputDevData(dev).devConf}
 {
-	loadProfile.setName(std::format("Profile: {}", devConf.sessionConfig(inputManager).keyConfName));
+	loadProfile.setName(std::format("方案：{}", devConf.sessionConfig(inputManager).keyConfName));
 	loadItems();
 }
 
@@ -199,7 +199,7 @@ void InputOverridesDeviceView::loadItems()
 void InputOverridesDeviceView::onShow()
 {
 	TableView::onShow();
-	loadProfile.compile(std::format("Profile: {}", devConf.sessionConfig(inputManager).keyConfName));
+	loadProfile.compile(std::format("方案：{}", devConf.sessionConfig(inputManager).keyConfName));
 }
 
 }

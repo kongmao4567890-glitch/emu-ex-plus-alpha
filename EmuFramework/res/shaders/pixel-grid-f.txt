@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Pixel grid: nearest-neighbour pixels with a thin separator on the right and
+// bottom edge of each one.
+//
+// Deliberately the quietest filter here -- no phosphor mask, no scanline, no
+// colour shift. It only draws the pixel lattice, which keeps sprite work
+// readable at large scales without pretending to be a CRT. The separator sits
+// on two edges rather than all four so a run of lit pixels reads as a row of
+// tiles instead of a set of isolated dots.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+// How much light the separator still passes.
+const float LINE_FLOOR = 0.72;
+// Separator thickness as a fraction of a pixel (1/3 = one output pixel at 3x).
+const float LINE_WIDTH = 0.34;
+
+void main()
+{
+    vec2 cell = texUVOut * srcPixels;
+    vec2 center = (floor(cell) + 0.5) / srcPixels;
+    vec3 linear = pow(TEXTURE(TEX, center).rgb, vec3(2.2));
+
+    // Separator occupies the last slice of the cell on each axis.
+    vec2 within = fract(cell);
+    float onLine = max(step(1.0 - LINE_WIDTH, within.x), step(1.0 - LINE_WIDTH, within.y));
+    float line = mix(1.0, LINE_FLOOR, onLine);
+
+    // Mean transmission over one cell, to undo the dimming.
+    float clear = 1.0 - LINE_WIDTH;
+    float meanLine = clear * clear + (1.0 - clear * clear) * LINE_FLOOR;
+
+    linear *= line / meanLine;
+    FRAGCOLOR = vec4(pow(clamp(linear, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+}

@@ -48,6 +48,12 @@ constexpr bool endsWithAnyCaseless(std::string_view s, std::convertible_to<std::
 }
 
 [[nodiscard]]
+constexpr bool startsWithAnyCaseless(std::string_view s, std::convertible_to<std::string_view> auto &&...beginnings)
+{
+	return (std::ranges::starts_with(s, std::string_view{IG_forward(beginnings)}, equalsToLower) || ...);
+}
+
+[[nodiscard]]
 constexpr bool equalsCaseless(std::string_view lhs, std::string_view rhs)
 {
 	return std::ranges::equal(lhs, rhs, equalsToLower);

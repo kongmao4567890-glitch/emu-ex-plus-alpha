@@ -154,10 +154,10 @@ export constexpr auto toString(JoystickMode v)
 	using enum JoystickMode;
 	switch(v)
 	{
-		case Auto: return "Auto";
-		case Port1: return "Port 1";
-		case Port2: return "Port 2";
-		case Keyboard: return "Keyboard Cursor";
+		case Auto: return "自动";
+		case Port1: return "端口 1";
+		case Port2: return "端口 2";
+		case Keyboard: return "键盘方向键";
 	}
 }
 

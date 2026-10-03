@@ -40,15 +40,15 @@ constexpr const char *zeemoteButtonName(Input::Key k)
 {
 	switch(k)
 	{
-		case 0: return "None";
+		case 0: return "无";
 		case Input::ZeemoteKey::A: return "A";
 		case Input::ZeemoteKey::B: return "B";
 		case Input::ZeemoteKey::C: return "C";
-		case Input::ZeemoteKey::POWER: return "Power";
-		case Input::ZeemoteKey::UP: return "Up";
-		case Input::ZeemoteKey::RIGHT: return "Right";
-		case Input::ZeemoteKey::DOWN: return "Down";
-		case Input::ZeemoteKey::LEFT: return "Left";
+		case Input::ZeemoteKey::POWER: return "电源";
+		case Input::ZeemoteKey::UP: return "上";
+		case Input::ZeemoteKey::RIGHT: return "右";
+		case Input::ZeemoteKey::DOWN: return "下";
+		case Input::ZeemoteKey::LEFT: return "左";
 	}
 	return "";
 }

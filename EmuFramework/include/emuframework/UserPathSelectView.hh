@@ -97,7 +97,7 @@ inline FS::FileString userPathToDisplayName(ApplicationContext ctx, std::string_
 	if(userPathStr.size())
 	{
 		if(userPathStr == optionUserPathContentToken)
-			return "Content Folder";
+			return "游戏所在文件夹";
 		else
 			return ctx.fileUriDisplayName(userPathStr);
 	}

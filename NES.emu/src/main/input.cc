@@ -68,7 +68,7 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 		{
 			FCEU_FDSInsert();
 			if(app)
-				app->postMessage("Disk ejected, push again to switch side");
+				app->postMessage("磁碟已弹出，再按一次切换碟面");
 		}
 		else
 		{
@@ -78,15 +78,15 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 			{
 				switch(side)
 				{
-					case 0: return "Disk 1 Side A";
-					case 1: return "Disk 1 Side B";
-					case 2: return "Disk 2 Side A";
-					case 3: return "Disk 2 Side B";
+					case 0: return "磁碟 1 A 面";
+					case 1: return "磁碟 1 B 面";
+					case 2: return "磁碟 2 A 面";
+					case 3: return "磁碟 2 B 面";
 				}
 				std::unreachable();
 			};
 			if(app)
-				app->postMessage(std::format("Set {}", fdsSideToString(FCEU_FDSCurrentSide())));
+				app->postMessage(std::format("已切换到{}", fdsSideToString(FCEU_FDSCurrentSide())));
 		}
 	}
 	else // gamepad bits

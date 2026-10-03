@@ -102,7 +102,7 @@ struct SCheat
     std::string name;
 };
 
-#define MAX_CHEATS 75
+#define MAX_CHEATS 4096
 
 struct SCheatData
 {

@@ -157,7 +157,7 @@ void C64System::handleInputAction(EmuApp* app, InputAction a)
 				effectiveJoystickMode = joystickMode;
 				fill(*plugin.joystick_value);
 				if(app)
-					app->postMessage(1, false, "Swapped Joystick Ports");
+					app->postMessage(1, false, "已交换摇杆端口");
 			}
 			break;
 		}

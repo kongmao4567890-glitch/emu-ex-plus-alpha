@@ -26,7 +26,7 @@ namespace EmuEx
 const std::string_view AppMeta::creditsViewStr{CREDITS_INFO_STRING "(c) 2011-2026\nRobert Broglia\nwww.explusalpha.com\n\nPortions (c) the\nMednafen Team\nmednafen.github.io\n\n编译者：九尾猫游戏解说"};
 const std::string_view AppMeta::configFilename{"LynxEmu.config"};
 const bool AppMeta::needsGlobalInstance{true};
-const AspectRatioInfo AppMeta::aspectRatioInfo{"80:51 (Original)", {80, 51}};
+const AspectRatioInfo AppMeta::aspectRatioInfo{"80:51（原始）", {80, 51}};
 const NameFilterFunc AppMeta::defaultFsFilter = [](std::string_view name) { return endsWithAnyCaseless(name, ".lnx", ".lyx", ".o"); };
 
 constexpr auto dpadKeyInfo = makeArray<KeyInfo>
@@ -59,7 +59,7 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr KeyCategory categories[]
 	{
-		{"Gamepad", gpKeyInfo},
+		{"手柄", gpKeyInfo},
 	};
 	return categories;
 }
@@ -68,13 +68,13 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(LynxKey(c))
 	{
-		case LynxKey::Up: return "Up";
-		case LynxKey::Right: return "Right";
-		case LynxKey::Down: return "Down";
-		case LynxKey::Left: return "Left";
+		case LynxKey::Up: return "上";
+		case LynxKey::Right: return "右";
+		case LynxKey::Down: return "下";
+		case LynxKey::Left: return "左";
 		case LynxKey::Option1: return "Option 1";
 		case LynxKey::Option2: return "Option 2";
-		case LynxKey::Pause: return "Pause";
+		case LynxKey::Pause: return "暂停";
 		case LynxKey::A: return "A";
 		case LynxKey::B: return "B";
 		default: return "";
@@ -176,12 +176,12 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"Option Buttons", optionKeyInfo, InputComponent::button, LB2DO},
-		InputComponentDesc{"Pause", pauseKeyInfo, InputComponent::button,RB2DO},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"选项按键", optionKeyInfo, InputComponent::button, LB2DO},
+		InputComponentDesc{"暂停", pauseKeyInfo, InputComponent::button,RB2DO},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

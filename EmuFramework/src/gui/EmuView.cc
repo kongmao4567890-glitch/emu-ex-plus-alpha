@@ -110,7 +110,7 @@ void EmuView::setShowFrameTimingStats(bool on)
 
 void EmuView::setShowAudioStats(bool on)
 {
-	showFrameTimingStats = on;
+	showAudioStats = on;
 	updateShowStats();
 }
 
@@ -130,13 +130,13 @@ void EmuView::setFrameTimingStats(FrameTimingViewStats viewStats)
 	auto frameDuration = duration_cast<Milliseconds>(stats.endOfFrame - stats.startOfFrame);
 	auto clockHz = emuScreen.frameTimerRate().hz();
 	frameTimingStatsStr.clear();
-	std::format_to(std::back_inserter(frameTimingStatsStr), "Frame Timing Stats\n\n"
-		"Screen: {:g}Hz\n"
-		"Clock: {:g}Hz\n"
-		"Input: {:g}Hz\n"
-		"Output: {:g}Hz\n"
-		"Delta Time: {} ({:.2f}Hz)\n"
-		"Frame Time: {}",
+	std::format_to(std::back_inserter(frameTimingStatsStr), "帧时序统计\n\n"
+		"屏幕：{:g}Hz\n"
+		"时钟：{:g}Hz\n"
+		"输入：{:g}Hz\n"
+		"输出：{:g}Hz\n"
+		"帧间隔：{} ({:.2f}Hz)\n"
+		"帧耗时：{}",
 		emuScreen.frameRate().hz(), clockHz,
 		viewStats.inputRate.hz(), viewStats.outputRate.hz(),
 		deltaDurationMS, toHz(deltaDuration), frameDuration);
@@ -145,8 +145,8 @@ void EmuView::setFrameTimingStats(FrameTimingViewStats viewStats)
 		auto callbackOverhead = duration_cast<Milliseconds>(stats.startOfEmulation - stats.startOfFrame);
 		auto emulationTime = duration_cast<Milliseconds>(stats.waitForPresent - stats.startOfEmulation);
 		auto presentTime = duration_cast<Milliseconds>(stats.endOfFrame - SteadyClockTimePoint{stats.waitForPresent});
-		frameTimingStatsStr += std::format("\nCallback/Emulate/Present: {} {} {}\n"
-			"Missed Frames: {}",
+		frameTimingStatsStr += std::format("\n回调/模拟/呈现：{} {} {}\n"
+			"丢帧数：{}",
 			callbackOverhead, emulationTime, presentTime, int(stats.missedFrameCallbacks));
 	}
 	updateStatsDisplay();
@@ -158,12 +158,12 @@ void EmuView::setAudioStats(AudioStats stats)
 	if(!showAudioStats)
 		return;
 	audioStatsStr.clear();
-	std::format_to(std::back_inserter(audioStatsStr), "Audio Stats\n\n"
-		"Underruns:{}\n"
-		"Overruns:{}\n"
-		"Callbacks per second:{}\n"
-		"Frames per callback:{:g}\n"
-		"Total frames:{}",
+	std::format_to(std::back_inserter(audioStatsStr), "音频统计\n\n"
+		"缓冲欠载：{}\n"
+		"缓冲溢出：{}\n"
+		"每秒回调数：{}\n"
+		"每次回调帧数：{:g}\n"
+		"总帧数：{}",
 		stats.underruns, stats.overruns, stats.callbacks, stats.avgCallbackFrames, stats.frames);
 	updateStatsDisplay();
 	placeStats();

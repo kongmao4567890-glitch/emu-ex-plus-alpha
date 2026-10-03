@@ -94,8 +94,8 @@ bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)
 			static constexpr bool printKeyEvent = false;
 			if(printKeyEvent && !isRepeated)
 			{
-				app().postMessage(std::format("{} key: {} from device: {}",
-					isPushed ? "pushed" : "released", keyEv.device()->keyName(keyEv.key()),
+				app().postMessage(std::format("{}按键：{}，来自设备：{}",
+					isPushed ? "按下" : "松开", keyEv.device()->keyName(keyEv.key()),
 					keyEv.device()->name()));
 			}
 			devData.updateInputKey(keyEv);

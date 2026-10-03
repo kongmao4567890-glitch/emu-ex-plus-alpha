@@ -148,7 +148,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"自定义", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 10, 200>(attachParams(), e, "Input 10 to 200", "",
+				pushAndShowNewCollectValueRangeInputView<int, 10, 200>(attachParams(), e, "输入 10 到 200", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						app().setContentScale(val);
@@ -186,7 +186,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"自定义", attach,
 			[this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 50, 100>(attachParams(), e, "Input 50 to 100", "",
+				pushAndShowNewCollectValueRangeInputView<int, 50, 100>(attachParams(), e, "输入 50 到 100", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						app().setMenuScale(val);
@@ -216,9 +216,9 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	{
 		{"自动",        attach, {.id = Rotation::ANY}},
 		{"标准",    attach, {.id = Rotation::UP}},
-		{"90° Right",   attach, {.id = Rotation::RIGHT}},
-		{"Upside Down", attach, {.id = Rotation::DOWN}},
-		{"90° Left",    attach, {.id = Rotation::LEFT}},
+		{"右转 90°",   attach, {.id = Rotation::RIGHT}},
+		{"上下颠倒",   attach, {.id = Rotation::DOWN}},
+		{"左转 90°",   attach, {.id = Rotation::LEFT}},
 	},
 	contentRotation
 	{
@@ -255,6 +255,11 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"关",         attach, {.id = ImageEffectId::DIRECT}},
 		{"hq2x",        attach, {.id = ImageEffectId::HQ2X}},
 		{"Scale2x",     attach, {.id = ImageEffectId::SCALE2X}},
+		{"xBR 2倍",     attach, {.id = ImageEffectId::XBR}},
+		{"SABR",        attach, {.id = ImageEffectId::SABR}},
+		{"4xHQ（平滑）", attach, {.id = ImageEffectId::HQ4X_SMOOTH}},
+		{"AA 4.0（抗锯齿）", attach, {.id = ImageEffectId::AA}},
+		{"Quilez（柔边）", attach, {.id = ImageEffectId::QUILEZ}},
 		{"预缩放 2倍", attach, {.id = ImageEffectId::PRESCALE2X}},
 		{"预缩放 3倍", attach, {.id = ImageEffectId::PRESCALE3X}},
 		{"预缩放 4倍", attach, {.id = ImageEffectId::PRESCALE4X}},
@@ -262,7 +267,22 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"CRT 扫描线（轻量）", attach, {.id = ImageEffectId::CRT_SCANLINES}},
 		{"CRT Lottes（曲面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES}},
 		{"CRT Lottes（快速 / 平面）", attach, {.id = ImageEffectId::CRT_LOTTES_FAST}},
+		{"CRT-Geom（平面）", attach, {.id = ImageEffectId::CRT_GEOM}},
+		{"CRT-Geom（曲面）", attach, {.id = ImageEffectId::CRT_GEOM_CURVED}},
+		{"Dot（柔和点阵）", attach, {.id = ImageEffectId::DOT}},
+		{"Dot 十字（明亮点阵）", attach, {.id = ImageEffectId::DOT_CROSS}},
+		{"Dot 对角（暗调点阵）", attach, {.id = ImageEffectId::DOT_DIAGONAL}},
 		{"Dot Clear（荧光点）", attach, {.id = ImageEffectId::DOT_CLEAR}},
+		{"光栅掩膜（街机 CRT）", attach, {.id = ImageEffectId::APERTURE_GRILLE}},
+		{"槽状掩膜（电视 CRT）", attach, {.id = ImageEffectId::SLOT_MASK}},
+		// LCD 网格和像素网格只在「叠加效果」里：它们是不随画面内容变化的固定
+		// 网格，叠加层按屏幕像素铺贴，比在 3x/4x 渲染目标里画完再缩放要清晰。
+		{"zfast LCD（液晶网格）", attach, {.id = ImageEffectId::ZFAST_LCD}},
+		{"LCD1x（液晶扫描线）", attach, {.id = ImageEffectId::LCD1X}},
+		{"复合视频（色散）", attach, {.id = ImageEffectId::COMPOSITE}},
+		{"辉光（Bloom）", attach, {.id = ImageEffectId::BLOOM}},
+		{"卡通（描边）", attach, {.id = ImageEffectId::CARTOON}},
+		{"自然色彩（NTSC 校正）", attach, {.id = ImageEffectId::NATURAL_VISION}},
 	},
 	imgEffect
 	{
@@ -283,6 +303,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"扫描线",      attach, {.id = ImageOverlayId::SCANLINES}},
 		{"扫描线 2倍",   attach, {.id = ImageOverlayId::SCANLINES_2}},
 		{"LCD 网格",       attach, {.id = ImageOverlayId::LCD}},
+		{"像素网格",     attach, {.id = ImageOverlayId::PIXEL_GRID}},
 		{"CRT 遮罩",       attach, {.id = ImageOverlayId::CRT_MASK}},
 		{"CRT 遮罩 0.5倍",   attach, {.id = ImageOverlayId::CRT_MASK_2}},
 		{"CRT 栅格",     attach, {.id = ImageOverlayId::CRT_GRILLE}},

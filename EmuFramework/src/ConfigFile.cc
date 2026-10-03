@@ -61,6 +61,8 @@ void EmuApp::saveConfigFile(FileIO &io)
 	writeOptionValueIfNotDefault(io, menuOrientation);
 	writeOptionValue(io, CFGKEY_BACK_NAVIGATION, viewManager.needsBackControlOption());
 	writeOptionValue(io, CFGKEY_SWAPPED_GAMEPAD_CONFIM, swappedConfirmKeysOption());
+	writeOptionValueIfNotDefault(io, CFGKEY_TURBO_FRAMES, inputManager.turboActions.frames,
+		TurboInput::defaultFrames);
 	writeOptionValue(io, CFGKEY_AUDIO_SOLO_MIX, audio.manager.soloMixOption());
 	writeOptionValueIfNotDefault(io, windowDrawableConfig.pixelFormat);
 	writeOptionValueIfNotDefault(io, windowDrawableConfig.colorSpace);
@@ -104,6 +106,7 @@ void EmuApp::saveConfigFile(FileIO &io)
 	if(emuWindow().supportsFrameClockSource(FrameClockSource::Screen))
 		writeOptionValueIfNotDefault(io, outputFrameRateMode);
 	writeStringOptionValue(io, CFGKEY_LAST_DIR, contentSearchPath);
+	writeStringOptionValue(io, CFGKEY_GAME_LIST_PATH, gameListPath);
 	writeStringOptionValue(io, CFGKEY_SAVE_PATH, system().userSaveDirectory());
 	writeStringOptionValue(io, CFGKEY_SCREENSHOTS_PATH, userScreenshotPath);
 	system().writeConfig(ConfigType::MAIN, io);
@@ -176,6 +179,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_FRAME_RATE_PAL: return readOptionValue<FrameDuration>(io, [&](auto &&val){outputTimingManager.setFrameRateOption(VideoSystem::PAL, val);});
 				case CFGKEY_LAST_DIR:
 					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){contentSearchPath = path;});
+				case CFGKEY_GAME_LIST_PATH:
+					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){gameListPath = path;});
 				case CFGKEY_FONT_Y_SIZE: return readOptionValue(io, fontSize);
 				case CFGKEY_GAME_ORIENTATION: return readOptionValue(io, emuOrientation);
 				case CFGKEY_MENU_ORIENTATION: return readOptionValue(io, menuOrientation);
@@ -199,6 +204,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_FAST_MODE_SPEED: return readOptionValue(io, fastModeSpeed);
 				case CFGKEY_SLOW_MODE_SPEED: return readOptionValue(io, slowModeSpeed);
 				case CFGKEY_NOTIFY_INPUT_DEVICE_CHANGE: return readOptionValue(io, notifyOnInputDeviceChange);
+				case CFGKEY_TURBO_FRAMES:
+					return readOptionValue(io, inputManager.turboActions.frames, TurboInput::isValidFrames);
 				case CFGKEY_MOGA_INPUT_SYSTEM:
 					return MOGA_INPUT ? readOptionValue<bool>(io, [&](auto on){setMogaManagerActive(on, false);}) : false;
 				case CFGKEY_TEXTURE_BUFFER_MODE: return readOptionValue(io, textureBufferMode);

@@ -16,6 +16,7 @@
 #include <imagine/gfx/GlyphTextureSet.hh>
 #include <imagine/gfx/Renderer.hh>
 #include <imagine/data-type/image/PixmapSource.hh>
+#include <imagine/util/string/utf16.hh>
 #include <imagine/logger/SystemLogger.hh>
 
 namespace IG::Gfx
@@ -33,6 +34,9 @@ static constexpr int unicodeBmpPrivateChars = 0x2100;
 static constexpr int unicodeBmpUsedChars = unicodeBmpChars - unicodeBmpPrivateChars;
 
 static constexpr int glyphTableEntries = unicodeBmpUsedChars;
+
+// each of the 32 tracked cache ranges covers this many code points
+static constexpr int glyphTableRangeSize = 2048;
 
 static int mapCharToTable(int c);
 
@@ -70,14 +74,15 @@ void GlyphTextureSet::freeCaches(uint32_t purgeBits)
 		{
 			log.info("purging glyphs from table range {}/31", i);
 			int firstChar = i << 11;
-			for(auto c : std::views::iota(firstChar, 2048))
+			for(auto c : std::views::iota(firstChar, firstChar + glyphTableRangeSize))
 			{
-				if(mapCharToTable(c) == -1)
+				int tableIdx = mapCharToTable(c);
+				if(tableIdx == -1)
 				{
 					//logMsg( "%c not a known drawable character, skipping", c);
 					continue;
 				}
-				glyphTable[i].~GlyphEntry();
+				glyphTable[tableIdx] = GlyphEntry{};
 			}
 			usedGlyphTableBits = IG::clearBits(usedGlyphTableBits, IG::bit(i));
 		}
@@ -183,13 +188,14 @@ static int mapCharToTable(int c)
 		return -1;
 }
 
-// TODO: update for unicode
 int GlyphTextureSet::precache(Renderer &r, std::string_view string)
 {
 	assume(settings);
 	int glyphsCached = 0;
-	for(auto c : string)
+	// decode UTF-8 so multi-byte characters (e.g. CJK) are cached as whole code points
+	for(auto utf8Code : UTF8Parser{string})
 	{
+		int c = int(utf8Code.toUTF32());
 		int tableIdx = mapCharToTable(c);
 		if(tableIdx == -1)
 		{

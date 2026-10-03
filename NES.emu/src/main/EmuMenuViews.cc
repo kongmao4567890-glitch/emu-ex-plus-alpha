@@ -334,7 +334,7 @@ class CustomVideoOptionView : public VideoOptionView, public MainAppHelper
 
 	TextMenuItem defaultPalItem[8]
 	{
-		{"FCEUX",               attachParams(), [this]() { setPalette(appContext(), ""); }},
+		{"FCEUX 默认",          attachParams(), [this]() { setPalette(appContext(), ""); }},
 		{"Digital Prime (FBX)", attachParams(), [this]() { setPalette(appContext(), digitalPrimePalPath); }},
 		{"Smooth V2 (FBX)",     attachParams(), [this]() { setPalette(appContext(), smoothPalPath); }},
 		{"Magnum (FBX)",        attachParams(), [this]() { setPalette(appContext(), magnumPalPath); }},
@@ -531,7 +531,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 
 	BoolMenuItem dpcm
 	{
-		"DPCM", attachParams(),
+		"DPCM 声道", attachParams(),
 		(bool)FSettings.PCMVolume,
 		[this](BoolMenuItem &item)
 		{

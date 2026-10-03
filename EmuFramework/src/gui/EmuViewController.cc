@@ -16,6 +16,7 @@
 #include <emuframework/EmuViewController.hh>
 #include <emuframework/EmuApp.hh>
 #include <emuframework/MainMenuView.hh>
+#include <emuframework/SystemActionsView.hh>
 #include "../WindowData.hh"
 import imagine;
 
@@ -232,7 +233,17 @@ void EmuViewController::showMenuView(bool updateTopView)
 void EmuViewController::placeEmuViews()
 {
 	if(previewMode_ && previewDisplayRect_.xSize() > 0)
+	{
 		emuView.setViewRect(previewDisplayRect_, previewDisplayRect_);
+	}
+	else
+	{
+		// Preview mode shrinks the emulator view to the strip above the game
+		// list. Leaving that rect in place once preview is over means the game
+		// keeps drawing into the strip after going full screen, with the rest of
+		// the display left black, so the full-window rect has to be put back.
+		windowData(emuView.window()).applyViewRect(emuView);
+	}
 	emuView.place();
 	inputView.place();
 }
@@ -292,7 +303,7 @@ void EmuViewController::updateExtraWindowViewport(Window &win, Viewport viewport
 
 void EmuViewController::popToSystemActionsMenu()
 {
-	viewStack.popTo(viewStack.viewIdx("System Actions"));
+	viewStack.popTo(viewStack.viewIdx(systemActionsViewName));
 }
 
 void EmuViewController::postDrawToEmuWindows()
@@ -354,6 +365,7 @@ bool EmuViewController::drawMainWindow(Window &win, WindowDrawParams params, Gfx
 		[this, isBlankFrame = std::exchange(drawBlankFrame, {})](Window &win, Gfx::RendererCommands &cmds)
 	{
 		auto &winData = windowData(win);
+		app().noteFirstFrameDrawn();
 		cmds.basicEffect().setModelViewProjection(cmds, Gfx::Mat4::ident(), winData.projM);
 		if(showingEmulation)
 		{
@@ -419,7 +431,7 @@ void EmuViewController::setShowNavViewBackButton(bool show)
 void EmuViewController::showSystemActionsView(ViewAttachParams attach, const Input::Event &e)
 {
 	app().showUI();
-	if(!viewStack.contains("System Actions"))
+	if(!viewStack.contains(systemActionsViewName))
 	{
 		viewStack.pushAndShow(app().makeView(attach, EmuApp::ViewID::SYSTEM_ACTIONS), e);
 	}
@@ -439,7 +451,7 @@ void EmuViewController::onSystemCreated()
 void EmuViewController::onSystemClosed()
 {
 	viewStack.navView()->showRightBtn(false);
-	if(int idx = viewStack.viewIdx("System Actions");
+	if(int idx = viewStack.viewIdx(systemActionsViewName);
 		idx > 0)
 	{
 		// pop to menu below System Actions

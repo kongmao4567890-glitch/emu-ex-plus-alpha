@@ -262,7 +262,7 @@ static const char *appleGCButtonName(Key k)
 {
 	switch(k)
 	{
-		case 0: return "None";
+		case 0: return "无";
 		case AppleGC::A: return "A";
 		case AppleGC::B: return "B";
 		case AppleGC::X: return "X";
@@ -271,19 +271,19 @@ static const char *appleGCButtonName(Key k)
 		case AppleGC::L2: return "L2";
 		case AppleGC::R1: return "R1";
 		case AppleGC::R2: return "R2";
-		case AppleGC::PAUSE: return "Pause";
-		case AppleGC::UP: return "Up";
-		case AppleGC::RIGHT: return "Right";
-		case AppleGC::DOWN: return "Down";
-		case AppleGC::LEFT: return "Left";
-		case AppleGC::LSTICK_UP: return "L:Up";
-		case AppleGC::LSTICK_RIGHT: return "L:Right";
-		case AppleGC::LSTICK_DOWN: return "L:Down";
-		case AppleGC::LSTICK_LEFT: return "L:Left";
-		case AppleGC::RSTICK_UP: return "R:Up";
-		case AppleGC::RSTICK_RIGHT: return "R:Right";
-		case AppleGC::RSTICK_DOWN: return "R:Down";
-		case AppleGC::RSTICK_LEFT: return "R:Left";
+		case AppleGC::PAUSE: return "暂停";
+		case AppleGC::UP: return "上";
+		case AppleGC::RIGHT: return "右";
+		case AppleGC::DOWN: return "下";
+		case AppleGC::LEFT: return "左";
+		case AppleGC::LSTICK_UP: return "左摇杆:上";
+		case AppleGC::LSTICK_RIGHT: return "左摇杆:右";
+		case AppleGC::LSTICK_DOWN: return "左摇杆:下";
+		case AppleGC::LSTICK_LEFT: return "左摇杆:左";
+		case AppleGC::RSTICK_UP: return "右摇杆:上";
+		case AppleGC::RSTICK_RIGHT: return "右摇杆:右";
+		case AppleGC::RSTICK_DOWN: return "右摇杆:下";
+		case AppleGC::RSTICK_LEFT: return "右摇杆:左";
 	}
 	return "";
 }

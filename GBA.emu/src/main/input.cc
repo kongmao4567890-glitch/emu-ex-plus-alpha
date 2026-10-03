@@ -36,7 +36,7 @@ void GbaSystem::handleInputAction(EmuApp *app, InputAction a)
 			darknessLevel = std::clamp(darknessLevel + darknessChange, 0, 0xff);
 			if(app)
 			{
-				app->postMessage(1, false, std::format("Light sensor level: {}%", remap(darknessLevel, 0xff, 0, 0, 100)));
+				app->postMessage(1, false, std::format("光感等级：{}%", remap(darknessLevel, 0xff, 0, 0, 100)));
 			}
 			break;
 		}

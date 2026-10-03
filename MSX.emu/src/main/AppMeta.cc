@@ -205,11 +205,11 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Joystick", jsKeyInfo},
-		KeyCategory{"Joystick 2", js2KeyInfo, 1},
-		KeyCategory{"Coleco Numpad", colecoNumpadKeyInfo},
-		KeyCategory{"Coleco Numpad 2", colecoNumpad2KeyInfo, 1},
-		KeyCategory{"Keyboard", keyboardKeyInfo},
+		KeyCategory{"摇杆", jsKeyInfo},
+		KeyCategory{"摇杆 2", js2KeyInfo, 1},
+		KeyCategory{"Coleco 小键盘", colecoNumpadKeyInfo},
+		KeyCategory{"Coleco 小键盘 2", colecoNumpad2KeyInfo, 1},
+		KeyCategory{"键盘", keyboardKeyInfo},
 	};
 	return categories;
 }
@@ -218,12 +218,12 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(c)
 	{
-		case EC_JOY1_UP: return "Up";
-		case EC_JOY1_RIGHT: return "Right";
-		case EC_JOY1_DOWN: return "Down";
-		case EC_JOY1_LEFT: return "Left";
-		case EC_JOY1_BUTTON1: return "Button 1";
-		case EC_JOY1_BUTTON2: return "Button 2";
+		case EC_JOY1_UP: return "上";
+		case EC_JOY1_RIGHT: return "右";
+		case EC_JOY1_DOWN: return "下";
+		case EC_JOY1_LEFT: return "左";
+		case EC_JOY1_BUTTON1: return "按键 1";
+		case EC_JOY1_BUTTON2: return "按键 2";
 		case EC_COLECO1_0: return "Coleco 0";
 		case EC_COLECO1_1: return "Coleco 1";
 		case EC_COLECO1_2: return "Coleco 2";
@@ -236,7 +236,7 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case EC_COLECO1_9: return "Coleco 9";
 		case EC_COLECO1_STAR: return "Coleco *";
 		case EC_COLECO1_HASH: return "Coleco #";
-		case EC_TOGGLE_KB: return "Toggle Keyboard";
+		case EC_TOGGLE_KB: return "切换键盘";
 		case EC_F1: return "F1";
 		case EC_F2: return "F2";
 		case EC_F3: return "F3";
@@ -261,7 +261,7 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case EC_NEG: return "- ⇧=";
 		case EC_CIRCFLX: return "^ ⇧~";
 		case EC_BKSLASH: return "\\ ⇧|";
-		case EC_BKSPACE: return "Backspace";
+		case EC_BKSPACE: return "退格";
 		case EC_TAB: return "Tab";
 		case EC_Q: return "Q";
 		case EC_W: return "W";
@@ -289,7 +289,7 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case EC_SEMICOL: return "; ⇧+";
 		case EC_COLON: return ": ⇧*";
 		case EC_RBRACK: return "] ⇧}";
-		case EC_LSHIFT: return "Left Shift";
+		case EC_LSHIFT: return "左 Shift";
 		case EC_Z: return "Z";
 		case EC_X: return "X";
 		case EC_C: return "C";
@@ -301,34 +301,34 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case EC_PERIOD: return ". ⇧>";
 		case EC_DIV: return "/ ⇧?";
 		case EC_UNDSCRE: return "_";
-		case EC_RSHIFT: return "Right Shift";
+		case EC_RSHIFT: return "右 Shift";
 		case EC_CAPS: return "Caps";
 		case EC_GRAPH: return "Graph";
 		case EC_TORIKE: return "Cancel";
-		case EC_SPACE: return "Space";
+		case EC_SPACE: return "空格";
 		case EC_JIKKOU: return "Execute";
 		case EC_CODE: return "Code";
-		case EC_PAUSE: return "Pause";
-		case EC_UP: return "Up Arrow";
-		case EC_RIGHT: return "Right Arrow";
-		case EC_DOWN: return "Down Arrow";
-		case EC_LEFT: return "Left Arrow";
-		case EC_NUM0: return "Num 0";
-		case EC_NUM1: return "Num 1";
-		case EC_NUM2: return "Num 2";
-		case EC_NUM3: return "Num 3";
-		case EC_NUM4: return "Num 4";
-		case EC_NUM5: return "Num 5";
-		case EC_NUM6: return "Num 6";
-		case EC_NUM7: return "Num 7";
-		case EC_NUM8: return "Num 8";
-		case EC_NUM9: return "Num 9";
-		case EC_NUMDIV: return "Num Div";
-		case EC_NUMMUL: return "Num Mult";
-		case EC_NUMSUB: return "Num Sub";
-		case EC_NUMPER: return "Num Period";
-		case EC_NUMCOM: return "Num Comma";
-		case EC_NUMADD: return "Num Add";
+		case EC_PAUSE: return "暂停";
+		case EC_UP: return "上箭头";
+		case EC_RIGHT: return "右箭头";
+		case EC_DOWN: return "下箭头";
+		case EC_LEFT: return "左箭头";
+		case EC_NUM0: return "小键盘 0";
+		case EC_NUM1: return "小键盘 1";
+		case EC_NUM2: return "小键盘 2";
+		case EC_NUM3: return "小键盘 3";
+		case EC_NUM4: return "小键盘 4";
+		case EC_NUM5: return "小键盘 5";
+		case EC_NUM6: return "小键盘 6";
+		case EC_NUM7: return "小键盘 7";
+		case EC_NUM8: return "小键盘 8";
+		case EC_NUM9: return "小键盘 9";
+		case EC_NUMDIV: return "小键盘 /";
+		case EC_NUMMUL: return "小键盘 *";
+		case EC_NUMSUB: return "小键盘 -";
+		case EC_NUMPER: return "小键盘 .";
+		case EC_NUMCOM: return "小键盘 ,";
+		case EC_NUMADD: return "小键盘 +";
 		case EC_PRINT: return "Print";
 		default: return "";
 	}
@@ -503,11 +503,11 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array jsComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Joystick Buttons", faceKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"Space & Keyboard Toggle", shortcutKeyInfo, InputComponent::button, RB2DO, {.rowSize = 1}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"摇杆按键", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"空格与键盘切换", shortcutKeyInfo, InputComponent::button, RB2DO, {.rowSize = 1}},
 	};
-	static constexpr SystemInputDeviceDesc jsDesc{"Joystick", jsComponents};
+	static constexpr SystemInputDeviceDesc jsDesc{"摇杆", jsComponents};
 	return jsDesc;
 }
 

@@ -72,7 +72,7 @@ void GbcSystem::readState(EmuApp&, std::span<uint8_t> buff)
 {
 	IStream<MapIO> stream{buff};
 	if(!gbEmu.loadState(stream))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 }
 
 size_t GbcSystem::writeState(std::span<uint8_t> buff, SaveStateFlags)

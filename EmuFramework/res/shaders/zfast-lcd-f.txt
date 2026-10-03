@@ -1,0 +1,46 @@
+/* zfast_lcd - A very simple LCD shader
+ *
+ * Original code copyright (C) 2017 Greg Hogan (SoltanGris42)
+ * 'Ported' to DraStic format by jdgleaver
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 2 of the License, or (at your option)
+ * any later version.
+ *
+ * Ported to EmuFramework's shader format: the DraStic version divides by the
+ * NDS screen's scale factor to find native pixels; here the source is always
+ * native, so pixel coordinates are simply texUVOut * srcPixels. Runs at
+ * display resolution so the borders between pixels are drawn on screen pixels.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+#ifndef BORDERMULT
+#define BORDERMULT 14.0
+#endif
+
+void main()
+{
+    vec2 texcoordInPixels = texUVOut * srcPixels;
+    vec2 centerCoord = floor(texcoordInPixels) + vec2(0.5, 0.5);
+    vec2 distFromCenter = abs(centerCoord - texcoordInPixels);
+
+    float Y = max(distFromCenter.x, distFromCenter.y);
+    Y = Y * Y;
+    float YY = Y * Y;
+    float YYY = YY * Y;
+
+    float LineWeight = YY - 2.7 * YYY;
+    LineWeight = 1.0 - BORDERMULT * LineWeight;
+
+    FRAGCOLOR = vec4(TEXTURE(TEX, texUVOut).rgb * LineWeight, 1.0);
+}

@@ -34,6 +34,7 @@ enum class ImageOverlayId: uint8_t
 	SCANLINES = 1,
 	SCANLINES_2 = 2,
 	LCD = 10,
+	PIXEL_GRID = 11,
 	CRT_MASK = 20,
 	CRT_MASK_2 = 21,
 	CRT_GRILLE = 30,

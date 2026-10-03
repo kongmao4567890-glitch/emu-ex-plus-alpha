@@ -2,6 +2,14 @@ name: EX Emulators
 
 on: [push, pull_request, workflow_dispatch]
 
+# Pushing again supersedes the run already going: two matrices at once means
+# about thirty Gradle daemons resolving the Android plugin's dependencies
+# against Maven Central at the same time, which comes back as HTTP 429 and
+# fails jobs in about fifteen seconds, before anything is compiled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build base
@@ -79,6 +87,10 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
     strategy:
+      # Gradle resolves its own dependencies from Maven once per job, and with 15
+      # jobs starting at the same moment that fetch sometimes gets reset. Killing
+      # the other 14 builds over one flaky download just means re-running them all.
+      fail-fast: false
       matrix:
         image: ["2600.emu", "C64.emu", "GBA.emu", "GBC.emu", "Lynx.emu", "MD.emu", "MSX.emu", "NEO.emu", "NES.emu", "NGP.emu", "PCE.emu", "Saturn.emu", "Snes9x", "Snes9x-1.43", "Swan.emu"]
     steps:
@@ -202,6 +214,32 @@ jobs:
       with:
         name: ${{ matrix.image }}
         path: EX-Emulators/
+
+  # The matrix uploads one artifact per emulator, which means 15 separate
+  # downloads. This collects them into a single artifact so the run page
+  # offers one archive. It only moves artifacts around -- no tags, no
+  # releases -- so unlike `release` below it is safe to run on any branch.
+  package:
+    name: Package all APKs
+    runs-on: ubuntu-latest
+    needs: [build_images]
+    steps:
+    - name: Download every emulator artifact
+      uses: actions/download-artifact@v4
+      with:
+        path: EX-Emulators
+        merge-multiple: true
+    - name: List what was collected
+      working-directory: EX-Emulators
+      run: |
+        ls -l
+        echo "APK count: $(ls -1 *.apk | wc -l)"
+    - name: Upload the combined archive
+      uses: actions/upload-artifact@v4
+      with:
+        name: EX-Emulators-all
+        path: EX-Emulators/*.apk
+        if-no-files-found: error
 
   release:
     name: Release

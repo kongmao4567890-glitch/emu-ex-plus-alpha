@@ -60,7 +60,7 @@ void TurboInput::updateEvent(EmuApp &app, KeyInfo key, Input::Action act)
 
 void TurboInput::update(EmuApp &app)
 {
-	const int turboFrames = 4;
+	const int turboFrames = frames;
 	for(auto k : keys)
 	{
 		if(clock == 0)
@@ -73,7 +73,10 @@ void TurboInput::update(EmuApp &app)
 		}
 	}
 	clock++;
-	if(clock == turboFrames) clock = 0;
+	// >= not ==: the period is adjustable, and lowering it while a key is held
+	// can leave the clock past the new end, which an equality test never
+	// catches -- the key would stay released for good.
+	if(clock >= turboFrames) clock = 0;
 }
 
 }

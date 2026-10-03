@@ -1,0 +1,44 @@
+// SABR v3.0 Shader
+// Joshua Street
+// Portions of this algorithm were taken from Hyllian's 5xBR v3.7c
+// shader.
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+// ------------------by Try791023 to Drastic-------NDS模擬器吧-------------------------------------------
+// Ported to EmuFramework's shader format: uniforms and vertex attributes
+// renamed to the engine's equivalents.
+in vec2 texUV;
+uniform vec2 srcTexelDelta;
+out vec2 vTexUV;
+out vec4 vTexUV_1_2_3;
+out vec4 vTexUV_5_10_15;
+out vec4 vTexUV_16_17_18_7_8;
+out vec4 vTexUV_9_14_19;
+out vec4 vTexUV_11_12_13;
+out vec4 vTexUV_16_17_18;
+out vec4 vTexUV_5_10_151_22_23;
+
+void main()
+{
+	gl_Position = POS;
+	vTexUV = texUV.xy;
+	float x = srcTexelDelta.x;
+	float y = srcTexelDelta.y;
+	vTexUV_1_2_3           = texUV.xxxy + vec4(      -x, 0.0,   x, -2.0 * y);
+	vTexUV_16_17_18_7_8    = texUV.xxxy + vec4(      -x, 0.0,   x,       -y);
+	vTexUV_11_12_13        = texUV.xxxy + vec4(      -x, 0.0,   x,      0.0);
+	vTexUV_16_17_18        = texUV.xxxy + vec4(      -x, 0.0,   x,        y);
+	vTexUV_5_10_151_22_23  = texUV.xxxy + vec4(      -x, 0.0,   x,  2.0 * y);
+	vTexUV_5_10_15         = texUV.xyyy + vec4(-2.0 * x,  -y, 0.0,        y);
+	vTexUV_9_14_19         = texUV.xyyy + vec4( 2.0 * x,  -y, 0.0,        y);
+}
+

@@ -96,12 +96,12 @@ export constexpr std::string_view asString(Controller::Type type)
 {
 	switch(type)
 	{
-		case Controller::Type::Joystick: return "Joystick";
-		case Controller::Type::Genesis: return "Genesis Gamepad";
-		case Controller::Type::BoosterGrip: return "Booster Grip";
-		case Controller::Type::Keyboard: return "Keyboard";
-		case Controller::Type::Paddles: return "Paddles";
-		default: return "Auto";
+		case Controller::Type::Joystick: return "摇杆";
+		case Controller::Type::Genesis: return "Genesis 手柄";
+		case Controller::Type::BoosterGrip: return "Booster Grip 手柄";
+		case Controller::Type::Keyboard: return "键盘";
+		case Controller::Type::Paddles: return "旋钮 Paddles";
+		default: return "自动";
 	}
 }
 

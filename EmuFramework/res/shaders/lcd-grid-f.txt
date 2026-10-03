@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Handheld LCD: square cells separated by a dark grid, with the cell interior
+// falling off slightly towards its edges the way an LCD aperture does.
+//
+// Aimed at Game Boy / GBA / WonderSwan / Neo Geo Pocket content, where a CRT
+// mask is the wrong look entirely. Sampling snaps to the source pixel center
+// so the cells stay square regardless of the source sampler, and the grid is
+// applied in linear light with the loss compensated so the picture does not
+// just get darker.
+//
+// This effect uses a 4x render target, not the 3x the other filters use: at 3x
+// the sample positions inside a cell are 1/6, 1/2 and 5/6, so the nearest one
+// sits 1/6 of a cell from the edge and a border thin enough to read as a grid
+// line is never sampled at all. 4x puts samples at 1/8, 3/8, 5/8 and 7/8,
+// which leaves a one-pixel border around a 2x2 lit core.
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+// How much light the grid lines between cells still pass.
+const float GRID_FLOOR = 0.52;
+// Border thickness as a fraction of a cell; 0.25 is one output pixel at 4x.
+const float GRID_WIDTH = 0.25;
+// Extra falloff from the cell center to its edge.
+const float CELL_FALLOFF = 0.10;
+
+void main()
+{
+    vec2 cell = texUVOut * srcPixels;
+    vec2 center = (floor(cell) + 0.5) / srcPixels;
+    vec3 linear = pow(TEXTURE(TEX, center).rgb, vec3(2.2));
+
+    // Distance to the nearest cell edge, 0 at the edge and 0.5 at the center.
+    vec2 within = abs(fract(cell) - 0.5);
+    vec2 toEdge = vec2(0.5) - within;
+    float edge = min(toEdge.x, toEdge.y);
+    float grid = mix(GRID_FLOOR, 1.0, step(GRID_WIDTH, edge));
+    // Gentle dome across the cell interior.
+    float dome = 1.0 - CELL_FALLOFF * (within.x + within.y);
+
+    // Mean transmission of the grid over one cell, to undo its dimming.
+    const float lit = 1.0 - 2.0 * GRID_WIDTH;
+    const float meanGrid = lit * lit + (1.0 - lit * lit) * GRID_FLOOR;
+
+    linear *= grid * dome / meanGrid;
+    FRAGCOLOR = vec4(pow(clamp(linear, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+}

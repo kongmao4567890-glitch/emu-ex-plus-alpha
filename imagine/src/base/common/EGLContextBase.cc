@@ -168,7 +168,7 @@ EGLDrawable::EGLDrawable(EGLDisplay display, Window &win, EGLConfig config, cons
 	{
 		if(Config::DEBUG_BUILD)
 			log.error("eglCreateWindowSurface returned:{}", GLManager::errorString(eglGetError()));
-		throw std::runtime_error("Error creating window surface");
+		throw std::runtime_error("创建窗口绘图表面失败");
 	}
 }
 
@@ -208,7 +208,7 @@ EGLContextBase::EGLContextBase(EGLDisplay display, GLContextAttributes attr, EGL
 		{
 			if(Config::DEBUG_BUILD)
 				log.error("error creating context: {:X}", (int)eglGetError());
-			throw std::runtime_error("Error creating GL context");
+			throw std::runtime_error("创建 GL 上下文失败");
 		}
 	}
 	if(savePBuffConfig)
@@ -300,10 +300,10 @@ void GLContext::setSwapInterval(int i)
 GLManager::GLManager(NativeDisplayConnection ctx, GL::API api)
 {
 	if(!bindAPI(api))
-		throw std::runtime_error("Error binding requested EGL API");
+		throw std::runtime_error("绑定所需的 EGL API 失败");
 	auto display = getDefaultDisplay(ctx);
 	if(!initDisplay(display))
-		throw std::runtime_error("Error initializing EGL");
+		throw std::runtime_error("初始化 EGL 失败");
 	dpy.reset((EGLDisplay)display);
 }
 

@@ -61,7 +61,7 @@ void SaturnSystem::loadCartNV(EmuApp& app, FileIO& io)
 	if(!io)
 		io = app.appContext().openFileUri(app.contentSaveFilePath(fullExt), OpenFlags::testCreateFile());
 	if(!io)
-		throw std::runtime_error(std::format("Error opening {}, please verify save path has write access", contentNameExt(fullExt)));
+		throw std::runtime_error(std::format("打开 {} 失败，请确认存档路径有写入权限", contentNameExt(fullExt)));
 	auto buff = io.buffer();
 	if(!hasGzipHeader(buff))
 	{
@@ -70,7 +70,7 @@ void SaturnSystem::loadCartNV(EmuApp& app, FileIO& io)
 	}
 	auto outputSize = uncompressGzip({static_cast<uint8*>(nv_ptr), size_t(nv_size)}, buff);
 	if(!outputSize)
-		throw std::runtime_error("Error uncompressing cart memory");
+		throw std::runtime_error("扩展卡内存解压失败");
 	if(nv16)
 	{
 		for(uint64 i = 0; i < nv_size; i += 2)
@@ -189,8 +189,12 @@ static std::vector<std::string> m3uFilenames(auto &io)
 	auto in = IStream<MapIO>{MapIO{io}};
 	for(std::string line; std::getline(in, line);)
 	{
-		if(line.back() == '\r') // ignore CR on Windows text files
+		// back() on an empty line is undefined, and a playlist may well hold
+		// blank lines or '#' comments, so drop those before looking at it.
+		if(line.size() && line.back() == '\r') // ignore CR on Windows text files
 			line.pop_back();
+		if(line.empty() || line.front() == '#')
+			continue;
 		filenames.emplace_back(std::move(line));
 		if(filenames.size() > 15)
 			break;
@@ -203,6 +207,12 @@ static bool isM3U(std::string_view s)
 	return endsWithAnyCaseless(s, ".m3u");
 }
 
+// Formats that carry a track table of their own.
+static bool isDiscDescriptor(std::string_view s)
+{
+	return endsWithAnyCaseless(s, ".cue", ".ccd", ".toc", ".chd");
+}
+
 static ArchiveIO scanCDImages(ArchiveIO arch)
 {
 	// prioritize .m3u in archives
@@ -212,11 +222,17 @@ static ArchiveIO scanCDImages(ArchiveIO arch)
 		SaturnSystem::log.info("found M3U:{}", arch.name());
 		return arch;
 	}
-	else
+	arch.rewind();
+	// A descriptor beats a bare image, and the search returns whichever entry
+	// comes first: the .bin packed next to a .cue is only one of its tracks, so
+	// picking it would throw away the rest of the disc.
+	if(FS::seekFileInArchive(arch, [](auto &entry) { return isDiscDescriptor(entry.name()); }))
 	{
-		arch.rewind();
-		return FS::findFileInArchive(std::move(arch), [](auto &entry) { return AppMeta::defaultFsFilter(entry.name()); });
+		SaturnSystem::log.info("found disc descriptor:{}", arch.name());
+		return arch;
 	}
+	arch.rewind();
+	return FS::findFileInArchive(std::move(arch), [](auto &entry) { return AppMeta::defaultFsFilter(entry.name()); });
 }
 
 void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegate)
@@ -227,7 +243,7 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 	{
 		auto cdImgFile = scanCDImages(ArchiveIO{std::move(io)});
 		if(!cdImgFile)
-			throw std::runtime_error("No recognized file extensions in archive");
+			throw std::runtime_error("压缩包中没有可识别的文件扩展名");
 		contentFileName_ = cdImgFile.name();
 		std::vector<std::string> filenames;
 		if(endsWithAnyCaseless(cdImgFile.name(), ".m3u"))
@@ -270,7 +286,7 @@ void SaturnSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDele
 		}
 	}
 	if(!CDInterfaces.size())
-		throw std::runtime_error("No disc images found");
+		throw std::runtime_error("未找到光盘镜像");
 	writeCDMD5(mdfnGameInfo, CDInterfaces);
 	mdfnGameInfo.LoadCD(&CDInterfaces);
 	MDFN_IEN_SS::CDB_SetDisc(false, CDInterfaces[0]);

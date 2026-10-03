@@ -67,7 +67,7 @@ GLRenderer::GLRenderer(ApplicationContext ctx):
 {
 	if(!glManager)
 	{
-		throw std::runtime_error("Error getting GL display");
+		throw std::runtime_error("获取 GL 显示设备失败");
 	}
 	glManager.logInfo();
 }
@@ -82,14 +82,14 @@ void Renderer::initMainTask(Window *initialWindow, DrawableConfig drawableConfig
 	auto bufferConfig = makeGLBufferConfig(ctx, drawableConfig.pixelFormat, initialWindow);
 	if(!bufferConfig) [[unlikely]]
 	{
-		throw std::runtime_error("Error finding a GL configuration");
+		throw std::runtime_error("找不到可用的 GL 配置");
 	}
 	Drawable initialDrawable{};
 	if(initialWindow)
 	{
 		if(!GLRenderer::attachWindow(*initialWindow, *bufferConfig, (GLColorSpace)drawableConfig.colorSpace))
 		{
-			throw std::runtime_error("Error creating window surface");
+			throw std::runtime_error("创建窗口绘图表面失败");
 		}
 		initialDrawable = (Drawable)winData(*initialWindow).drawable;
 	}
@@ -101,13 +101,13 @@ void Renderer::initMainTask(Window *initialWindow, DrawableConfig drawableConfig
 	};
 	if(!mainTask.makeGLContext(conf)) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating GL context");
+		throw std::runtime_error("创建 GL 上下文失败");
 	}
 	addEventHandlers(ctx, mainTask);
 	configureRenderer();
 	if(!initBasicEffect()) [[unlikely]]
 	{
-		throw std::runtime_error("Error creating basic shader program");
+		throw std::runtime_error("创建基础着色器程序失败");
 	}
 	quadIndices = {mainTask, 32};
 }

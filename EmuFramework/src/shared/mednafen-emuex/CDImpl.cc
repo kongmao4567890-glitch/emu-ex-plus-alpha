@@ -18,6 +18,7 @@
 #include <mednafen/cdrom/CDAccess_Image.h>
 #include <mednafen/cdrom/CDAccess_CCD.h>
 #include <mednafen/cdrom/CDAccess_CHD.h>
+#include <cstring>
 import imagine;
 
 namespace Mednafen
@@ -52,19 +53,56 @@ static const int32 DI_Size_Table[8] =
  2352, // CD-I RAW
 };
 
-void CDAccess_Image::ImageOpenBinary(VirtualFS* vfs, const std::string& path, bool isIso)
+// A raw 2352-byte sector opens with the CD sync pattern, and byte 15 of its
+// header names the mode. A cooked image stores user data on its own and has no
+// sync pattern at all, so this tells the two apart without trusting the file
+// name -- plenty of .iso files are 2352-byte rips and plenty of .bin files are
+// 2048-byte ones.
+static constexpr uint8 cdSyncPattern[12]{0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+
+// Returns -1 when the image doesn't look like either, leaving the caller to
+// fall back to whatever the file name suggests.
+static int detectBinaryTrackFormat(Stream &s)
+{
+	uint8 head[16]{};
+	auto size = s.size();
+	if(size < sizeof(head))
+		return -1;
+	s.seek(0, SEEK_SET);
+	auto bytesRead = s.read(head, sizeof(head), false);
+	s.seek(0, SEEK_SET);
+	if(bytesRead != sizeof(head))
+		return -1;
+	if(!memcmp(head, cdSyncPattern, sizeof(cdSyncPattern)))
+		return head[15] == 2 ? DI_FORMAT_MODE2_RAW : DI_FORMAT_MODE1_RAW;
+	if(!(size % 2048))
+		return DI_FORMAT_MODE1;
+	if(!(size % 2336))
+		return DI_FORMAT_MODE2;
+	return -1;
+}
+
+static bool isCookedFormat(int diFormat)
+{
+	return diFormat == DI_FORMAT_MODE1 || diFormat == DI_FORMAT_MODE2;
+}
+
+void CDAccess_Image::ImageOpenBinary(VirtualFS* vfs, const std::string& path, bool nameSuggestsCooked)
 {
 	NumTracks = FirstTrack = LastTrack = 1;
 	total_sectors = 0;
 	disc_type = DISC_TYPE_CDDA_OR_M1;
 	auto &track = Tracks[1];
 	track = {};
-	track.fp = vfs->open(path, VirtualFS::MODE_READ);;
+	track.fp = vfs->open(path, VirtualFS::MODE_READ);
 	track.FirstFileInstance = 1;
-	track.DIFormat = DI_FORMAT_MODE1_RAW;
-	if(isIso)
+	int diFormat = detectBinaryTrackFormat(*track.fp);
+	if(diFormat < 0)
+		diFormat = nameSuggestsCooked ? DI_FORMAT_MODE1 : DI_FORMAT_MODE1_RAW;
+	track.DIFormat = diFormat;
+	if(isCookedFormat(diFormat))
 	{
-		track.DIFormat = DI_FORMAT_MODE1;
+		// A cooked image carries no lead-out, so the TOC needs one added.
 		track.postgap = 150;
 		total_sectors += track.postgap;
 	}

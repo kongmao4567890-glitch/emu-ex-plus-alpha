@@ -49,7 +49,7 @@ NesSystem::NesSystem(ApplicationContext ctx):
 	backupSavestates = false;
 	if(!FCEUI_Initialize())
 	{
-		throw std::runtime_error{"Error in FCEUI_Initialize"};
+		throw std::runtime_error{"FCEUI_Initialize 初始化失败"};
 	}
 }
 
@@ -84,7 +84,7 @@ void NesSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 {
 	EmuFileIO memFile{buff};
 	if(!FCEUSS_LoadFP(&memFile, SSLOADPARAM_NOBACKUP))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 }
 
 size_t NesSystem::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
@@ -319,7 +319,7 @@ void NesSystem::loadContent(IO &io, EmuSystemCreateParams, OnLoadProgressDelegat
 		if(loaderErrorString.size())
 			throw std::runtime_error(std::exchange(loaderErrorString, {}));
 		else
-			throw std::runtime_error("Error loading game");
+			throw std::runtime_error("加载游戏失败");
 	}
 	autoDetectedRegion = regionFromName(contentFileName());
 	setRegion(optionVideoSystem, optionDefaultVideoSystem, autoDetectedRegion);

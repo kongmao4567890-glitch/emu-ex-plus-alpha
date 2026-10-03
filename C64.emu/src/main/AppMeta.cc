@@ -157,10 +157,10 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr KeyCategory categories[]
 	{
-		{"Joystick", jsKeyInfo},
-		{"Joystick 2", js2KeyInfo, 1},
-		{"Special Functions", specialFunctionKeyInfo},
-		{"Keyboard", kbKeyInfo},
+		{"摇杆", jsKeyInfo},
+		{"摇杆 2", js2KeyInfo, 1},
+		{"特殊功能", specialFunctionKeyInfo},
+		{"键盘", kbKeyInfo},
 	};
 	return categories;
 }
@@ -169,13 +169,13 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(C64Key(c))
 	{
-		case C64Key::Up: return "Up";
-		case C64Key::Right: return "Right";
-		case C64Key::Down: return "Down";
-		case C64Key::Left: return "Left";
-		case C64Key::JSTrigger: return "Trigger";
-		case C64Key::SwapJSPorts: return "Swap Ports";
-		case C64Key::ToggleKB: return "Toggle Keyboard";
+		case C64Key::Up: return "上";
+		case C64Key::Right: return "右";
+		case C64Key::Down: return "下";
+		case C64Key::Left: return "左";
+		case C64Key::JSTrigger: return "扳机";
+		case C64Key::SwapJSPorts: return "交换端口";
+		case C64Key::ToggleKB: return "切换键盘";
 		case C64Key::KeyboardF1: return "F1";
 		case C64Key::KeyboardF2: return "F2";
 		case C64Key::KeyboardF3: return "F3";
@@ -231,7 +231,7 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case C64Key::KeyboardEquals: return "=";
 		case C64Key::KeyboardReturn: return "Return";
 		case C64Key::KeyboardCommodore: return "Commodore Logo";
-		case C64Key::KeyboardLeftShift: return "Left Shift";
+		case C64Key::KeyboardLeftShift: return "左 Shift";
 		case C64Key::KeyboardZ: return "Z";
 		case C64Key::KeyboardX: return "X";
 		case C64Key::KeyboardC: return "C";
@@ -242,12 +242,12 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case C64Key::KeyboardComma: return ",";
 		case C64Key::KeyboardPeriod: return ".";
 		case C64Key::KeyboardSlash: return "/";
-		case C64Key::KeyboardRightShift: return "Right Shift";
-		case C64Key::KeyboardUp: return "Up";
-		case C64Key::KeyboardRight: return "Right";
-		case C64Key::KeyboardDown: return "Down";
-		case C64Key::KeyboardLeft: return "Left";
-		case C64Key::KeyboardSpace: return "Space";
+		case C64Key::KeyboardRightShift: return "右 Shift";
+		case C64Key::KeyboardUp: return "上";
+		case C64Key::KeyboardRight: return "右";
+		case C64Key::KeyboardDown: return "下";
+		case C64Key::KeyboardLeft: return "左";
+		case C64Key::KeyboardSpace: return "空格";
 		case C64Key::KeyboardCtrlLock: return "Ctrl Lock";
 		case C64Key::KeyboardExclam: return "!";
 		case C64Key::KeyboardQuoteDbl: return "\"";
@@ -439,12 +439,12 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array jsComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Joystick Button", triggerKeyInfo, InputComponent::button, RB2DO},
-		InputComponentDesc{"F1 & Keyboard Toggle", shortcutKeyInfo, InputComponent::button, RB2DO, {.rowSize = 1}},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"摇杆按键", triggerKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"F1 与键盘切换", shortcutKeyInfo, InputComponent::button, RB2DO, {.rowSize = 1}},
 	};
 
-	static constexpr SystemInputDeviceDesc jsDesc{"Joystick", jsComponents};
+	static constexpr SystemInputDeviceDesc jsDesc{"摇杆", jsComponents};
 
 	return jsDesc;
 }

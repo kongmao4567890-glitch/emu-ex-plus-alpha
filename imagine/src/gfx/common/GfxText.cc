@@ -26,6 +26,73 @@ namespace IG::Gfx
 
 static SystemLogger log{"GfxText"};
 
+// CJK/fullwidth code points are laid out one character per text block so lines
+// can wrap between any two of them, since they aren't separated by spaces.
+static constexpr bool isWideChar(char16_t c)
+{
+	return (c >= 0x1100 && c <= 0x115F)  // Hangul Jamo
+		|| (c >= 0x2E80 && c <= 0x303E)  // CJK radicals, Kangxi radicals, CJK symbols & punctuation
+		|| (c >= 0x3041 && c <= 0x33FF)  // Kana, Hangul compatibility Jamo, CJK compatibility
+		|| (c >= 0x3400 && c <= 0x4DBF)  // CJK unified ideographs extension A
+		|| (c >= 0x4E00 && c <= 0x9FFF)  // CJK unified ideographs
+		|| (c >= 0xA000 && c <= 0xA4CF)  // Yi
+		|| (c >= 0xAC00 && c <= 0xD7A3)  // Hangul syllables
+		|| (c >= 0xF900 && c <= 0xFAFF)  // CJK compatibility ideographs
+		|| (c >= 0xFE30 && c <= 0xFE4F)  // CJK compatibility forms
+		|| (c >= 0xFF01 && c <= 0xFF60)  // Fullwidth forms
+		|| (c >= 0xFFE0 && c <= 0xFFE6);
+}
+
+// Characters that may not start a line, so no break is allowed before them
+static constexpr bool noBreakBefore(char16_t c)
+{
+	switch(c)
+	{
+		case u'\u3001': case u'\u3002': case u'\uFF0C': case u'\uFF0E': case u'\uFF1A': case u'\uFF1B':
+		case u'\uFF01': case u'\uFF1F': case u'\uFF09': case u'\uFF3D': case u'\uFF5D': case u'\u3015':
+		case u'\u3009': case u'\u300B': case u'\u300D': case u'\u300F': case u'\u3011': case u'\u2019':
+		case u'\u201D': case u'\u2026': case u'\u2014': case u'\u30FB': case u'\u30FC': case u'\u3005':
+		case u'\uFF05': case u'\uFF1E':
+			return true;
+	}
+	return false;
+}
+
+// Characters that may not end a line, so no break is allowed after them
+static constexpr bool noBreakAfter(char16_t c)
+{
+	switch(c)
+	{
+		case u'\uFF08': case u'\uFF3B': case u'\uFF5B': case u'\u3014': case u'\u3008': case u'\u300A':
+		case u'\u300C': case u'\u300E': case u'\u3010': case u'\u2018': case u'\u201C': case u'\uFF04':
+		case u'\uFF03':
+			return true;
+	}
+	return false;
+}
+
+// True if a new breakable text block starts at `c` (following `prevC`)
+static constexpr bool startsTextBlock(char16_t c, char16_t prevC)
+{
+	if(noBreakBefore(c) || noBreakAfter(prevC))
+		return false;
+	if(isGraph(c) && isSpace(prevC))
+		return true;
+	if(!prevC)
+		return false;
+	// break between two wide chars, and where a wide char meets Latin text
+	return isWideChar(c) || (isGraph(c) && isWideChar(prevC));
+}
+
+// Advance used for characters with no glyph (spaces and other blanks), so
+// measuring a string and writing its vertices always agree
+static int blankAdvance(int c, int spaceX)
+{
+	if(c == 0x3000) // ideographic space is full-width
+		return spaceX * 2;
+	return spaceX;
+}
+
 static int xSizeOfChar(Renderer &r, GlyphTextureSet *face_, int c, int spaceX)
 {
 	assume(c != '\0');
@@ -37,7 +104,7 @@ static int xSizeOfChar(Renderer &r, GlyphTextureSet *face_, int c, int spaceX)
 	if(gly)
 		return gly->metrics.xAdvance;
 	else
-		return 0;
+		return blankAdvance(c, spaceX);
 }
 
 void Text::makeGlyphs()
@@ -62,7 +129,7 @@ auto writeSpan(Renderer &r, auto quadsIt, WPt pos, std::u16string_view strView, 
 		if(!gly)
 		{
 			//log.info("no glyph for:{:X}", c);
-			pos.x += spaceSize;
+			pos.x += blankAdvance(c, spaceSize);
 			continue;
 		}
 		auto &[glyph, metrics] = *gly;
@@ -97,7 +164,7 @@ bool Text::compile(TextLayoutConfig conf)
 	int lines = 1;
 	std::vector<LineSpan> lineInfo;
 	int xLineSize = 0, maxXLineSize = 0;
-	int prevC = 0;
+	char16_t prevC = 0;
 	int textBlockSize = 0;
 	int textBlockIdx = 0, currLineIdx = 0;
 	int charIdx = 0, charsInLine = 0;
@@ -107,7 +174,7 @@ bool Text::compile(TextLayoutConfig conf)
 		charsInLine++;
 
 		// Is this the start of a text block?
-		if(isGraph(c) && isSpace(prevC))
+		if(startsTextBlock(c, prevC))
 		{
 			textBlockIdx = charIdx;
 			textBlockSize = 0;

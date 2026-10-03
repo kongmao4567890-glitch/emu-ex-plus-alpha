@@ -165,7 +165,7 @@ inline void pushAndShowNewCollectValuePairRangeInputView(ViewAttachParams attach
 			}
 			else
 			{
-				postErrorMessage(view.appContext(), "Values not in range");
+				postErrorMessage(view.appContext(), "数值超出范围");
 				return false;
 			}
 		});

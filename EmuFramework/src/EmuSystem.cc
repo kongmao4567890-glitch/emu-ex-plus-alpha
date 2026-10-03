@@ -66,13 +66,13 @@ DynArray<uint8_t> EmuSystem::uncompressGzipState(std::span<uint8_t> buff, size_t
 	assume(hasGzipHeader(buff));
 	auto uncompSize = gzipUncompressedSize(buff);
 	if(expectedSize && expectedSize != uncompSize)
-		throw std::runtime_error("Invalid state size from header");
+		throw std::runtime_error("即时存档头部记录的大小无效");
 	auto uncompArr = dynArrayForOverwrite<uint8_t>(uncompSize);
 	auto size = uncompressGzip(uncompArr, buff);
 	if(!size)
-		throw std::runtime_error("Error uncompressing state");
+		throw std::runtime_error("即时存档解压失败");
 	if(expectedSize && size != expectedSize)
-		throw std::runtime_error("Invalid state size");
+		throw std::runtime_error("即时存档大小无效");
 	return uncompArr;
 }
 
@@ -412,7 +412,7 @@ void EmuSystem::loadContentFromFile(IO file, CStringView path, std::string_view 
 		}
 		if(!io)
 		{
-			throw std::runtime_error("No recognized file extensions in archive");
+			throw std::runtime_error("压缩包中没有可识别的文件扩展名");
 		}
 		closeAndSetupNew(path, displayName);
 		contentFileName_ = originalName;
@@ -427,17 +427,17 @@ void EmuSystem::loadContentFromFile(IO file, CStringView path, std::string_view 
 
 void EmuSystem::throwFileReadError()
 {
-	throw std::runtime_error("Error reading file");
+	throw std::runtime_error("读取文件失败");
 }
 
 void EmuSystem::throwFileWriteError()
 {
-	throw std::runtime_error("Error writing file");
+	throw std::runtime_error("写入文件失败");
 }
 
 void EmuSystem::throwMissingContentDirError()
 {
-	throw std::runtime_error("This content must be opened with a folder, \"Browse For File\" isn't supported");
+	throw std::runtime_error("该内容必须以文件夹方式打开，不支持“浏览文件”");
 }
 
 FS::PathString EmuSystem::contentDirectory(std::string_view name) const

@@ -1,0 +1,84 @@
+/* Dot 'n bloom
+ *
+ * Author: Themaister
+ * License: Public domain
+ *
+ * Taken from libretro/common-shaders, handheld/shaders/dot.cg (the GLSL
+ * translation is the one bundled with DraStic as dot.dsd / dot_d4.dsd /
+ * dot_hv4.dsd). Ported to EmuFramework's shader format: u_texture/texture2D
+ * -> TEX/TEXTURE, u_texture_size -> srcPixels, gl_FragColor -> FRAGCOLOR.
+ *
+ * Every source pixel becomes a soft round dot whose glow spills into its
+ * neighbours, so it reads as an LCD/phosphor dot pattern without the hard
+ * edges that alias at the 3-5x a phone screen gives.
+ *
+ * The three DraStic variants differ only in which neighbours contribute and
+ * how fast the dots fall off:
+ *   default        all 8 neighbours, gamma 2.4         (dot.dsd)
+ *   DOT_DIAGONAL   the 4 diagonal neighbours, gamma 2.0 (dot_d4.dsd)
+ *   DOT_CROSS      the 4 edge neighbours, gamma 2.0     (dot_hv4.dsd)
+ *
+ * The original builds its 3x3 neighbourhood in the vertex shader from the
+ * quad's texture coordinate. Here the shader runs at display resolution
+ * (scaleToDisplay), so the neighbourhood is taken around the source pixel
+ * the fragment falls in, which is the same set of texels.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+#if defined(DOT_DIAGONAL) || defined(DOT_CROSS)
+const float gamma = 2.0;
+#else
+const float gamma = 2.4;
+#endif
+const float shine = 0.05;
+const float blend = 0.65;
+
+float color_bloom(vec3 color)
+{
+    const vec3 gray_coeff = vec3(0.30, 0.59, 0.11);
+    float bright = dot(color, gray_coeff);
+    return mix(1.0 + shine, 1.0 - shine, bright);
+}
+
+vec3 lookup(vec2 pixel_no, vec2 offset, vec3 color)
+{
+    float delta = length(fract(pixel_no) - (offset + vec2(0.5)));
+    return color * exp(-gamma * delta * color_bloom(color));
+}
+
+vec3 texel(vec2 base, vec2 offset)
+{
+    return TEXTURE(TEX, (base + offset) / srcPixels).rgb;
+}
+
+void main()
+{
+    vec2 pixel_no = texUVOut * srcPixels;
+    // centre of the source pixel this fragment lies in
+    vec2 base = floor(pixel_no) + 0.5;
+
+    vec3 mid_color = lookup(pixel_no, vec2(0.0), texel(base, vec2(0.0)));
+    vec3 color = mid_color;
+#ifndef DOT_CROSS
+    color += lookup(pixel_no, vec2(-1.0, -1.0), texel(base, vec2(-1.0, -1.0)));
+    color += lookup(pixel_no, vec2( 1.0, -1.0), texel(base, vec2( 1.0, -1.0)));
+    color += lookup(pixel_no, vec2(-1.0,  1.0), texel(base, vec2(-1.0,  1.0)));
+    color += lookup(pixel_no, vec2( 1.0,  1.0), texel(base, vec2( 1.0,  1.0)));
+#endif
+#ifndef DOT_DIAGONAL
+    color += lookup(pixel_no, vec2( 0.0, -1.0), texel(base, vec2( 0.0, -1.0)));
+    color += lookup(pixel_no, vec2(-1.0,  0.0), texel(base, vec2(-1.0,  0.0)));
+    color += lookup(pixel_no, vec2( 1.0,  0.0), texel(base, vec2( 1.0,  0.0)));
+    color += lookup(pixel_no, vec2( 0.0,  1.0), texel(base, vec2( 0.0,  1.0)));
+#endif
+    FRAGCOLOR = vec4(mix(1.2 * mid_color, color, blend), 1.0);
+}

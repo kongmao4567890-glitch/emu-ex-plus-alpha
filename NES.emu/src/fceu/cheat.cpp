@@ -70,7 +70,9 @@ void FCEU_SetCheatChangeEventCallback( void (*func)(void*), void* userData )
 	cheatsChangeEventUserData = userData;
 }
 
-CHEATF_SUBFAST SubCheats[256];
+// sized well past any real cheat list; RebuildSubCheats() stops at the end
+// instead of writing past it
+CHEATF_SUBFAST SubCheats[4096];
 uint32 numsubcheats = 0;
 int globalCheatDisabled = 0;
 int disableAutoLSCheats = 0;
@@ -129,6 +131,8 @@ void RebuildSubCheats(void)
 			for(auto& code: cheat.codes)
 			{
 				auto c = &code;
+				if(numsubcheats >= sizeof(SubCheats) / sizeof(SubCheats[0]))
+					break;
 				if(c->type == 1 && cheat.status && GetReadHandler(c->addr) != SubCheatsRead)
 				{
 					SubCheats[numsubcheats].PrevRead = GetReadHandler(c->addr);

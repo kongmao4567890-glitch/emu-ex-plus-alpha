@@ -69,6 +69,8 @@ void GbcSystem::applyCheats()
 
 void GbcSystem::writeCheatFile()
 {
+	if(deferCheatWrites)
+		return;
 	auto ctx = appContext();
 	auto path = userFilePath(cheatsDir, ".gbcht");
 
@@ -150,7 +152,7 @@ Cheat* GbcSystem::newCheat(EmuApp& app, const char* name, CheatCodeDesc desc)
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return {};
 	}
 	auto& c = cheatList.emplace_back(Cheat{.name = name});
@@ -183,7 +185,7 @@ bool GbcSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return false;
 	}
 	cheatPtr->codes.emplace_back(toUpperCase<CheatCode>(desc.str));
@@ -196,7 +198,7 @@ bool GbcSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& code, CheatCodeD
 {
 	if(!strIsCode(desc.str))
 	{
-		app.postMessage(true, "Invalid format");
+		app.postMessage(true, "格式无效");
 		return false;
 	}
 	code = toUpperCase<CheatCode>(desc.str);
@@ -240,6 +242,79 @@ void GbcSystem::forEachCheatCode(Cheat& cheat, DelegateFunc<bool(CheatCode&, std
 		if(!del(c, std::string_view{c}))
 			break;
 	}
+}
+
+int GbcSystem::batchAddCheats(EmuApp& app, const char* text)
+{
+	int count = 0;
+	std::string_view input{text};
+	std::string pendingName;
+	Cheat* currentCheat = nullptr;
+	auto lines = std::views::split(input, '\n');
+	for(auto line: lines)
+	{
+		std::string_view lineStr{line};
+		while(!lineStr.empty() && ::isspace(static_cast<unsigned char>(lineStr.front())))
+			lineStr.remove_prefix(1);
+		while(!lineStr.empty() && ::isspace(static_cast<unsigned char>(lineStr.back())))
+			lineStr.remove_suffix(1);
+		if(lineStr.empty()) continue;
+		if(lineStr.back() == '|')
+		{
+			pendingName = std::string{lineStr.substr(0, lineStr.size() - 1)};
+			if(pendingName.empty())
+				pendingName = "金手指 " + std::to_string(count + 1);
+			currentCheat = nullptr;
+			continue;
+		}
+		auto pipePos = lineStr.find('|');
+		std::string name, code;
+		if(pipePos != std::string_view::npos)
+		{
+			name = std::string{lineStr.substr(0, pipePos)};
+			code = std::string{lineStr.substr(pipePos + 1)};
+			if(name.empty())
+				name = "金手指 " + std::to_string(count + 1);
+			pendingName.clear();
+			currentCheat = nullptr;
+		}
+		else
+		{
+			code = std::string{lineStr};
+		}
+		while(!code.empty() && ::isspace(static_cast<unsigned char>(code.front())))
+			code.erase(code.begin());
+		while(!code.empty() && ::isspace(static_cast<unsigned char>(code.back())))
+			code.pop_back();
+		if(code.empty()) continue;
+		if(!name.empty())
+		{
+			currentCheat = newCheat(app, name.c_str(), {code.c_str(), 0});
+			if(currentCheat) count++;
+		}
+		else if(!pendingName.empty())
+		{
+			currentCheat = newCheat(app, pendingName.c_str(), {code.c_str(), 0});
+			if(currentCheat) count++;
+			pendingName.clear();
+		}
+		else if(currentCheat)
+		{
+			auto* cPtr = currentCheat;
+			addCheatCode(app, cPtr, {code.c_str(), 0});
+		}
+		else
+		{
+			std::string defName = "金手指 " + std::to_string(count + 1);
+			currentCheat = newCheat(app, defName.c_str(), {code.c_str(), 0});
+			if(currentCheat) count++;
+		}
+	}
+	for(auto& c: cheatList)
+		c.on = true;
+	writeCheatFile();
+	applyCheats();
+	return count;
 }
 
 }

@@ -104,7 +104,7 @@ void NeoSystem::readState(EmuApp &app, std::span<uint8_t> buff)
 	}
 	MapIO buffIO{buff};
 	if(!openState(buffIO, STREAD))
-		throw std::runtime_error("Invalid state data");
+		throw std::runtime_error("即时存档数据无效");
 	makeState(buffIO, STREAD);
 
 	/* Restore them */
@@ -217,7 +217,7 @@ void NeoSystem::loadContent(IO &, EmuSystemCreateParams, OnLoadProgressDelegate 
 	ROM_DEF *drv = res_load_drv(&ctx, contentName().data());
 	if(!drv)
 	{
-		throw std::runtime_error("This game isn't recognized");
+		throw std::runtime_error("无法识别此游戏");
 	}
 	auto freeDrv = scopeGuard([&](){ std::free(drv); });
 	log.info("rom set {}, {}", drv->name, drv->longname);
@@ -410,8 +410,8 @@ extern "C" void gn_init_pbar(unsigned action, int size)
 			{
 				default:
 				case PBAR_ACTION_LOADROM: { return ""; } // defaults to "Loading..."
-				case PBAR_ACTION_DECRYPT: { return "Decrypting..."; }
-				case PBAR_ACTION_SAVEGNO: { return "Building Cache...\n(may take a while)"; };
+				case PBAR_ACTION_DECRYPT: { return "正在解密……"; }
+				case PBAR_ACTION_SAVEGNO: { return "正在建立缓存……\n（可能需要一些时间）"; };
 			}
 		};
 		sys.onLoadProgress(0, size, actionString(action));

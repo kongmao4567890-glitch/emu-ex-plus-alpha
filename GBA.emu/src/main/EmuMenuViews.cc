@@ -39,7 +39,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem bios
 	{
-		"Use BIOS", attachParams(),
+		"使用 BIOS", attachParams(),
 		MenuId{system().useBios.value()},
 		biosItems,
 		{
@@ -61,7 +61,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem rtc
 	{
-		"RTC Emulation", attachParams(),
+		"模拟实时时钟", attachParams(),
 		MenuId{system().optionRtcEmulation.value()},
 		rtcItem,
 		{
@@ -87,15 +87,15 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		{"自动",            attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_AUTO)}},
 		{"EEPROM",          attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_EEPROM)}},
 		{"SRAM",            attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_SRAM)}},
-		{"Flash (64K)",     attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_FLASH, SIZE_FLASH512)}},
-		{"Flash (128K)",    attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_FLASH, SIZE_FLASH1M)}},
-		{"EEPROM + Sensor", attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_EEPROM_SENSOR)}},
+		{"Flash（64K）",    attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_FLASH, SIZE_FLASH512)}},
+		{"Flash（128K）",   attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_FLASH, SIZE_FLASH1M)}},
+		{"EEPROM + 传感器", attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_EEPROM_SENSOR)}},
 		{"无",            attachParams(), {.id = packSaveTypeOverride(GBA_SAVE_NONE)}},
 	};
 
 	MultiChoiceMenuItem saveType
 	{
-		"Save Type", attachParams(),
+		"存档类型", attachParams(),
 		MenuId{system().optionSaveTypeOverride},
 		saveTypeItem,
 		{
@@ -144,14 +144,14 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 	{
 		{"自动",          attachParams(), {.id = GbaSensorType::Auto}},
 		{"无",          attachParams(), {.id = GbaSensorType::None}},
-		{"Accelerometer", attachParams(), {.id = GbaSensorType::Accelerometer}},
-		{"Gyroscope",     attachParams(), {.id = GbaSensorType::Gyroscope}},
-		{"Light",         attachParams(), {.id = GbaSensorType::Light}},
+		{"加速度计",   attachParams(), {.id = GbaSensorType::Accelerometer}},
+		{"陀螺仪",     attachParams(), {.id = GbaSensorType::Gyroscope}},
+		{"光线",       attachParams(), {.id = GbaSensorType::Light}},
 	};
 
 	MultiChoiceMenuItem hardwareSensor
 	{
-		"Hardware Sensor", attachParams(),
+		"硬件传感器", attachParams(),
 		MenuId{system().sensorType},
 		hardwareSensorItem,
 		{
@@ -244,7 +244,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 				"自定义", attachParams(),
 				[this, gbVol](Input::Event e)
 				{
-					pushAndShowNewCollectValueRangeInputView<int, 0, 100>(attachParams(), e, "Input 0 to 100", "",
+					pushAndShowNewCollectValueRangeInputView<int, 0, 100>(attachParams(), e, "输入 0 到 100", "",
 						[this, gbVol](CollectTextInputView&, auto val)
 						{
 							soundSetVolume(gGba, val / 100.f, gbVol);
@@ -324,7 +324,7 @@ class CustomAudioOptionView : public AudioOptionView, public MainAppHelper
 			"自定义", attachParams(),
 			[this](Input::Event e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 0, 100>(attachParams(), e, "Input 0 to 100", "",
+				pushAndShowNewCollectValueRangeInputView<int, 0, 100>(attachParams(), e, "输入 0 到 100", "",
 					[this](CollectTextInputView&, auto val)
 					{
 						soundSetFiltering(gGba, val / 100.f);
@@ -404,7 +404,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		{"自定义",  attachParams(),
 			[this](Input::Event e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 0, 50000>(attachParams(), e, "Input 0 to 50000", "",
+				pushAndShowNewCollectValueRangeInputView<int, 0, 50000>(attachParams(), e, "输入 0 到 50000", "",
 					[this](CollectTextInputView&, auto val)
 					{
 						system().lightSensorScaleLux = val;
@@ -425,7 +425,7 @@ class CustomSystemOptionView : public SystemOptionView, public MainAppHelper
 		{
 			.onSetDisplayString = [this](auto idx, Gfx::Text &t)
 			{
-				t.resetString(std::format("{} lux", (int)system().lightSensorScaleLux));
+				t.resetString(std::format("{} 勒克斯", (int)system().lightSensorScaleLux));
 				return true;
 			},
 			.defaultItemOnSelect = [this](TextMenuItem &item)
@@ -501,7 +501,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string biosMenuEntryStr(std::string_view path) const
 	{
-		return std::format("BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 	static bool hasBiosExtension(std::string_view name)

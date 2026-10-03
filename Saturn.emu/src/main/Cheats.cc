@@ -42,6 +42,8 @@ static unsigned byteLengthFromHexDigits(unsigned digits)
 
 void SaturnSystem::syncCheats()
 {
+	if(deferCheatWrites)
+		return;
 	// Remove all existing mednafen patches
 	int count = 0;
 	MDFNI_ListCheats([](const Mednafen::MemoryPatch&, void* data) -> int

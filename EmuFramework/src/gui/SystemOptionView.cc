@@ -27,9 +27,9 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	autosaveTimerItem
 	{
 		{"关",    attach, {.id = 0}},
-		{"5min",  attach, {.id = 5}},
-		{"10min", attach, {.id = 10}},
-		{"15min", attach, {.id = 15}},
+		{"5 分钟",  attach, {.id = 5}},
+		{"10 分钟", attach, {.id = 10}},
+		{"15 分钟", attach, {.id = 15}},
 		{"自定义", attach, [this](const Input::Event &e)
 			{
 				pushAndShowNewCollectValueRangeInputView<int, 0, maxAutosaveSaveFreq.count()>(attachParams(), e, "输入 0 到 720", "",

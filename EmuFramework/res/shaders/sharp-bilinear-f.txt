@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Four-tap sharp bilinear resampling. Samples texel centers explicitly so
 // interpolation does not depend on the source texture's nearest sampler.
+//
+// The ramp width is a compromise forced by the fixed 3x render target. At 3x
+// the sample positions inside a texel are 1/6, 1/2 and 5/6, so a ramp of
+// exactly 3 (one output pixel) quantises to weights 0 and 1 -- pure nearest,
+// which is what PRESCALE3X already does. 2.0 keeps a two-pixel transition
+// across a texel edge: crisper than the 1.5 this used to use, while still
+// anti-aliasing the edge before the final scale to the screen.
 #ifdef GL_ES
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -12,11 +19,13 @@ precision mediump float;
 in mediump vec2 texUVOut;
 uniform vec2 srcPixels;
 
+const float RAMP = 2.0;
+
 void main()
 {
     vec2 pixel = texUVOut * srcPixels - 0.5;
     vec2 base = floor(pixel);
-    vec2 weight = clamp((fract(pixel) - 0.5) * 1.5 + 0.5, 0.0, 1.0);
+    vec2 weight = clamp((fract(pixel) - 0.5) * RAMP + 0.5, 0.0, 1.0);
     vec2 uv = (base + 0.5) / srcPixels;
     vec2 stepUV = 1.0 / srcPixels;
     vec4 top = mix(TEXTURE(TEX, uv), TEXTURE(TEX, uv + vec2(stepUV.x, 0.0)), weight.x);

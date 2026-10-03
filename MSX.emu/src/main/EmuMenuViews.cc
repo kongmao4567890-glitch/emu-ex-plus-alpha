@@ -196,7 +196,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string machinePathMenuEntryStr(CStringView path) const
 	{
-		return std::format("BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 	TextMenuItem machineFilePath
@@ -204,7 +204,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 		machinePathMenuEntryStr(system().firmwarePath_), attachParams(),
 		[this](Input::Event e)
 		{
-			pushAndShow(makeViewWithName<DataFolderSelectView>("BIOS",
+			pushAndShow(makeViewWithName<DataFolderSelectView>("BIOS 文件夹",
 				app().validSearchPath(system().firmwarePath_),
 				[this](CStringView path, FS::file_type type)
 				{
@@ -516,8 +516,8 @@ public:
 	}
 };
 
-const char *MsxIOControlView::romSlotPrefix[2] {"ROM1:", "ROM2:"};
-const char *MsxIOControlView::diskSlotPrefix[2] {"Disk1:", "Disk2:"};
+const char *MsxIOControlView::romSlotPrefix[2] {"卡带1：", "卡带2："};
+const char *MsxIOControlView::diskSlotPrefix[2] {"磁盘1：", "磁盘2："};
 const char *MsxIOControlView::hdSlotPrefix[4] {"IDE1-M:", "IDE1-S:", "IDE2-M:", "IDE2-S:"};
 
 class CustomSystemActionsView : public SystemActionsView, public MainAppHelper
@@ -537,7 +537,7 @@ private:
 			}
 			else if(system().hasContent() && system().activeBoardType != BOARD_MSX)
 			{
-				app().postMessage(2, false, "Only used in MSX mode");
+				app().postMessage(2, false, "仅在 MSX 模式下有效");
 			}
 		}
 	};
@@ -884,7 +884,7 @@ public:
 protected:
 	TextMenuItem mixer
 	{
-		"Sound Mixer", attachParams(),
+		"混音器", attachParams(),
 		[this](Input::Event e)
 		{
 			pushAndShow(makeView<SoundMixerView>(), e);

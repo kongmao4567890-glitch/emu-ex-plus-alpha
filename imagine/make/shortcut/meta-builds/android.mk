@@ -230,10 +230,16 @@ android_HoloTheme := android:Theme.Holo.NoActionBar.TranslucentDecor
 android_LegacyHoloTheme := android:Theme.Holo.NoActionBar
 android_LegacyTheme := android:Theme.NoTitleBar
 android_ShortEdgesItem := <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+# The system draws a placeholder window in the theme's background colour from the
+# moment the icon is tapped until the app presents its first frame. The Material
+# and Holo themes default to a dark grey, so a cold start shows grey and then
+# jumps to the app's own black. Making the placeholder black too means the app
+# appears to open straight into its own background.
+android_WindowBackgroundItem := <item name="android:windowBackground">@android:color/black</item>
 
 $(android_styles21Xml) :
 	@mkdir -p $(@D)
-	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_MaterialTheme)">\n\t\t$(android_ShortEdgesItem)\n\t</style>\n</resources>\n' > $@
+	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_MaterialTheme)">\n\t\t$(android_ShortEdgesItem)\n\t\t$(android_WindowBackgroundItem)\n\t</style>\n</resources>\n' > $@
 
 android_stylesXmlFiles += $(android_styles21Xml)
 
@@ -243,7 +249,7 @@ android_styles19Xml := $(android_resPath)/values-v19/styles.xml
 
 $(android_styles19Xml) :
 	@mkdir -p $(@D)
-	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_HoloTheme)"/>\n</resources>\n' > $@
+	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_HoloTheme)">\n\t\t$(android_WindowBackgroundItem)\n\t</style>\n</resources>\n' > $@
 
 android_stylesXmlFiles += $(android_styles19Xml)
 
@@ -255,7 +261,7 @@ android_styles11Xml := $(android_resPath)/values-v11/styles.xml
 
 $(android_styles11Xml) :
 	@mkdir -p $(@D)
-	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_LegacyHoloTheme)"/>\n</resources>\n' > $@
+	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_LegacyHoloTheme)">\n\t\t$(android_WindowBackgroundItem)\n\t</style>\n</resources>\n' > $@
 
 android_stylesXmlFiles += $(android_styles11Xml)
 
@@ -267,7 +273,7 @@ android_stylesXml := $(android_resPath)/values/styles.xml
 
 $(android_stylesXml) :
 	@mkdir -p $(@D)
-	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_LegacyTheme)"/>\n</resources>\n' > $@
+	printf '$(xmlDecl)\n<resources>\n\t<style name="AppTheme" parent="$(android_LegacyTheme)">\n\t\t$(android_WindowBackgroundItem)\n\t</style>\n</resources>\n' > $@
 
 android_stylesXmlFiles += $(android_stylesXml)
 

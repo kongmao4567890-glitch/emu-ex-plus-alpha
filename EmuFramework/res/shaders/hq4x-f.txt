@@ -1,0 +1,85 @@
+/* 4xGLSL HqFilter
+ *
+ * Copyright (C) 2005 guest(r) - guest.r@gmail.com
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 2 of the License, or (at your option)
+ * any later version.
+ *
+ * As bundled with PPSSPP (4xHqGLSL) and DraStic (hq4x.dsd). Ported to
+ * EmuFramework's shader format: the neighbour offsets the original sets up in
+ * its vertex shader (0.8 texel diagonals and their halves) are computed here,
+ * u_texelDelta -> 1.0 / srcPixels, sampler0/texture2D -> TEX/TEXTURE.
+ * Despite the name this is not the lookup-table hq4x: it is an edge-weighted
+ * smoothing filter, run at display resolution so every screen pixel gets its
+ * own blend.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+const float mx = 0.325;    // start smoothing factor
+const float k = -0.250;    // smoothing decrease factor
+const float max_w = 0.25;  // max. smoothing weigth
+const float min_w = -0.05; // min smoothing/sharpening weigth
+
+void main()
+{
+    vec2 texel = 0.8 / srcPixels;
+    vec2 dg1 = vec2(texel.x, texel.y);
+    vec2 dg2 = vec2(-texel.x, texel.y);
+    vec2 sd1 = dg1 * 0.5;
+    vec2 sd2 = dg2 * 0.5;
+    vec2 uv = texUVOut;
+
+    vec3 c  = TEXTURE(TEX, uv).xyz;
+    vec3 i1 = TEXTURE(TEX, uv - sd1).xyz;
+    vec3 i2 = TEXTURE(TEX, uv - sd2).xyz;
+    vec3 i3 = TEXTURE(TEX, uv + sd1).xyz;
+    vec3 i4 = TEXTURE(TEX, uv + sd2).xyz;
+    vec3 o1 = TEXTURE(TEX, uv - dg1).xyz;
+    vec3 o3 = TEXTURE(TEX, uv + dg1).xyz;
+    vec3 o2 = TEXTURE(TEX, uv - dg2).xyz;
+    vec3 o4 = TEXTURE(TEX, uv + dg2).xyz;
+
+    vec3 dt = vec3(1.0, 1.0, 1.0);
+
+    float ko1 = dot(abs(o1 - c), dt);
+    float ko2 = dot(abs(o2 - c), dt);
+    float ko3 = dot(abs(o3 - c), dt);
+    float ko4 = dot(abs(o4 - c), dt);
+
+    float s1 = dot(abs(i1 - i3), dt);
+    float s2 = dot(abs(i2 - i4), dt);
+
+    float w1 = step(ko1, ko3) * s2;
+    float w2 = step(ko2, ko4) * s1;
+    float w3 = step(ko3, ko1) * s2;
+    float w4 = step(ko4, ko2) * s1;
+
+    c = (w1 * o1 + w2 * o2 + w3 * o3 + w4 * o4 + 0.1 * c) / (w1 + w2 + w3 + w4 + 0.1);
+
+    float lc = c.r + c.g + c.b + 0.2;
+
+    w1 = (i1.r + i1.g + i1.b + lc) * 0.2;
+    w1 = clamp(k * dot(abs(c - i1), dt) / w1 + mx, min_w, max_w);
+
+    w2 = (i2.r + i2.g + i2.b + lc) * 0.2;
+    w2 = clamp(k * dot(abs(c - i2), dt) / w2 + mx, min_w, max_w);
+
+    w3 = (i3.r + i3.g + i3.b + lc) * 0.2;
+    w3 = clamp(k * dot(abs(c - i3), dt) / w3 + mx, min_w, max_w);
+
+    w4 = (i4.r + i4.g + i4.b + lc) * 0.2;
+    w4 = clamp(k * dot(abs(c - i4), dt) / w4 + mx, min_w, max_w);
+
+    FRAGCOLOR = vec4(w1 * i1 + w2 * i2 + w3 * i3 + w4 * i4 + (1.0 - w1 - w2 - w3 - w4) * c, 1.0);
+}

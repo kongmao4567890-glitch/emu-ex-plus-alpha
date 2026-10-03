@@ -51,7 +51,7 @@ AAssetIO::AAssetIO(ApplicationContext ctx, CStringView name, OpenFlags openFlags
 		if(openFlags.test)
 			return;
 		else
-			throw std::runtime_error{std::format("Error opening asset: {}", name)};
+			throw std::runtime_error{std::format("打开资源失败：{}", name)};
 	}
 	log.info("opened asset:{} name:{} access:{}", (void*)asset.get(), name.data(), asString(access));
 	if(access == IOAccessHint::All)

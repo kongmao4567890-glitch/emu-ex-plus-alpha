@@ -85,10 +85,10 @@ std::span<const KeyCategory> AppMeta::keyCategories()
 {
 	static constexpr std::array categories
 	{
-		KeyCategory{"Gamepad", gpKeyInfo},
-		KeyCategory{"Gamepad 2", gp2KeyInfo, 1},
-		KeyCategory{"Gamepad 3", gp3KeyInfo, 2},
-		KeyCategory{"Gamepad 4", gp4KeyInfo, 3},
+		KeyCategory{"手柄", gpKeyInfo},
+		KeyCategory{"手柄 2", gp2KeyInfo, 1},
+		KeyCategory{"手柄 3", gp3KeyInfo, 2},
+		KeyCategory{"手柄 4", gp4KeyInfo, 3},
 	};
 	return categories;
 }
@@ -97,10 +97,10 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 {
 	switch(MdKey(c))
 	{
-		case MdKey::Up: return "Up";
-		case MdKey::Right: return "Right";
-		case MdKey::Down: return "Down";
-		case MdKey::Left: return "Left";
+		case MdKey::Up: return "上";
+		case MdKey::Right: return "右";
+		case MdKey::Down: return "下";
+		case MdKey::Left: return "左";
 		case MdKey::Mode: return "Mode";
 		case MdKey::Start: return "Start";
 		case MdKey::A: return "A";
@@ -221,13 +221,13 @@ SystemInputDeviceDesc AppMeta::inputDeviceDesc(int idx)
 {
 	static constexpr std::array gamepadComponents
 	{
-		InputComponentDesc{"D-Pad", dpadKeyInfo, InputComponent::dPad, LB2DO},
-		InputComponentDesc{"Face Buttons", faceKeyInfo, InputComponent::button, RB2DO},
+		InputComponentDesc{"十字键", dpadKeyInfo, InputComponent::dPad, LB2DO},
+		InputComponentDesc{"动作键", faceKeyInfo, InputComponent::button, RB2DO},
 		InputComponentDesc{"Mode", {&centerKeyInfo[0], 1}, InputComponent::button, LB2DO},
 		InputComponentDesc{"Start", {&centerKeyInfo[1], 1}, InputComponent::button, RB2DO},
 		InputComponentDesc{"Mode/Start", centerKeyInfo, InputComponent::button, CB2DO, {.altConfig = true}},
 	};
-	static constexpr SystemInputDeviceDesc gamepadDesc{"Gamepad", gamepadComponents};
+	static constexpr SystemInputDeviceDesc gamepadDesc{"手柄", gamepadComponents};
 	return gamepadDesc;
 }
 

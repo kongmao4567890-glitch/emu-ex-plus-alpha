@@ -579,7 +579,7 @@ IOBuffer bufferFromUri(ApplicationContext ctx, CStringView uri, OpenFlags openFl
 		if(openFlags.test)
 			return {};
 		else
-			throw std::runtime_error(std::format("{} exceeds {} byte limit", uri, sizeLimit));
+			throw std::runtime_error(std::format("{} 超过 {} 字节的大小上限", uri, sizeLimit));
 	}
 	return file.buffer(IOBufferMode::Release);
 }

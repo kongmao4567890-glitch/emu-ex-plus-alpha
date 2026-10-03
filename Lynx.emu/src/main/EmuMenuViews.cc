@@ -53,7 +53,7 @@ class CustomFilePathOptionView : public FilePathOptionView, public MainAppHelper
 
 	std::string biosMenuEntryStr(std::string_view path) const
 	{
-		return std::format("BIOS: {}", appContext().fileUriDisplayName(path));
+		return std::format("BIOS：{}", appContext().fileUriDisplayName(path));
 	}
 
 public:

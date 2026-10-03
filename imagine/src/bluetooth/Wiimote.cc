@@ -104,7 +104,7 @@ constexpr const char *wiimoteButtonName(Input::Key k)
 {
 	switch(k)
 	{
-		case 0: return "None";
+		case 0: return "无";
 		case Input::WiimoteKey::_1: return "1";
 		case Input::WiimoteKey::_2: return "2";
 		case Input::WiimoteKey::A: return "A";
@@ -112,16 +112,16 @@ constexpr const char *wiimoteButtonName(Input::Key k)
 		case Input::WiimoteKey::PLUS: return "+";
 		case Input::WiimoteKey::MINUS: return "-";
 		case Input::WiimoteKey::HOME: return "Home";
-		case Input::WiimoteKey::UP: return "Up";
-		case Input::WiimoteKey::RIGHT: return "Right";
-		case Input::WiimoteKey::DOWN: return "Down";
-		case Input::WiimoteKey::LEFT: return "Left";
+		case Input::WiimoteKey::UP: return "上";
+		case Input::WiimoteKey::RIGHT: return "右";
+		case Input::WiimoteKey::DOWN: return "下";
+		case Input::WiimoteKey::LEFT: return "左";
 		case Input::WiimoteKey::NUN_C: return "C";
 		case Input::WiimoteKey::NUN_Z: return "Z";
-		case Input::WiimoteKey::NUN_STICK_LEFT: return "N:Left";
-		case Input::WiimoteKey::NUN_STICK_RIGHT: return "N:Right";
-		case Input::WiimoteKey::NUN_STICK_UP: return "N:Up";
-		case Input::WiimoteKey::NUN_STICK_DOWN: return "N:Down";
+		case Input::WiimoteKey::NUN_STICK_LEFT: return "双节棍:左";
+		case Input::WiimoteKey::NUN_STICK_RIGHT: return "双节棍:右";
+		case Input::WiimoteKey::NUN_STICK_UP: return "双节棍:上";
+		case Input::WiimoteKey::NUN_STICK_DOWN: return "双节棍:下";
 	}
 	return "";
 }
@@ -131,7 +131,7 @@ constexpr const char *wiiCCButtonName(Input::Key k)
 	using namespace IG::Input;
 	switch(k)
 	{
-		case 0: return "None";
+		case 0: return "无";
 		case WiiCCKey::A: return "A";
 		case WiiCCKey::B: return "B";
 		case WiiCCKey::PLUS: return "+";
@@ -145,18 +145,18 @@ constexpr const char *wiiCCButtonName(Input::Key k)
 		case WiiCCKey::Y: return "Y";
 		case WiiCCKey::LH: return "LH";
 		case WiiCCKey::RH: return "RH";
-		case WiiCCKey::LSTICK_LEFT: return "L:Left";
-		case WiiCCKey::LSTICK_RIGHT: return "L:Right";
-		case WiiCCKey::LSTICK_UP: return "L:Up";
-		case WiiCCKey::LSTICK_DOWN: return "L:Down";
-		case WiiCCKey::RSTICK_LEFT: return "R:Left";
-		case WiiCCKey::RSTICK_RIGHT: return "R:Right";
-		case WiiCCKey::RSTICK_UP: return "R:Up";
-		case WiiCCKey::RSTICK_DOWN: return "R:Down";
-		case WiiCCKey::UP: return "Up";
-		case WiiCCKey::RIGHT: return "Right";
-		case WiiCCKey::DOWN: return "Down";
-		case WiiCCKey::LEFT: return "Left";
+		case WiiCCKey::LSTICK_LEFT: return "左摇杆:左";
+		case WiiCCKey::LSTICK_RIGHT: return "左摇杆:右";
+		case WiiCCKey::LSTICK_UP: return "左摇杆:上";
+		case WiiCCKey::LSTICK_DOWN: return "左摇杆:下";
+		case WiiCCKey::RSTICK_LEFT: return "右摇杆:左";
+		case WiiCCKey::RSTICK_RIGHT: return "右摇杆:右";
+		case WiiCCKey::RSTICK_UP: return "右摇杆:上";
+		case WiiCCKey::RSTICK_DOWN: return "右摇杆:下";
+		case WiiCCKey::UP: return "上";
+		case WiiCCKey::RIGHT: return "右";
+		case WiiCCKey::DOWN: return "下";
+		case WiiCCKey::LEFT: return "左";
 	}
 	return "";
 }

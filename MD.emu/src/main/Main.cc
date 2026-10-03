@@ -332,15 +332,15 @@ void MdSystem::loadContent(IO& io, EmuSystemCreateParams, OnLoadProgressDelegate
 		}();
 		if(biosPath.empty())
 		{
-			throw std::runtime_error(std::format("Set a {} BIOS in the Options", biosName));
+			throw std::runtime_error(std::format("请在「选项」中设置 {} BIOS", biosName));
 		}
 		auto [biosSize, biosFilename] = FileUtils::readFromUriWithArchiveScan(appContext(), biosPath, {cart.rom, MAXROMSIZE}, hasMDExtension);
 		if(biosSize <= 0)
-			throw std::runtime_error(std::format("Error loading BIOS: {}", biosPath));
+			throw std::runtime_error(std::format("加载 BIOS 失败：{}", biosPath));
 		init_rom(biosSize, "");
 		if(!sCD.isActive)
 		{
-			throw std::runtime_error(std::format("Invalid BIOS: {}", biosPath));
+			throw std::runtime_error(std::format("BIOS 无效：{}", biosPath));
 		}
 	}
 	else
@@ -380,7 +380,7 @@ void MdSystem::loadContent(IO& io, EmuSystemCreateParams, OnLoadProgressDelegate
 	{
 		if(Insert_CD(cd) != 0)
 		{
-			throw std::runtime_error("Error loading CD");
+			throw std::runtime_error("加载 CD 失败");
 		}
 		deleteCDAccess.cancel();
 	}

@@ -81,11 +81,11 @@ static const char *ps3ButtonName(Input::Key k)
 	using namespace IG::Input;
 	switch(k)
 	{
-		case 0: return "None";
-		case PS3BtKey::CROSS: return "Cross";
-		case PS3BtKey::CIRCLE: return "Circle";
-		case PS3BtKey::SQUARE: return "Square";
-		case PS3BtKey::TRIANGLE: return "Triangle";
+		case 0: return "无";
+		case PS3BtKey::CROSS: return "叉";
+		case PS3BtKey::CIRCLE: return "圆";
+		case PS3BtKey::SQUARE: return "方";
+		case PS3BtKey::TRIANGLE: return "三角";
 		case PS3BtKey::L1: return "L1";
 		case PS3BtKey::L2: return "L2";
 		case PS3BtKey::L3: return "L3";
@@ -94,19 +94,19 @@ static const char *ps3ButtonName(Input::Key k)
 		case PS3BtKey::R3: return "R3";
 		case PS3BtKey::SELECT: return "Select";
 		case PS3BtKey::START: return "Start";
-		case PS3BtKey::UP: return "Up";
-		case PS3BtKey::RIGHT: return "Right";
-		case PS3BtKey::DOWN: return "Down";
-		case PS3BtKey::LEFT: return "Left";
+		case PS3BtKey::UP: return "上";
+		case PS3BtKey::RIGHT: return "右";
+		case PS3BtKey::DOWN: return "下";
+		case PS3BtKey::LEFT: return "左";
 		case PS3BtKey::PS: return "PS";
-		case PS3BtKey::LSTICK_UP: return "L:Up";
-		case PS3BtKey::LSTICK_RIGHT: return "L:Right";
-		case PS3BtKey::LSTICK_DOWN: return "L:Down";
-		case PS3BtKey::LSTICK_LEFT: return "L:Left";
-		case PS3BtKey::RSTICK_UP: return "R:Up";
-		case PS3BtKey::RSTICK_RIGHT: return "R:Right";
-		case PS3BtKey::RSTICK_DOWN: return "R:Down";
-		case PS3BtKey::RSTICK_LEFT: return "R:Left";
+		case PS3BtKey::LSTICK_UP: return "左摇杆:上";
+		case PS3BtKey::LSTICK_RIGHT: return "左摇杆:右";
+		case PS3BtKey::LSTICK_DOWN: return "左摇杆:下";
+		case PS3BtKey::LSTICK_LEFT: return "左摇杆:左";
+		case PS3BtKey::RSTICK_UP: return "右摇杆:上";
+		case PS3BtKey::RSTICK_RIGHT: return "右摇杆:右";
+		case PS3BtKey::RSTICK_DOWN: return "右摇杆:下";
+		case PS3BtKey::RSTICK_LEFT: return "右摇杆:左";
 	}
 	return "";
 }

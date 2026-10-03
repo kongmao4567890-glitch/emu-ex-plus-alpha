@@ -38,7 +38,7 @@ using namespace IG;
 constexpr const char* systemNameStr[]
 {
 	"C64",
-	"C64 (Cycle Accurate)",
+	"C64（周期精确）",
 	"C64DTV",
 	"C128",
 	"C64 SuperCPU",

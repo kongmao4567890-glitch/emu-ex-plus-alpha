@@ -144,7 +144,7 @@ void C64System::setSystemFilesPath(CStringView path, FS::file_type type)
 	if((type == FS::file_type::directory && !ctx.fileUriExists(FS::uriString(path, "DRIVES")))
 		|| (FS::hasArchiveExtension(path) && !archiveHasDrivesDirectory(ctx, path)))
 	{
-		throw std::runtime_error{"Path is missing DRIVES folder"};
+		throw std::runtime_error{"该路径下缺少 DRIVES 文件夹"};
 	}
 	sysFilePath[0] = path;
 	firmwareArch = {};

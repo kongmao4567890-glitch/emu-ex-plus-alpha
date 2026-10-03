@@ -394,7 +394,7 @@ public:
 		codes.clear();
 		for(auto& c: cheatPtr->codes)
 		{
-			codes.emplace_back("Code", c.text, attachParams(), [this, &c](const Input::Event& e)
+			codes.emplace_back("代码", c.text, attachParams(), [this, &c](const Input::Event& e)
 			{
 				pushAndShowNewCollectValueInputView<const char*, ScanValueMode::AllowBlank>(attachParams(), e, editCodePromptString(), c.text,
 					[this, &c](CollectTextInputView&, auto str) { return modifyCheatCode(c, {str}); });

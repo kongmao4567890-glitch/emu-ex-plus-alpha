@@ -47,6 +47,8 @@ void saveCheats()
 
 void syncCheats()
 {
+	if(gSystem().deferCheatWrites)
+		return;
 	saveCheats();
 	RebuildSubCheats();
 }
@@ -91,26 +93,37 @@ bool NesSystem::addCheatCode(EmuApp& app, Cheat*& cheatPtr, CheatCodeDesc desc)
 	{
 		if(!isValidGGCodeLen(desc.str))
 		{
-			app.postMessage(true, "Invalid, must be 6 or 8 digits");
+			app.postMessage(true, "无效，必须为 6 位或 8 位");
 			return false;
 		}
 		uint16 a; uint8 v; int c;
 		if(!FCEUI_DecodeGG(desc.str, &a, &v, &c))
 		{
-			app.postMessage(true, "Error decoding code");
+			app.postMessage(true, "代码解析失败");
 			return false;
 		}
 		cheatPtr->codes.emplace_back(a, v, c, 1);
 	}
 	else
 	{
-		auto a = parseHex(desc.str);
+		// accepts "addr", "addr:value" and "addr:value:compare" in hex
+		auto str = desc.str;
+		auto a = parseHex(str);
 		if(a > 0xFFFF)
 		{
-			app.postMessage(true, "Invalid address");
+			app.postMessage(true, "地址无效");
 			return false;
 		}
-		cheatPtr->codes.emplace_back(a, 0, -1, 0);
+		unsigned v{};
+		int comp{-1};
+		std::string_view sv{str};
+		if(auto pos = sv.find(':'); pos != std::string_view::npos)
+		{
+			v = parseHex(str + pos + 1) & 0xFF;
+			if(auto pos2 = sv.find(':', pos + 1); pos2 != std::string_view::npos)
+				comp = int(parseHex(str + pos2 + 1) & 0xFF);
+		}
+		cheatPtr->codes.emplace_back(uint16(a), uint8(v), comp, 0);
 	}
 	syncCheats();
 	return true;
@@ -121,12 +134,12 @@ bool NesSystem::modifyCheatCode(EmuApp& app, Cheat&, CheatCode& c, CheatCodeDesc
 	assume(desc.flags);
 	if(!isValidGGCodeLen(desc.str))
 	{
-		app.postMessage(true, "Invalid, must be 6 or 8 digits");
+		app.postMessage(true, "无效，必须为 6 位或 8 位");
 		return false;
 	}
 	if(!FCEUI_DecodeGG(desc.str, &c.addr, &c.val, &c.compare))
 	{
-		app.postMessage(true, "Error decoding code");
+		app.postMessage(true, "代码解析失败");
 		return false;
 	}
 	syncCheats();

@@ -973,7 +973,8 @@ CDAccess_Image::CDAccess_Image(VirtualFS* vfs, const std::string& path, bool ima
 {
  try
  {
-  if(IG::endsWithAnyCaseless(path, ".bin", ".iso"))
+  // Images with no descriptor file of their own: one data track, nothing else.
+  if(IG::endsWithAnyCaseless(path, ".bin", ".iso", ".img", ".mdf"))
   {
    ImageOpenBinary(vfs, path, IG::endsWithAnyCaseless(path, ".iso"));
   }

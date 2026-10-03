@@ -24,7 +24,7 @@ constexpr SystemLogger log{"StateSlotView"};
 
 static auto slotHeadingName(EmuApp& app)
 {
-	return std::format("Set State Slot ({})", app.stateSlot());
+	return std::format("设置存档槽（{}）", app.stateSlot());
 }
 
 StateSlotView::StateSlotView(ViewAttachParams attach):

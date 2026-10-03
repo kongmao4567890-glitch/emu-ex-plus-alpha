@@ -329,7 +329,7 @@ void GLPixelBufferStorage::initBuffer(PixmapDesc desc, TextureBufferImageMode im
 	}
 	else [[unlikely]]
 	{
-		throw std::runtime_error("Error creating pixel buffer");
+		throw std::runtime_error("创建像素缓冲区失败");
 	}
 }
 
