@@ -93,6 +93,9 @@ public:
 	void setClipRect(ClipRect b);
 	void setTexture(const Texture &t);
 	void set(TextureBinding);
+	// Binds to texture unit `unit` for a program that samples several
+	// textures; unit 0 stays the active one afterwards.
+	void set(TextureBinding, int unit);
 	void setTextureSampler(const TextureSampler &sampler);
 	void setViewport(Viewport v);
 	void restoreViewport();

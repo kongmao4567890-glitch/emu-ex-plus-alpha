@@ -26,9 +26,14 @@
 #define hardBloomScan -2.0
 #define bloomAmount 0.15
 #define shape 2.0
-#ifdef CRT_LOTTES_FAST
+#if defined(CRT_LOTTES_FAST)
 #define warpX 0.0
 #define warpY 0.0
+#elif defined(CRT_LOTTES_FLAT_BLOOM)
+// Flat screen, but keep the bloom the fast variant drops
+#define warpX 0.0
+#define warpY 0.0
+#define DO_BLOOM
 #else
 #define warpX 0.031
 #define warpY 0.041

@@ -366,6 +366,14 @@ void RendererCommands::set(TextureBinding binding)
 	glBindTexture(binding.target, binding.name);
 }
 
+void RendererCommands::set(TextureBinding binding, int unit)
+{
+	rTask->verifyCurrentContext();
+	glActiveTexture(GL_TEXTURE0 + unit);
+	glBindTexture(binding.target ? binding.target : GL_TEXTURE_2D, binding.name);
+	glActiveTexture(GL_TEXTURE0);
+}
+
 void RendererCommands::setTextureSampler(const TextureSampler &sampler)
 {
 	if(!renderer().support.hasSamplerObjects)

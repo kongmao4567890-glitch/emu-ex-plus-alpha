@@ -1,0 +1,42 @@
+// Simple flip
+//
+// Dolphin post-processing shader (simple-flip.glsl); the source file has no
+// licence header.
+// Ported to EmuFramework's shader format: options fixed at their defaults
+// (G_FLIP_HORZ 1, G_FLIP_VERT 0, i.e. a horizontal mirror; define
+// G_FLIP_VERT 1 for a vertical flip as well), SampleLocation() ->
+// TEXTURE(TEX, ...), saturate() -> clamp(). Runs at the source's resolution.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+
+#ifndef G_FLIP_HORZ
+#define G_FLIP_HORZ 1
+#endif
+#ifndef G_FLIP_VERT
+#define G_FLIP_VERT 0
+#endif
+
+void main()
+{
+  vec2 pos = texUVOut;
+
+#if G_FLIP_HORZ == 1
+  pos.x = 1.0 - pos.x;
+#endif
+
+#if G_FLIP_VERT == 1
+  pos.y = 1.0 - pos.y;
+#endif
+
+  vec4 sum = TEXTURE(TEX, pos);
+
+  FRAGCOLOR = vec4(clamp(sum.rgb, 0.0, 1.0), 1.0);
+}

@@ -1,0 +1,255 @@
+/**
+ * @license
+ * Copyright (c) 2011 NVIDIA Corporation. All rights reserved.
+ *
+ * TO  THE MAXIMUM  EXTENT PERMITTED  BY APPLICABLE  LAW, THIS SOFTWARE  IS PROVIDED
+ * *AS IS*  AND NVIDIA AND  ITS SUPPLIERS DISCLAIM  ALL WARRANTIES,  EITHER  EXPRESS
+ * OR IMPLIED, INCLUDING, BUT NOT LIMITED  TO, NONINFRINGEMENT,IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.  IN NO EVENT SHALL  NVIDIA
+ * OR ITS SUPPLIERS BE  LIABLE  FOR  ANY  DIRECT, SPECIAL,  INCIDENTAL,  INDIRECT,  OR
+ * CONSEQUENTIAL DAMAGES WHATSOEVER (INCLUDING, WITHOUT LIMITATION,  DAMAGES FOR LOSS
+ * OF BUSINESS PROFITS, BUSINESS INTERRUPTION, LOSS OF BUSINESS INFORMATION, OR ANY
+ * OTHER PECUNIARY LOSS) ARISING OUT OF THE  USE OF OR INABILITY  TO USE THIS SOFTWARE,
+ * EVEN IF NVIDIA HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+ */
+
+/*
+FXAA_PRESET - Choose compile-in knob preset 0-5.
+------------------------------------------------------------------------------
+FXAA_EDGE_THRESHOLD - The minimum amount of local contrast required
+                      to apply algorithm.
+                      1.0/3.0  - too little
+                      1.0/4.0  - good start
+                      1.0/8.0  - applies to more edges
+                      1.0/16.0 - overkill
+------------------------------------------------------------------------------
+FXAA_EDGE_THRESHOLD_MIN - Trims the algorithm from processing darks.
+                          Perf optimization.
+                          1.0/32.0 - visible limit (smaller isn't visible)
+                          1.0/16.0 - good compromise
+                          1.0/12.0 - upper limit (seeing artifacts)
+------------------------------------------------------------------------------
+FXAA_SEARCH_STEPS - Maximum number of search steps for end of span.
+------------------------------------------------------------------------------
+FXAA_SEARCH_THRESHOLD - Controls when to stop searching.
+                        1.0/4.0 - seems to be the best quality wise
+------------------------------------------------------------------------------
+FXAA_SUBPIX_TRIM - Controls sub-pixel aliasing removal.
+                   1.0/2.0 - low removal
+                   1.0/3.0 - medium removal
+                   1.0/4.0 - default removal
+                   1.0/8.0 - high removal
+                   0.0 - complete removal
+------------------------------------------------------------------------------
+FXAA_SUBPIX_CAP - Insures fine detail is not completely removed.
+                  This is important for the transition of sub-pixel detail,
+                  like fences and wires.
+                  3.0/4.0 - default (medium amount of filtering)
+                  7.0/8.0 - high amount of filtering
+                  1.0 - no capping of sub-pixel aliasing removal
+*/
+
+/* Ported to EmuFramework's shader format from ReShade's anti-aliasing/fxaa.fx
+ * (FXAA 1/2 style), with FXAA_PRESET 6's values fixed. rcpFrame is
+ * 1.0 / srcPixels; the pass runs at the source's resolution. TEX is
+ * nearest-sampled while the original reads a bilinear sampler, so the
+ * fractional-offset fetches are filtered by hand: the span-end search taps
+ * sit half a texel off the edge, which is the average of the two texels on
+ * either side (fetched at their centres), and the final sub-pixel fetch uses
+ * a manual bilinear helper. The 5/9-tap neighbourhood fetches are at texel
+ * centres and need no filtering. The search loop keeps its 32-step constant
+ * bound.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+// FXAA_PRESET 6
+#define FXAA_EDGE_THRESHOLD      (1.0/8.0)
+#define FXAA_EDGE_THRESHOLD_MIN  (1.0/24.0)
+#define FXAA_SEARCH_STEPS        32
+#define FXAA_SEARCH_THRESHOLD    (1.0/4.0)
+#define FXAA_SUBPIX_CAP          (1.0)
+#define FXAA_SUBPIX_TRIM         (0.0)
+
+#define FXAA_SUBPIX_TRIM_SCALE (1.0/(1.0 - FXAA_SUBPIX_TRIM))
+
+// Return the luma, the estimation of luminance from rgb inputs.
+// This approximates luma using one FMA instruction,
+// skipping normalization and tossing out blue.
+// FxaaLuma() will range 0.0 to 2.963210702.
+float FxaaLuma(vec3 rgb) {
+	return rgb.y * (0.587/0.299) + rgb.x;
+}
+
+vec3 FxaaLerp3(vec3 a, vec3 b, float amountOfA) {
+	return (-vec3(amountOfA) * b) + ((a * vec3(amountOfA)) + b);
+}
+
+vec3 FxaaTexOff(vec2 pos, vec2 off, vec2 rcpFrame) {
+	return TEXTURE(TEX, pos + off * rcpFrame).xyz;
+}
+
+// Bilinear fetch from the nearest-sampled TEX
+vec3 FxaaTexLinear(vec2 pos) {
+	vec2 p = pos * srcPixels - 0.5;
+	vec2 f = fract(p);
+	vec2 t = (floor(p) + 0.5) / srcPixels;
+	vec2 d = 1.0 / srcPixels;
+	vec3 a = TEXTURE(TEX, t).xyz;
+	vec3 b = TEXTURE(TEX, t + vec2(d.x, 0.0)).xyz;
+	vec3 c = TEXTURE(TEX, t + vec2(0.0, d.y)).xyz;
+	vec3 e = TEXTURE(TEX, t + d).xyz;
+	return mix(mix(a, b, f.x), mix(c, e, f.x), f.y);
+}
+
+// pos is the output of FxaaVertexShader interpolated across screen.
+// xy -> actual texture position {0.0 to 1.0}
+// rcpFrame should be a uniform equal to  {1.0/frameWidth, 1.0/frameHeight}
+vec3 FxaaPixelShader(vec2 pos, vec2 rcpFrame)
+{
+	vec3 rgbN = FxaaTexOff(pos.xy, vec2( 0.0,-1.0), rcpFrame);
+	vec3 rgbW = FxaaTexOff(pos.xy, vec2(-1.0, 0.0), rcpFrame);
+	vec3 rgbM = FxaaTexOff(pos.xy, vec2( 0.0, 0.0), rcpFrame);
+	vec3 rgbE = FxaaTexOff(pos.xy, vec2( 1.0, 0.0), rcpFrame);
+	vec3 rgbS = FxaaTexOff(pos.xy, vec2( 0.0, 1.0), rcpFrame);
+
+	float lumaN = FxaaLuma(rgbN);
+	float lumaW = FxaaLuma(rgbW);
+	float lumaM = FxaaLuma(rgbM);
+	float lumaE = FxaaLuma(rgbE);
+	float lumaS = FxaaLuma(rgbS);
+	float rangeMin = min(lumaM, min(min(lumaN, lumaW), min(lumaS, lumaE)));
+	float rangeMax = max(lumaM, max(max(lumaN, lumaW), max(lumaS, lumaE)));
+
+	float range = rangeMax - rangeMin;
+	if(range < max(FXAA_EDGE_THRESHOLD_MIN, rangeMax * FXAA_EDGE_THRESHOLD))
+	{
+		return rgbM;
+	}
+
+	vec3 rgbL = rgbN + rgbW + rgbM + rgbE + rgbS;
+
+	float lumaL = (lumaN + lumaW + lumaE + lumaS) * 0.25;
+	float rangeL = abs(lumaL - lumaM);
+	float blendL = max(0.0, (rangeL / range) - FXAA_SUBPIX_TRIM) * FXAA_SUBPIX_TRIM_SCALE;
+	blendL = min(FXAA_SUBPIX_CAP, blendL);
+
+	vec3 rgbNW = FxaaTexOff(pos.xy, vec2(-1.0,-1.0), rcpFrame);
+	vec3 rgbNE = FxaaTexOff(pos.xy, vec2( 1.0,-1.0), rcpFrame);
+	vec3 rgbSW = FxaaTexOff(pos.xy, vec2(-1.0, 1.0), rcpFrame);
+	vec3 rgbSE = FxaaTexOff(pos.xy, vec2( 1.0, 1.0), rcpFrame);
+	rgbL += (rgbNW + rgbNE + rgbSW + rgbSE);
+	rgbL *= (1.0/vec3(9.0, 9.0, 9.0));
+
+	float lumaNW = FxaaLuma(rgbNW);
+	float lumaNE = FxaaLuma(rgbNE);
+	float lumaSW = FxaaLuma(rgbSW);
+	float lumaSE = FxaaLuma(rgbSE);
+
+	float edgeVert =
+		abs((0.25 * lumaNW) + (-0.5 * lumaN) + (0.25 * lumaNE)) +
+		abs((0.50 * lumaW ) + (-1.0 * lumaM) + (0.50 * lumaE )) +
+		abs((0.25 * lumaSW) + (-0.5 * lumaS) + (0.25 * lumaSE));
+	float edgeHorz =
+		abs((0.25 * lumaNW) + (-0.5 * lumaW) + (0.25 * lumaSW)) +
+		abs((0.50 * lumaN ) + (-1.0 * lumaM) + (0.50 * lumaS )) +
+		abs((0.25 * lumaNE) + (-0.5 * lumaE) + (0.25 * lumaSE));
+
+	bool horzSpan = edgeHorz >= edgeVert;
+	float lengthSign = horzSpan ? -rcpFrame.y : -rcpFrame.x;
+
+	if(!horzSpan)
+	{
+		lumaN = lumaW;
+		lumaS = lumaE;
+	}
+
+	float gradientN = abs(lumaN - lumaM);
+	float gradientS = abs(lumaS - lumaM);
+	lumaN = (lumaN + lumaM) * 0.5;
+	lumaS = (lumaS + lumaM) * 0.5;
+
+	if (gradientN < gradientS)
+	{
+		lumaN = lumaS;
+		gradientN = gradientS;
+		lengthSign *= -1.0;
+	}
+
+	vec2 posN;
+	posN.x = pos.x + (horzSpan ? 0.0 : lengthSign * 0.5);
+	posN.y = pos.y + (horzSpan ? lengthSign * 0.5 : 0.0);
+
+	gradientN *= FXAA_SEARCH_THRESHOLD;
+
+	vec2 posP = posN;
+	vec2 offNP = horzSpan ? vec2(rcpFrame.x, 0.0) : vec2(0.0, rcpFrame.y);
+	// posN/posP lie half a texel across the edge: a bilinear tap there is the
+	// mean of the texel centres this far either side
+	vec2 offAcross = horzSpan ? vec2(0.0, 0.5 * rcpFrame.y) : vec2(0.5 * rcpFrame.x, 0.0);
+	float lumaEndN = lumaN;
+	float lumaEndP = lumaN;
+	bool doneN = false;
+	bool doneP = false;
+	posN += offNP * vec2(-1.0, -1.0);
+	posP += offNP * vec2( 1.0,  1.0);
+
+	for(int i = 0; i < FXAA_SEARCH_STEPS; i++) {
+		if(!doneN)
+		{
+			lumaEndN = FxaaLuma(0.5 * (TEXTURE(TEX, posN - offAcross).xyz + TEXTURE(TEX, posN + offAcross).xyz));
+		}
+		if(!doneP)
+		{
+			lumaEndP = FxaaLuma(0.5 * (TEXTURE(TEX, posP - offAcross).xyz + TEXTURE(TEX, posP + offAcross).xyz));
+		}
+
+		doneN = doneN || (abs(lumaEndN - lumaN) >= gradientN);
+		doneP = doneP || (abs(lumaEndP - lumaN) >= gradientN);
+
+		if(doneN && doneP)
+		{
+			break;
+		}
+		if(!doneN)
+		{
+			posN -= offNP;
+		}
+		if(!doneP)
+		{
+			posP += offNP;
+		}
+	}
+
+	float dstN = horzSpan ? pos.x - posN.x : pos.y - posN.y;
+	float dstP = horzSpan ? posP.x - pos.x : posP.y - pos.y;
+	bool directionN = dstN < dstP;
+	lumaEndN = directionN ? lumaEndN : lumaEndP;
+
+	if(((lumaM - lumaN) < 0.0) == ((lumaEndN - lumaN) < 0.0))
+	{
+		lengthSign = 0.0;
+	}
+
+	float spanLength = (dstP + dstN);
+	dstN = directionN ? dstN : dstP;
+	float subPixelOffset = (0.5 + (dstN * (-1.0/spanLength))) * lengthSign;
+	vec3 rgbF = FxaaTexLinear(vec2(
+		pos.x + (horzSpan ? 0.0 : subPixelOffset),
+		pos.y + (horzSpan ? subPixelOffset : 0.0)));
+	return FxaaLerp3(rgbL, rgbF, blendL);
+}
+
+void main()
+{
+	vec3 color = FxaaPixelShader(texUVOut, 1.0 / srcPixels);
+	FRAGCOLOR = vec4(color, 1.0);
+}

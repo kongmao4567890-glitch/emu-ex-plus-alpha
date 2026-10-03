@@ -1,0 +1,149 @@
+/*
+  *******  Super XBR Shader  *******
+   
+  Copyright (c) 2015-2024 Hyllian - sergiogdb@gmail.com
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+*/
+
+// Ported to EmuFramework's shader format. The ReShade version runs every pass
+// at screen size and addresses native pixels through
+// NormalizedNativePixelSize; this one uses the libretro layout instead:
+//   pass 1 (super-xbr-p0) at the source size, pass 2 (super-xbr-p1) at 2x,
+//   pass 3 (super-xbr-p2) at 2x, pass 4 (super-xbr-jinc2) at display size.
+// Each pass therefore works on its own input's pixels, and every lookup is
+// made at a texel centre (the inputs are nearest-sampled). The BackBufferY
+// pass is dropped: luma is computed from the source where it's needed, and
+// the xBR passes carry it in alpha as the original does. Options are fixed at
+// their defaults; float4x3/float4x4 products are written out as sums.
+//
+// This file: PS_Jinc2 at display size; TEX is pass 3's 2x output, ps = one
+// of its pixels.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+#define JINC2_WINDOW_SINC 0.5
+#define JINC2_SINC 0.88
+#define JINC2_AR_STRENGTH 0.5
+
+#define halfpi  1.5707963267948966192313216916398
+#define pi    3.1415926535897932384626433832795
+#define wa    (JINC2_WINDOW_SINC*pi)
+#define wb    (JINC2_SINC*pi)
+
+// Calculates the distance between two points
+float dst(vec2 pt1, vec2 pt2)
+{
+    vec2 v = pt2 - pt1;
+    return sqrt(dot(v,v));
+}
+
+float resampler(float x)
+{
+    return (x==0.0) ?  (wa*wb)  :  sin(x*wa)*sin(x*wb)/(x*x);
+}
+
+vec3 min4(vec3 a, vec3 b, vec3 c, vec3 d)
+{
+    return min(a, min(b, min(c, d)));
+}
+
+vec3 max4(vec3 a, vec3 b, vec3 c, vec3 d)
+{
+    return max(a, max(b, max(c, d)));
+}
+
+void main()
+{
+    vec2 ps = 1.0 / srcPixels;
+
+    vec3 color;
+
+    vec2 pc = texUVOut * srcPixels;
+
+    vec2 tc = (floor(pc-vec2(0.5,0.5))+vec2(0.5,0.5));
+
+    float w00 = resampler(dst(pc, tc + vec2(-1.0, -1.0)));
+    float w10 = resampler(dst(pc, tc + vec2(0.0, -1.0)));
+    float w20 = resampler(dst(pc, tc + vec2(1.0, -1.0)));
+    float w30 = resampler(dst(pc, tc + vec2(2.0, -1.0)));
+    float w01 = resampler(dst(pc, tc + vec2(-1.0, 0.0)));
+    float w11 = resampler(dst(pc, tc + vec2(0.0, 0.0)));
+    float w21 = resampler(dst(pc, tc + vec2(1.0, 0.0)));
+    float w31 = resampler(dst(pc, tc + vec2(2.0, 0.0)));
+    float w02 = resampler(dst(pc, tc + vec2(-1.0, 1.0)));
+    float w12 = resampler(dst(pc, tc + vec2(0.0, 1.0)));
+    float w22 = resampler(dst(pc, tc + vec2(1.0, 1.0)));
+    float w32 = resampler(dst(pc, tc + vec2(2.0, 1.0)));
+    float w03 = resampler(dst(pc, tc + vec2(-1.0, 2.0)));
+    float w13 = resampler(dst(pc, tc + vec2(0.0, 2.0)));
+    float w23 = resampler(dst(pc, tc + vec2(1.0, 2.0)));
+    float w33 = resampler(dst(pc, tc + vec2(2.0, 2.0)));
+
+    // reading the texels
+
+    vec3 c00 = TEXTURE(TEX, (tc + vec2(-1.0, -1.0)) * ps).rgb;
+    vec3 c10 = TEXTURE(TEX, (tc + vec2(0.0, -1.0)) * ps).rgb;
+    vec3 c20 = TEXTURE(TEX, (tc + vec2(1.0, -1.0)) * ps).rgb;
+    vec3 c30 = TEXTURE(TEX, (tc + vec2(2.0, -1.0)) * ps).rgb;
+    vec3 c01 = TEXTURE(TEX, (tc + vec2(-1.0, 0.0)) * ps).rgb;
+    vec3 c11 = TEXTURE(TEX, (tc + vec2(0.0, 0.0)) * ps).rgb;
+    vec3 c21 = TEXTURE(TEX, (tc + vec2(1.0, 0.0)) * ps).rgb;
+    vec3 c31 = TEXTURE(TEX, (tc + vec2(2.0, 0.0)) * ps).rgb;
+    vec3 c02 = TEXTURE(TEX, (tc + vec2(-1.0, 1.0)) * ps).rgb;
+    vec3 c12 = TEXTURE(TEX, (tc + vec2(0.0, 1.0)) * ps).rgb;
+    vec3 c22 = TEXTURE(TEX, (tc + vec2(1.0, 1.0)) * ps).rgb;
+    vec3 c32 = TEXTURE(TEX, (tc + vec2(2.0, 1.0)) * ps).rgb;
+    vec3 c03 = TEXTURE(TEX, (tc + vec2(-1.0, 2.0)) * ps).rgb;
+    vec3 c13 = TEXTURE(TEX, (tc + vec2(0.0, 2.0)) * ps).rgb;
+    vec3 c23 = TEXTURE(TEX, (tc + vec2(1.0, 2.0)) * ps).rgb;
+    vec3 c33 = TEXTURE(TEX, (tc + vec2(2.0, 2.0)) * ps).rgb;
+
+    color  = w00*c00 + w10*c10 + w20*c20 + w30*c30;
+    color += w01*c01 + w11*c11 + w21*c21 + w31*c31;
+    color += w02*c02 + w12*c12 + w22*c22 + w32*c32;
+    color += w03*c03 + w13*c13 + w23*c23 + w33*c33;
+    float wsum = w00 + w10 + w20 + w30
+        + w01 + w11 + w21 + w31
+        + w02 + w12 + w22 + w32
+        + w03 + w13 + w23 + w33;
+    color = color/wsum;
+
+    // Anti-ringing
+    //  Get min/max samples
+    vec3 min_sample = min4(c11, c21, c12, c22);
+    vec3 max_sample = max4(c11, c21, c12, c22);
+
+    vec3 aux = color;
+
+    color = clamp(color, min_sample, max_sample);
+    color = mix(aux, color, JINC2_AR_STRENGTH);
+
+    FRAGCOLOR = vec4(color, 1.0);
+}

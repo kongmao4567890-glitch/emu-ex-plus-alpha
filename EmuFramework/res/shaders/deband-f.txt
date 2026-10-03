@@ -1,0 +1,186 @@
+/**
+ * Deband shader by haasn
+ * https://github.com/haasn/gentoo-conf/blob/xor/home/nand/.mpv/shaders/deband-pre.glsl
+ *
+ * Copyright (c) 2015 Niklas Haas
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Modified and optimized for ReShade by JPulowski
+ * https://reshade.me/forum/shader-presentation/768-deband
+ *
+ * Do not distribute without giving credit to the original author(s).
+ *
+ * 1.0  - Initial release
+ * 1.1  - Replaced the algorithm with the one from MPV
+ * 1.1a - Minor optimizations
+ *      - Removed unnecessary lines and replaced them with ReShadeFX intrinsic counterparts
+ * 2.0  - Replaced "grain" with CeeJay.dk's ordered dithering algorithm and enabled it by default
+ *      - The configuration is now more simpler and straightforward
+ *      - Some minor code changes and optimizations
+ *      - Improved the algorithm and made it more robust by adding some of the madshi's
+ *        improvements to flash3kyuu_deband which should cause an increase in quality. Higher
+ *        iterations/ranges should now yield higher quality debanding without too much decrease
+ *        in quality.
+ *      - Changed licensing text and original source code URL
+ * 3.0  - Replaced the entire banding detection algorithm with modified standard deviation and
+ *        Weber ratio analyses which give more accurate and error-free results compared to the
+ *        previous algorithm
+ *      - Added banding map debug view
+ *      - Added and redefined UI categories
+ *      - Added depth detection (credits to spiro) which should be useful when banding only
+ *        occurs in the sky texture for example
+ *      - Fixed a bug in random number generation which was causing artifacts on the upper left
+ *        side of the screen
+ *      - Dithering is now applied only when debanding a pixel as it should be which should
+ *        reduce the overall noise in the final texture
+ *      - Minor code optimizations
+ * 3.1  - Switched to chroma-based analysis from luma-based analysis which was causing artifacts
+ *        under some scenarios
+ *      - Changed parts of the code which was causing compatibility issues on some renderers
+ */
+
+/* Ported to EmuFramework's shader format from ReShade's Deband.fx. Options are
+ * fixed at their defaults: Weber ratio and standard deviation analysis on,
+ * depth detection off (there is no depth buffer), t1 0.007, t2 0.04, radius
+ * 24, 1 iteration, no debug view. BUFFER_PIXEL_SIZE is 1.0 / targetPixels and
+ * BUFFER_SCREEN_SIZE targetPixels (runs at display resolution, so the radius
+ * is in screen pixels as in the original); BUFFER_COLOR_BIT_DEPTH is 8.
+ * ReShade's per-frame `random` uniform (0..32767) is replaced by a hash of
+ * frameCount, (frameCount mod 2048) * 7919 mod 32768, kept below 2^24 so it is
+ * exact in float. The ref[4] array is unrolled, pow(x, 2) is x * x (pow of a
+ * negative base is undefined in GLSL), `%` is mod, and the bool3 banding map
+ * and the final per-channel select are done component-wise.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 targetPixels;
+uniform float frameCount;
+
+#define ENABLE_WEBER 1
+#define ENABLE_SDEVIATION 1
+// Standard deviations lower than this threshold are flagged as flat regions
+const float t1 = 0.007;
+// Weber ratios lower than this threshold are flagged as flat regions
+const float t2 = 0.04;
+// The radius increases linearly for each iteration
+const float range = 24.0;
+// The number of debanding steps to perform per sample
+#define ITERATIONS 1
+#define BUFFER_COLOR_BIT_DEPTH 8.0
+
+float rand(float x)
+{
+	return fract(x / 41.0);
+}
+
+float permute(float x)
+{
+	return mod((34.0 * x + 1.0) * x, 289.0);
+}
+
+void main()
+{
+	vec2 texcoord = texUVOut;
+	vec3 ori = TEXTURE(TEX, texcoord).rgb;
+
+	// stands in for ReShade's `random` uniform
+	float drandom = mod(mod(frameCount, 2048.0) * 7919.0, 32768.0);
+
+	// Initialize the PRNG by hashing the position + a random uniform
+	vec3 m = vec3(texcoord + 1.0, (drandom / 32767.0) + 1.0);
+	float h = permute(permute(permute(m.x) + m.y) + m.z);
+
+	// Compute a random angle
+	float dir = rand(permute(h)) * 6.2831853;
+	vec2 o = vec2(cos(dir), sin(dir));
+
+	// Distance calculations
+	vec2 pt = vec2(0.0);
+	float dist;
+
+	for (int i = 1; i <= ITERATIONS; ++i) {
+		dist = rand(h) * range * float(i);
+		pt = dist / targetPixels;
+
+		h = permute(h);
+	}
+
+	// Sample at quarter-turn intervals around the source pixel
+	vec3 ref0 = TEXTURE(TEX, pt * o + texcoord).rgb;                  // SE
+	vec3 ref1 = TEXTURE(TEX, pt * -o + texcoord).rgb;                 // NW
+	vec3 ref2 = TEXTURE(TEX, pt * vec2(-o.y,  o.x) + texcoord).rgb;   // NE
+	vec3 ref3 = TEXTURE(TEX, pt * vec2( o.y, -o.x) + texcoord).rgb;   // SW
+
+	// Calculate weber ratio
+	vec3 mean = (ori + ref0 + ref1 + ref2 + ref3) * 0.2;
+	vec3 k = abs(ori - mean);
+	k += abs(ref0 - mean);
+	k += abs(ref1 - mean);
+	k += abs(ref2 - mean);
+	k += abs(ref3 - mean);
+
+	k = k * 0.2 / mean;
+
+	// Calculate std. deviation
+	vec3 d0 = ref0 - ori;
+	vec3 d1 = ref1 - ori;
+	vec3 d2 = ref2 - ori;
+	vec3 d3 = ref3 - ori;
+	vec3 sd = d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+
+	sd = sqrt(sd * 0.25);
+
+	// Generate final output
+	vec3 outColor = (ref0 + ref1 + ref2 + ref3) * 0.25;
+
+	// Generate a binary banding map, 1.0 per channel where it is flagged
+	vec3 banding_map = vec3(1.0);
+#if ENABLE_WEBER
+	banding_map *= vec3(lessThanEqual(k, vec3(t2 * float(ITERATIONS))));
+#endif
+#if ENABLE_SDEVIATION
+	banding_map *= vec3(lessThanEqual(sd, vec3(t1 * float(ITERATIONS))));
+#endif
+
+	/*------------------------.
+	| :: Ordered Dithering :: |
+	'------------------------*/
+	//Calculate grid position
+	float grid_position = fract(dot(texcoord, (targetPixels * vec2(1.0 / 16.0, 10.0 / 36.0)) + 0.25));
+
+	//Calculate how big the shift should be
+	float dither_shift = 0.25 * (1.0 / (pow(2.0, BUFFER_COLOR_BIT_DEPTH) - 1.0));
+
+	//Shift the individual colors differently, thus making it even harder to see the dithering pattern
+	vec3 dither_shift_RGB = vec3(dither_shift, -dither_shift, dither_shift); //subpixel dithering
+
+	//modify shift acording to grid position.
+	dither_shift_RGB = mix(2.0 * dither_shift_RGB, -2.0 * dither_shift_RGB, grid_position); //shift acording to grid position.
+
+	// per-channel select, as HLSL's bool3 ? float3 : float3
+	FRAGCOLOR = vec4(mix(ori, outColor + dither_shift_RGB, banding_map), 1.0);
+}

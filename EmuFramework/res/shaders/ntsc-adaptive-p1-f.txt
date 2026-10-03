@@ -1,0 +1,130 @@
+// NTSC-Adaptive-Lite  -  Faster for 2-Phase games (only 15 taps!)
+// based on Themaister's NTSC shader
+
+// Ported to EmuFramework's shader format: pass 2 of 2 (PS_NTSC_ADAPTIVE_P1),
+// the luma/chroma low-pass filters, at display resolution. TEX is pass 1's
+// output (4x the source width), linearly filtered; one_x steps one of its
+// pixels (srcPixels here is pass 1's size, the original's BufferWidth), and the
+// 2/3-phase decision uses the source width (origPixels.x). NTSC_QUALITY is
+// set by the engine; other options at their defaults (ntsc_phase auto,
+// ntsc_scale 1, chroma_scale 1, linearize off). GLSL ES 1.00 has no constant
+// arrays, so the filters are unrolled with their coefficients inline; the
+// 3-phase path reads luma and chroma with one lookup since chroma_scale is 1
+// there. Pass 1 packs YIQ into RGBA8; decodeYIQ() unpacks it.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+uniform vec2 origPixels;
+
+#define ntsc_scale 1.0
+#define chroma_scale 1.0
+
+// Pass 1 stores YIQ, which runs outside [0,1], in an RGBA8 target: Y as 16
+// bits over [Y_MIN, Y_MIN + Y_RANGE] (R high byte, G low byte), I in B and Q
+// in A as 8 bits each, scaled to the worst case of the preset (found over the
+// RGB cube and all carrier phases) with 0 on an exact code so grey stays
+// grey. Decoding is linear in the stored channels, so pass 2's bilinear
+// lookups still interpolate the signal itself.
+#define Y_MIN -1.0
+#define Y_RANGE 3.0
+// S-Video: |I| <= 1.19, |Q| <= 1.05; composite: I in [-1.89, 1.53],
+// Q in [-1.63, 1.46]; RF: I in [-2.59, 2.41], Q in [-2.39, 2.00]
+#define I_MAX (NTSC_QUALITY < 0.5 ? 1.2 : (NTSC_QUALITY < 1.5 ? 1.9 : 2.6))
+#define Q_MAX (NTSC_QUALITY < 0.5 ? 1.05 : (NTSC_QUALITY < 1.5 ? 1.65 : 2.4))
+
+vec2 one_x;
+
+vec3 decodeYIQ(vec4 c)
+{
+	return vec3(Y_MIN + Y_RANGE * (c.r * 256.0 + c.g) * (1.0 / 257.0),
+		(c.b * 255.0 - 128.0) * (I_MAX / 127.0),
+		(c.a * 255.0 - 128.0) * (Q_MAX / 127.0));
+}
+
+vec3 yiqAt(float offset)
+{
+	return decodeYIQ(TEXTURE(TEX, texUVOut + vec2(offset * one_x.x, 0.0)));
+}
+
+// Luma and chroma at their own spacing
+vec3 fetch_offset(float offset)
+{
+	return vec3(yiqAt(offset).x,
+		decodeYIQ(TEXTURE(TEX, texUVOut + vec2(offset * one_x.y, 0.0))).yz);
+}
+
+vec3 yiq2rgb(vec3 yiq)
+{
+	return vec3(dot(vec3(1.0, 0.956, 0.6210), yiq),
+		dot(vec3(1.0, -0.2720, -0.6474), yiq),
+		dot(vec3(1.0, -1.1060, 1.7046), yiq));
+}
+
+void main()
+{
+	float res = ntsc_scale;
+	float OriginalSize = origPixels.x;
+	vec3 signal = vec3(0.0);
+	float phase = (OriginalSize > 300.0) ? 2.0 : 3.0;
+
+	float chromaScale = phase > 2.5 ? min(chroma_scale, 2.2) : chroma_scale / 2.0;
+	one_x = (1.0 / srcPixels.x / res) * vec2(1.0, 1.0 / chromaScale);
+
+	if(phase < 2.5)
+	{
+		signal += (fetch_offset(-15.0) + fetch_offset(15.0)) * vec3(0.00134372867555492, 0.00406084767413046, 0.00406084767413046);
+		signal += (fetch_offset(-14.0) + fetch_offset(14.0)) * vec3(0.00294231678339247, 0.00578573638571078, 0.00578573638571078);
+		signal += (fetch_offset(-13.0) + fetch_offset(13.0)) * vec3(0.00399617683765551, 0.00804447474387669, 0.00804447474387669);
+		signal += (fetch_offset(-12.0) + fetch_offset(12.0)) * vec3(0.00303632635732925, 0.0109152541019797, 0.0109152541019797);
+		signal += (fetch_offset(-11.0) + fetch_offset(11.0)) * vec3(-0.00110556727614119, 0.0144533032717188, 0.0144533032717188);
+		signal += (fetch_offset(-10.0) + fetch_offset(10.0)) * vec3(-0.00839970341605087, 0.0186765858322351, 0.0186765858322351);
+		signal += (fetch_offset(-9.0) + fetch_offset(9.0)) * vec3(-0.0169515379999301, 0.0235518468184291, 0.0235518468184291);
+		signal += (fetch_offset(-8.0) + fetch_offset(8.0)) * vec3(-0.0229874881474188, 0.0289834149989225, 0.0289834149989225);
+		signal += (fetch_offset(-7.0) + fetch_offset(7.0)) * vec3(-0.0217113019865528, 0.034807373222651, 0.034807373222651);
+		signal += (fetch_offset(-6.0) + fetch_offset(6.0)) * vec3(-0.00889151239892142, 0.0407934139180355, 0.0407934139180355);
+		signal += (fetch_offset(-5.0) + fetch_offset(5.0)) * vec3(0.0173269874254282, 0.0466558344725586, 0.0466558344725586);
+		signal += (fetch_offset(-4.0) + fetch_offset(4.0)) * vec3(0.0550969075027442, 0.0520737649339226, 0.0520737649339226);
+		signal += (fetch_offset(-3.0) + fetch_offset(3.0)) * vec3(0.098655909675851, 0.0567190701585739, 0.0567190701585739);
+		signal += (fetch_offset(-2.0) + fetch_offset(2.0)) * vec3(0.139487291941771, 0.0602887575746322, 0.0602887575746322);
+		signal += (fetch_offset(-1.0) + fetch_offset(1.0)) * vec3(0.168591277052964, 0.0625375226221969, 0.0625375226221969);
+		signal += yiqAt(0.0) * vec3(0.17914037794465, 0.0633055985408521, 0.0633055985408521);
+	}
+	else
+	{
+		signal += (yiqAt(-24.0) + yiqAt(24.0)) * vec3(-0.0000120203033684164, -0.000135741056915795, -0.000135741056915795);
+		signal += (yiqAt(-23.0) + yiqAt(23.0)) * vec3(-0.0000221465589348544, -0.000568115749081878, -0.000568115749081878);
+		signal += (yiqAt(-22.0) + yiqAt(22.0)) * vec3(-0.0000131553320142694, -0.00130605691082327, -0.00130605691082327);
+		signal += (yiqAt(-21.0) + yiqAt(21.0)) * vec3(-0.0000120203033684164, -0.00231369942971182, -0.00231369942971182);
+		signal += (yiqAt(-20.0) + yiqAt(20.0)) * vec3(-0.0000499802614018372, -0.00350569685928248, -0.00350569685928248);
+		signal += (yiqAt(-19.0) + yiqAt(19.0)) * vec3(-0.000113942875690297, -0.00474731062446688, -0.00474731062446688);
+		signal += (yiqAt(-18.0) + yiqAt(18.0)) * vec3(-0.000122153082899506, -0.00585980203774502, -0.00585980203774502);
+		signal += (yiqAt(-17.0) + yiqAt(17.0)) * vec3(-5.61214e-06, -0.00663114046295865, -0.00663114046295865);
+		signal += (yiqAt(-16.0) + yiqAt(16.0)) * vec3(0.000170520303591422, -0.00683148404964774, -0.00683148404964774);
+		signal += (yiqAt(-15.0) + yiqAt(15.0)) * vec3(0.000237204986579451, -0.00623234997205773, -0.00623234997205773);
+		signal += (yiqAt(-14.0) + yiqAt(14.0)) * vec3(0.000169644281482376, -0.00462792764511295, -0.00462792764511295);
+		signal += (yiqAt(-13.0) + yiqAt(13.0)) * vec3(0.000285695210375719, -0.00185665431957684, -0.00185665431957684);
+		signal += (yiqAt(-12.0) + yiqAt(12.0)) * vec3(0.000984598849305758, 0.00217899013894782, 0.00217899013894782);
+		signal += (yiqAt(-11.0) + yiqAt(11.0)) * vec3(0.0020187339488074, 0.00749647783836479, 0.00749647783836479);
+		signal += (yiqAt(-10.0) + yiqAt(10.0)) * vec3(0.00200232553469184, 0.0140227874371299, 0.0140227874371299);
+		signal += (yiqAt(-9.0) + yiqAt(9.0)) * vec3(-0.000909904964181485, 0.021590863169257, 0.021590863169257);
+		signal += (yiqAt(-8.0) + yiqAt(8.0)) * vec3(-0.00704925890919635, 0.0299437436530477, 0.0299437436530477);
+		signal += (yiqAt(-7.0) + yiqAt(7.0)) * vec3(-0.0132231937269633, 0.0387464461271303, 0.0387464461271303);
+		signal += (yiqAt(-6.0) + yiqAt(6.0)) * vec3(-0.0126072491817548, 0.0476049759842373, 0.0476049759842373);
+		signal += (yiqAt(-5.0) + yiqAt(5.0)) * vec3(0.00246092210875218, 0.0560911497485196, 0.0560911497485196);
+		signal += (yiqAt(-4.0) + yiqAt(4.0)) * vec3(0.0358691302651096, 0.0637713405314321, 0.0637713405314321);
+		signal += (yiqAt(-3.0) + yiqAt(3.0)) * vec3(0.0840185734607569, 0.0702368383153846, 0.0702368383153846);
+		signal += (yiqAt(-2.0) + yiqAt(2.0)) * vec3(0.135566921437963, 0.0751333078160781, 0.0751333078160781);
+		signal += (yiqAt(-1.0) + yiqAt(1.0)) * vec3(0.175265691355518, 0.0781868487834974, 0.0781868487834974);
+		signal += yiqAt(0.0) * vec3(0.190181351796957, 0.0792244191487085, 0.0792244191487085);
+	}
+
+	FRAGCOLOR = vec4(yiq2rgb(signal), 1.0);
+}

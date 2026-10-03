@@ -1,0 +1,46 @@
+// Simple brightness
+//
+// Dolphin post-processing shader (simple-brightness.glsl); the source file
+// has no licence header.
+// Ported to EmuFramework's shader format: Sample() -> TEXTURE(TEX, texUVOut),
+// HLSL types -> GLSL, saturate() -> clamp(). Scales luma (Y of YUV) and
+// leaves chroma alone. The original's default BRIGHTNESS_SCALE of 1.0 does
+// nothing, so this port uses 1.25 (25% brighter). Runs at the source's
+// resolution.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+
+#ifndef BRIGHTNESS_SCALE
+#define BRIGHTNESS_SCALE 1.25
+#endif
+
+void main()
+{
+  vec4 color = TEXTURE(TEX, texUVOut);
+  float brightness_scale = BRIGHTNESS_SCALE;
+
+  // rgb->yuv
+  vec3 yuv;
+  yuv.r = dot(color.rgb, vec3(0.299, 0.587, 0.114));
+  yuv.g = dot(color.rgb, vec3(-0.14713, -0.28886, 0.436));
+  yuv.b = dot(color.rgb, vec3(0.615, -0.51499, -0.10001));
+
+  // apply brightness to y
+  yuv.r = clamp(yuv.r * brightness_scale, 0.0, 1.0);
+
+  // yuv->rgb
+  color.r = dot(yuv, vec3(1.0, 0.0, 1.13983));
+  color.g = dot(yuv, vec3(1.0, -0.39465, -0.58060));
+  color.b = dot(yuv, vec3(1.0, 2.03211, 0.0));
+  color.rgb = clamp(color.rgb, 0.0, 1.0);
+
+  FRAGCOLOR = vec4(color.rgb, 1.0);
+}

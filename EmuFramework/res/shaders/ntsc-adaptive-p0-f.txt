@@ -1,0 +1,106 @@
+// NTSC-Adaptive-Lite  -  Faster for 2-Phase games (only 15 taps!)
+// based on Themaister's NTSC shader
+
+// Ported to EmuFramework's shader format: pass 1 of 2 (PS_NTSC_ADAPTIVE_P0
+// and its vertex shader). Renders at 4x the source width and 1x its height,
+// as libretro's ntsc-adaptive does; pix_no is the position in this target
+// (texUVOut * targetPixels, libretro's meaning; the ReShade port used the
+// screen size) and OriginalSize is the source width. NTSC_QUALITY, set by the
+// engine, is the preset as the original's Quality (quality - 1): 0.0 S-Video,
+// 1.0 composite, 2.0 RF. Other options at their defaults: ntsc_fields off,
+// ntsc_phase auto, ntsc_scale 1, saturation 1, brightness 1.
+// Changes:
+// - The merged second field uses mod(FrameCount, 2) and the first
+//   mod(FrameCount + 1, 2), as in libretro; the ReShade port used FrameCount + 1
+//   for both, which made the merge a no-op.
+// - ntsc_artifacting_rainbow is 0, so the edge detection that only scaled it
+//   (blend = hori * vert * rainbow) is always 0 and is left out.
+// - pix_no.x is reduced modulo the carrier period before multiplying by
+//   CHROMA_MOD_FREQ; same phase, but stays accurate on large targets.
+// - The YIQ output is packed into RGBA8 (see below) instead of an RGBA16F target.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+uniform vec2 targetPixels;
+uniform float frameCount;
+
+#define PI 3.14159265
+#define BRIGHTNESS 1.0
+#define SATURATION 1.0
+// Quality * 0.5 * (res + 1.0) with res = 1
+#define ARTIFACTING NTSC_QUALITY
+#define FRINGING NTSC_QUALITY
+
+// Pass 1 stores YIQ, which runs outside [0,1], in an RGBA8 target: Y as 16
+// bits over [Y_MIN, Y_MIN + Y_RANGE] (R high byte, G low byte), I in B and Q
+// in A as 8 bits each, scaled to the worst case of the preset (found over the
+// RGB cube and all carrier phases) with 0 on an exact code so grey stays
+// grey. Decoding is linear in the stored channels, so pass 2's bilinear
+// lookups still interpolate the signal itself.
+#define Y_MIN -1.0
+#define Y_RANGE 3.0
+// S-Video: |I| <= 1.19, |Q| <= 1.05; composite: I in [-1.89, 1.53],
+// Q in [-1.63, 1.46]; RF: I in [-2.59, 2.41], Q in [-2.39, 2.00]
+#define I_MAX (NTSC_QUALITY < 0.5 ? 1.2 : (NTSC_QUALITY < 1.5 ? 1.9 : 2.6))
+#define Q_MAX (NTSC_QUALITY < 0.5 ? 1.05 : (NTSC_QUALITY < 1.5 ? 1.65 : 2.4))
+
+vec3 rgb2yiq(vec3 col)
+{
+	return vec3(dot(vec3(0.2989, 0.5870, 0.1140), col),
+		dot(vec3(0.5959, -0.2744, -0.3216), col),
+		dot(vec3(0.2115, -0.5229, 0.3114), col));
+}
+
+// Modulate, cross-talk (mix_mat), demodulate
+vec3 ntscSignal(vec3 yiq, float mod_phase)
+{
+	float i_mod = cos(mod_phase);
+	float q_mod = sin(mod_phase);
+	yiq.yz *= vec2(i_mod, q_mod); // Modulate.
+	yiq = vec3(BRIGHTNESS * yiq.x + FRINGING * yiq.y + FRINGING * yiq.z,
+		ARTIFACTING * yiq.x + 2.0 * SATURATION * yiq.y,
+		ARTIFACTING * yiq.x + 2.0 * SATURATION * yiq.z); // Cross-talk.
+	yiq.yz *= vec2(i_mod, q_mod); // Demodulate.
+	return yiq;
+}
+
+float chroma8(float v, float vMax)
+{
+	return clamp(floor(v * (127.0 / vMax) + 128.5), 0.0, 255.0) * (1.0 / 255.0);
+}
+
+void main()
+{
+	vec2 pix_no = texUVOut * targetPixels;
+	float OriginalSize = srcPixels.x;
+	float phase = (OriginalSize > 300.0) ? 2.0 : 3.0;
+	float CHROMA_MOD_FREQ = (phase < 2.5) ? (4.0 * PI / 15.0) : (PI / 3.0);
+	// 15 pixels are 2 carrier periods at 4pi/15, 6 pixels one at pi/3
+	float carrier = mod(pix_no.x, (phase < 2.5) ? 15.0 : 6.0) * CHROMA_MOD_FREQ;
+	float MERGE = (NTSC_QUALITY > 1.5 || phase < 2.5) ? 0.0 : 1.0;
+
+	vec3 yiq = rgb2yiq(TEXTURE(TEX, texUVOut).rgb);
+
+	float chroma_phase = (phase < 2.5) ? PI * (mod(pix_no.y, 2.0) + mod(frameCount + 1.0, 2.0)) :
+		0.6667 * PI * (mod(pix_no.y, 3.0) + mod(frameCount + 1.0, 2.0));
+	vec3 signal = ntscSignal(yiq, chroma_phase + carrier);
+	if(MERGE > 0.5)
+	{
+		float chroma_phase2 = (phase < 2.5) ? PI * (mod(pix_no.y, 2.0) + mod(frameCount, 2.0)) :
+			0.6667 * PI * (mod(pix_no.y, 3.0) + mod(frameCount, 2.0));
+		signal = 0.5 * (signal + ntscSignal(yiq, chroma_phase2 + carrier));
+	}
+
+	float y16 = floor(clamp((signal.x - Y_MIN) / Y_RANGE, 0.0, 1.0) * 65535.0 + 0.5);
+	float yHi = floor(y16 / 256.0);
+	FRAGCOLOR = vec4(yHi, y16 - yHi * 256.0, 0.0, 0.0) * (1.0 / 255.0)
+		+ vec4(0.0, 0.0, chroma8(signal.y, I_MAX), chroma8(signal.z, Q_MAX));
+}

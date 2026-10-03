@@ -1,0 +1,35 @@
+// Simple sharpen
+//
+// Dolphin post-processing shader (simple-sharpen.glsl); the source file has
+// no licence header.
+// Ported to EmuFramework's shader format: GetInvResolution() ->
+// 1.0/srcPixels, SampleLocation() -> TEXTURE(TEX, ...), saturate() ->
+// clamp(). A 5-tap (cross) unsharp kernel: 5x centre minus the 4 edge
+// neighbours. Runs at the source's resolution, so the kernel works on
+// whole source pixels.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+void main()
+{
+  vec2 uv = texUVOut;
+  vec2 ts = 1.0 / srcPixels;
+
+  vec4 sum = vec4(0.0, 0.0, 0.0, 0.0);
+  sum += TEXTURE(TEX, uv + vec2(-1.0, 0.0) * ts) * -1.0;
+  sum += TEXTURE(TEX, uv + vec2(0.0, -1.0) * ts) * -1.0;
+  sum += TEXTURE(TEX, uv) * 5.0;
+  sum += TEXTURE(TEX, uv + vec2(0.0, 1.0) * ts) * -1.0;
+  sum += TEXTURE(TEX, uv + vec2(1.0, 0.0) * ts) * -1.0;
+
+  FRAGCOLOR = vec4(clamp(sum.rgb, 0.0, 1.0), 1.0);
+}

@@ -22,6 +22,8 @@
 #endif
 #ifndef IG_USE_MODULE_STD
 #include <string_view>
+#include <span>
+#include <array>
 #endif
 
 namespace EmuEx
@@ -61,13 +63,45 @@ enum class ImageEffectId: uint8_t
 	QUILEZ = 27,
 	ZFAST_LCD = 28,
 	LCD1X = 29,
-	BLOOM = 30
+	BLOOM = 30,
+	CRT_LOTTES_FLAT_BLOOM = 31,
+	CRT_HYLLIAN = 32,
+	DDT = 33,
+	XBR_LV2 = 34,
+	PIXELLATE = 35,
+	SCANLINES_DOLPHIN = 36,
+	CALIBRATOR = 37,
+	BRIGHTNESS = 38,
+	GAMMA = 39,
+	SHARPEN = 40,
+	FLIP_HORIZONTAL = 41,
+	CRT_LOTTES_2018 = 42,
+	CRT_NEWPIXIE = 43,
+	CRT_NEWPIXIE_FRAME = 44,
+	DALTONIZE_PROTANOPIA = 45,
+	DALTONIZE_DEUTERANOPIA = 46,
+	DALTONIZE_TRITANOPIA = 47,
+	DEBAND = 48,
+	FILM_GRAIN = 49,
+	LUT_TRINITRON_RGB = 50,
+	LUT_TRINITRON_COMPOSITE = 51,
+	SCANLINES_ABS = 52,
+	FXAA = 53,
+	SUPER_XBR = 54,
+	BICUBIC = 55,
+	CATMULL_ROM = 56,
+	B_SPLINE = 57,
+	HERMITE = 58,
+	NTSC_SVIDEO = 59,
+	NTSC_COMPOSITE = 60,
+	NTSC_RF = 61
 };
 
 class VideoImageEffect
 {
 public:
 	using Id = ImageEffectId;
+	static constexpr int maxPasses = 5;
 
 	struct EffectDesc
 	{
@@ -85,45 +119,87 @@ public:
 		// and moire. Effects that genuinely multiply pixel count (hq2x,
 		// Scale2x, the prescalers) keep their integer scale.
 		bool scaleToDisplay{};
+		// The rest only matter to a pass of a multi-pass effect.
+		// A later pass samples this one's output with linear filtering
+		// instead of nearest.
+		bool linearOutput{};
+		// Keep the previous frame's output around, readable as FEEDBACK.
+		bool feedback{};
+		// An image under shaders/ the pass reads as IMAGE (a colour lookup
+		// table, a bezel).
+		const char *imageFilename{};
 	};
 
-	constexpr	VideoImageEffect() = default;
+	// The passes of one effect, run in order. Each pass reads the previous
+	// one's output as TEX; `scale` is relative to that input. Every pass can
+	// also read the original frame (ORIG) and the output of any earlier pass
+	// (PASS0, PASS1, ...).
+	struct ChainDesc
+	{
+		std::span<const EffectDesc> passes;
+	};
+
+	constexpr VideoImageEffect() = default;
 	VideoImageEffect(Gfx::Renderer &r, Id effect, PixelFormat, Gfx::ColorSpace, Gfx::TextureSamplerConfig, WSize size);
 	void setImageSize(Gfx::Renderer &r, WSize size, WSize displaySize, Gfx::TextureSamplerConfig);
 	void setFormat(Gfx::Renderer &r, PixelFormat, Gfx::ColorSpace, Gfx::TextureSamplerConfig);
 	void setSampler(Gfx::TextureSamplerConfig);
-	Gfx::Program &program();
+	// Output of the last pass
 	Gfx::Texture &renderTarget();
-	void drawRenderTarget(Gfx::RendererCommands &, Gfx::TextureSpan);
+	void draw(Gfx::RendererCommands &, Gfx::TextureSpan src);
 	constexpr PixelFormat imageFormat() const { return format; }
-	operator bool() const { return (bool)prog; }
+	operator bool() const { return passCount && (bool)passes[passCount - 1].prog; }
 
 private:
+	struct Pass
+	{
+		Gfx::Program prog;
+		// [1] is only made for a feedback pass: the two swap every frame
+		Gfx::Texture target[2];
+		Gfx::Texture image;
+		int srcTexelDeltaU{-1};
+		int srcTexelHalfDeltaU{-1};
+		int srcPixelsU{-1};
+		// Size of the target being rasterised into
+		int targetPixelsU{-1};
+		int origPixelsU{-1};
+		int frameCountU{-1};
+		int passPixelsU[maxPasses]{-1, -1, -1, -1, -1};
+		WSize scale{};
+		WSize inputSize{1, 1};
+		WSize targetSize{};
+		bool scaleToDisplay{};
+		bool linearOutput{};
+		bool feedback{};
+		bool clearHistory{};
+		bool usesOrig{};
+		bool usesFeedback{};
+		bool usesImage{};
+		uint8_t passInputs{}; // bit n set: reads PASSn
+		uint8_t current{};
+
+		Gfx::Texture &output() { return target[current]; }
+	};
+
 	Gfx::ITexQuads quad;
-	Gfx::Texture renderTarget_;
-	Gfx::Program prog;
-	int srcTexelDeltaU{};
-	int srcTexelHalfDeltaU{};
-	int srcPixelsU{};
-	// Size of the target being rasterised into. Only meaningful for an effect
-	// that follows the display, which is the only kind that asks for it.
-	int targetPixelsU{};
-	WSize renderTargetScale{};
-	WSize renderTargetImgSize{};
+	std::array<Pass, maxPasses> passes{};
+	int passCount{};
 	WSize inputImgSize{1, 1};
 	// Size of the area the result is drawn in, in texture orientation; zero
 	// until the layer has been placed, which is why the integer scale stays
 	// the fallback.
 	WSize displayImgSize{};
-	bool scaleToDisplay{};
+	uint32_t frameCount{};
 	PixelFormat format;
 	Gfx::ColorSpace colorSpace{Gfx::ColorSpace::LINEAR};
+	Gfx::TextureSamplerConfig outputSamplerConf{};
 
-	WSize targetImgSize() const;
-	void initRenderTargetTexture(Gfx::Renderer &r, Gfx::TextureSamplerConfig);
-	void updateProgramUniforms(Gfx::Renderer &r);
-	void compile(Gfx::Renderer &r, EffectDesc desc, Gfx::TextureSamplerConfig);
-	void compileEffect(Gfx::Renderer &r, EffectDesc desc, bool useFallback);
+	bool followsDisplay() const;
+	void updateSizes();
+	void initRenderTargets(Gfx::Renderer &r);
+	void updateProgramUniforms(Pass &);
+	void compile(Gfx::Renderer &r, ChainDesc desc);
+	void compileEffect(Gfx::Renderer &r, Pass &, EffectDesc desc, bool useFallback, int passIdx);
 };
 
 }

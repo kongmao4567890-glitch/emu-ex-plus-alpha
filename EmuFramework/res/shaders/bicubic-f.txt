@@ -1,0 +1,97 @@
+/*
+   Bicubic multipass Shader
+
+   Copyright (C) 2011-2022 Hyllian - sergiogdb@gmail.com
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+   THE SOFTWARE.
+
+*/
+
+/* Ported to EmuFramework's shader format from ReShade's interpolation/bicubic.fx.
+ * The original filters along X into a screen-sized buffer, then along Y; this
+ * is one pass at display resolution over the same 4x4 source neighbourhood
+ * with the same separable weights, so the result is the same (except that the
+ * original's 8-bit intermediate buffer clamped the horizontal result's
+ * overshoot before the vertical filter). B and C come from the BICUBIC_B /
+ * BICUBIC_C defines the engine passes (Mitchell-Netravali 1/3, 1/3 if unset;
+ * Catmull-Rom 0, 0.5; B-Spline 1, 0; Hermite 0, 0). B_PRESCALE is 1 and
+ * anti-ringing is off, as by default. NormalizedNativePixelSize is
+ * 1.0 / srcPixels. The float4x4 weight matrix (row-major in HLSL) is written
+ * out as one dot product per tap.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+#ifndef BICUBIC_B
+#define BICUBIC_B (1.0/3.0)
+#endif
+#ifndef BICUBIC_C
+#define BICUBIC_C (1.0/3.0)
+#endif
+
+// Weights of the taps at -1, 0, 1 and 2 for fractional position fp
+vec4 bicubicWeights(float fp)
+{
+	const float bf = BICUBIC_B;
+	const float cf = BICUBIC_C;
+	vec4 t = vec4(fp*fp*fp, fp*fp, fp, 1.0);
+	return vec4(
+		dot(vec4(           (-bf - 6.0*cf)/6.0,         (3.0*bf + 12.0*cf)/6.0, (-3.0*bf - 6.0*cf)/6.0,             bf/6.0), t),
+		dot(vec4( (12.0 - 9.0*bf - 6.0*cf)/6.0, (-18.0 + 12.0*bf + 6.0*cf)/6.0,                    0.0, (6.0 - 2.0*bf)/6.0), t),
+		dot(vec4(-(12.0 - 9.0*bf - 6.0*cf)/6.0, (18.0 - 15.0*bf - 12.0*cf)/6.0,  (3.0*bf + 6.0*cf)/6.0,             bf/6.0), t),
+		dot(vec4(            (bf + 6.0*cf)/6.0,                            -cf,                    0.0,                0.0), t));
+}
+
+// Horizontal pass of the original for the source row at tc
+vec3 bicubicRow(vec2 tc, vec2 ps, vec4 w)
+{
+	vec3 C0 = TEXTURE(TEX, tc + ps*vec2(-1.0, 0.0)).rgb;
+	vec3 C1 = TEXTURE(TEX, tc + ps*vec2( 0.0, 0.0)).rgb;
+	vec3 C2 = TEXTURE(TEX, tc + ps*vec2( 1.0, 0.0)).rgb;
+	vec3 C3 = TEXTURE(TEX, tc + ps*vec2( 2.0, 0.0)).rgb;
+	return w.x*C0 + w.y*C1 + w.z*C2 + w.w*C3;
+}
+
+void main()
+{
+	// Both dimensions are unfiltered, so it looks for lores pixels.
+	vec2 ps  = 1.0 / srcPixels;
+	vec2 pos = texUVOut * srcPixels - vec2(0.5, 0.5);
+	vec2 tc  = (floor(pos) + vec2(0.5)) * ps;
+	vec2 fp  = fract(pos);
+
+	vec4 wx = bicubicWeights(fp.x);
+	vec4 wy = bicubicWeights(fp.y);
+
+	vec3 color =
+		wy.x * bicubicRow(tc + ps*vec2(0.0, -1.0), ps, wx) +
+		wy.y * bicubicRow(tc + ps*vec2(0.0,  0.0), ps, wx) +
+		wy.z * bicubicRow(tc + ps*vec2(0.0,  1.0), ps, wx) +
+		wy.w * bicubicRow(tc + ps*vec2(0.0,  2.0), ps, wx);
+
+	FRAGCOLOR = vec4(color, 1.0);
+}

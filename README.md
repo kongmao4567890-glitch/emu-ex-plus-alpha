@@ -52,6 +52,25 @@ Dot Clear 在三倍整数中间纹理上合并色彩调整和圆点渲染，再�
 Dot Clear 保留作者的商业使用限制，来源和适配说明见 [第三方说明](EmuFramework/doc/dot-clear.md)。
 这次实现不包含导入 DuckStation / ReShade / Slang 滤镜包的功能。
 
+#### 第二批滤镜（Dolphin / ReShade / 简易滤镜包）
+
+滤镜引擎支持**多遍渲染**：一个效果可以由最多 5 遍组成，每遍有自己的中间纹理和尺寸，
+并能读取原始画面、之前任一遍的输出、本遍上一帧的输出（余晖 / 累积）以及随附的图片（色彩查找表、电视边框），
+还提供帧计数（逐帧变化的噪点、滚动扫描线）。附件中的滤镜据此移植为内置效果：
+
+- **CRT Lottes（平面 / 辉光）**：Lottes 扫描线 + 荫罩 + 辉光，但不弯曲屏幕。
+- **CRT Lottes 2018**、**CRT Hyllian**、**CRT NewPixie（余晖 / 重影）**、**CRT NewPixie（带电视边框）**。
+- **Super-xBR（超分辨率）**（4 遍：对角 → 正交 → 去模糊 → Jinc2 缩放到屏幕）、**xBR-lv2（任意倍率）**、**DDT（三角插值）**、
+  **FXAA（快速抗锯齿）**、**双三次**（Mitchell / Catmull-Rom / B-Spline / Hermite）、**Pixellate（均匀像素）**。
+- **NTSC**（S 端子 / 复合视频 / 射频 RF，2 遍：4 倍横向分辨率调制解调 → 亮度 / 色度低通）。
+- **扫描线（Dolphin）**、**扫描线（正弦）**。
+- 色彩类：**Trinitron 色彩**（RGB / 复合视频两张查找表）、**色彩校准（YIQ）**、**增亮**、**Gamma 提亮暗部**、**锐化**、
+  **去色带（Deband）**、**胶片颗粒**、**色盲辅助**（红 / 绿 / 蓝色弱）、**水平翻转**。
+
+ReShade 的 DisplayDepth（需要游戏深度缓冲）和 UIMask（需要按游戏绘制的界面遮罩）在模拟器里没有对应的输入，未移植；
+LUT.fx 自带的 `lut.png` 是恒等表（套上不改变画面），由带两张 Trinitron 查找表的 multi-LUT 代替。
+各滤镜的原作者与许可见对应着色器文件开头的注释。
+
 构建产物请使用[本仓库的 Actions](https://github.com/kongmao4567890-glitch/emu-ex-plus-alpha/actions/workflows/build.yml)
 或[预发布下载](https://github.com/kongmao4567890-glitch/emu-ex-plus-alpha/releases/tag/Pre-release)。
 
