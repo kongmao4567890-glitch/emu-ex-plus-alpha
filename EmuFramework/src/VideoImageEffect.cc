@@ -69,6 +69,20 @@ constexpr VideoImageEffect::EffectDesc crtGeomDesc{"crt-geom-v.txt", "crt-geom-f
 constexpr VideoImageEffect::EffectDesc crtGeomCurvedDesc{"crt-geom-v.txt", "crt-geom-f.txt", {3, 3}, false,
 	"#define CURVATURE 1.0\n", true};
 
+// From the DraStic / PPSSPP shader pack. All of them work per screen pixel --
+// soft dots, LCD grids, edge-directed smoothing evaluated at sub-texel offsets
+// -- so they follow the display rather than a fixed multiple of the source.
+constexpr VideoImageEffect::EffectDesc dotDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc dotDiagonalDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_DIAGONAL\n", true};
+constexpr VideoImageEffect::EffectDesc dotCrossDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_CROSS\n", true};
+constexpr VideoImageEffect::EffectDesc hq4xSmoothDesc{"filter-v.txt", "hq4x-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc cartoonDesc{"filter-v.txt", "cartoon-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc aaDesc{"filter-v.txt", "aa-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc quilezDesc{"filter-v.txt", "quilez-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc zfastLcdDesc{"filter-v.txt", "zfast-lcd-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc lcd1xDesc{"filter-v.txt", "lcd1x-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc bloomDesc{"filter-v.txt", "bloom-f.txt", {3, 3}, false, {}, true};
+
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
 
 static constexpr const char *effectName(ImageEffectId id)
@@ -96,6 +110,16 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::NATURAL_VISION: return "Natural Vision";
 		case ImageEffectId::CRT_GEOM: return "CRT-Geom";
 		case ImageEffectId::CRT_GEOM_CURVED: return "CRT-Geom Curved";
+		case ImageEffectId::DOT: return "Dot";
+		case ImageEffectId::DOT_DIAGONAL: return "Dot Diagonal";
+		case ImageEffectId::DOT_CROSS: return "Dot Cross";
+		case ImageEffectId::HQ4X_SMOOTH: return "4xHQ";
+		case ImageEffectId::CARTOON: return "Cartoon";
+		case ImageEffectId::AA: return "AA 4.0";
+		case ImageEffectId::QUILEZ: return "Quilez";
+		case ImageEffectId::ZFAST_LCD: return "zfast LCD";
+		case ImageEffectId::LCD1X: return "LCD1x";
+		case ImageEffectId::BLOOM: return "Bloom";
 	}
 	return nullptr;
 }
@@ -125,6 +149,16 @@ static constexpr VideoImageEffect::EffectDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::NATURAL_VISION: return naturalVisionDesc;
 		case ImageEffectId::CRT_GEOM: return crtGeomDesc;
 		case ImageEffectId::CRT_GEOM_CURVED: return crtGeomCurvedDesc;
+		case ImageEffectId::DOT: return dotDesc;
+		case ImageEffectId::DOT_DIAGONAL: return dotDiagonalDesc;
+		case ImageEffectId::DOT_CROSS: return dotCrossDesc;
+		case ImageEffectId::HQ4X_SMOOTH: return hq4xSmoothDesc;
+		case ImageEffectId::CARTOON: return cartoonDesc;
+		case ImageEffectId::AA: return aaDesc;
+		case ImageEffectId::QUILEZ: return quilezDesc;
+		case ImageEffectId::ZFAST_LCD: return zfastLcdDesc;
+		case ImageEffectId::LCD1X: return lcd1xDesc;
+		case ImageEffectId::BLOOM: return bloomDesc;
 	}
 	return {};
 }

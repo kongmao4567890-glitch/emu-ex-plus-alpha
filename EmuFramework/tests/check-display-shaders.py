@@ -70,7 +70,11 @@ FILTERS = [('sharp-bilinear-f.txt', '', 3), ('crt-scanlines-f.txt', '', 3),
            ('crt-lottes-f.txt', '', 3), ('crt-lottes-f.txt', '#define CRT_LOTTES_FAST\n', 3),
            ('dot-clear-f.txt', '', 3),
            ('aperture-grille-f.txt', '', 3), ('slot-mask-f.txt', '', 3), ('lcd-grid-f.txt', '', 4),
-           ('pixel-grid-f.txt', '', 3), ('composite-f.txt', '', 3)]
+           ('pixel-grid-f.txt', '', 3), ('composite-f.txt', '', 3),
+           ('dot-f.txt', '', 3), ('dot-f.txt', '#define DOT_DIAGONAL\n', 3),
+           ('dot-f.txt', '#define DOT_CROSS\n', 3), ('hq4x-f.txt', '', 3), ('cartoon-f.txt', '', 3),
+           ('aa-f.txt', '', 3), ('quilez-f.txt', '', 3), ('zfast-lcd-f.txt', '', 3),
+           ('lcd1x-f.txt', '', 3), ('bloom-f.txt', '', 3)]
 
 
 def checked(obj, getter, logger, flag):
@@ -189,6 +193,10 @@ def run(version):
             texture_image(0x0DE1, 0, 0x1908, size, size, 0, 0x1908, 0x1401, pixels)
             uniform2f(uniform_location(prog, b'srcPixels'), size, size)
             extent = size * scale
+            # display-following effects size their edges from the target
+            target_loc = uniform_location(prog, b'targetPixels')
+            if target_loc >= 0:
+                uniform2f(target_loc, extent, extent)
             viewport(0, 0, extent, extent)
             draw(0x0005, 0, 4)
             output = (C.c_ubyte * (extent * extent * 4))()

@@ -1,0 +1,54 @@
+/* AA shader 4.o
+ *
+ * Copyright (C) 2005 guest(r) - guest.r@gmail.com
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation; either version 2 of the License, or (at your option)
+ * any later version.
+ *
+ * As bundled with DraStic (AA.dsd); the original is in
+ * libretro/common-shaders, anti-aliasing/shaders/aa-shader-4.o.cg. Ported to
+ * EmuFramework's shader format: the half-texel neighbour offsets from the
+ * original vertex shader are computed here, u_texture_size.xy ->
+ * 1.0 / srcPixels, u_texture/texture2D -> TEX/TEXTURE. Each pixel is blended
+ * with the neighbours along the direction that changes least, which rounds
+ * off stair-stepped edges.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+void main()
+{
+    vec2 half_texel = 0.5 / srcPixels;
+    vec2 dg1 = vec2(half_texel.x, half_texel.y);
+    vec2 dg2 = vec2(-half_texel.x, half_texel.y);
+    vec2 dx = vec2(half_texel.x, 0.0);
+    vec2 dy = vec2(0.0, half_texel.y);
+    vec2 uv = texUVOut;
+
+    vec3 c00 = TEXTURE(TEX, uv - dg1).xyz;
+    vec3 c10 = TEXTURE(TEX, uv - dy).xyz;
+    vec3 c20 = TEXTURE(TEX, uv + dg2).xyz;
+    vec3 c01 = TEXTURE(TEX, uv - dx).xyz;
+    vec3 c11 = TEXTURE(TEX, uv).xyz;
+    vec3 c21 = TEXTURE(TEX, uv + dx).xyz;
+    vec3 c02 = TEXTURE(TEX, uv - dg2).xyz;
+    vec3 c12 = TEXTURE(TEX, uv + dy).xyz;
+    vec3 c22 = TEXTURE(TEX, uv + dg1).xyz;
+    vec3 dt = vec3(1.0, 1.0, 1.0);
+    float d1 = 1.0 / (dot(abs(c00 - c22), dt) + 0.0001);
+    float d2 = 1.0 / (dot(abs(c20 - c02), dt) + 0.0001);
+    float hl = 1.0 / (dot(abs(c01 - c21), dt) + 0.0001);
+    float vl = 1.0 / (dot(abs(c10 - c12), dt) + 0.0001);
+    FRAGCOLOR = vec4(0.3333 * ((vl * (c10 + c12) + hl * (c01 + c21) + d2 * (c20 + c02) + d1 * (c00 + c22))
+        / (hl + vl + d1 + d2) + c11), 1.0);
+}

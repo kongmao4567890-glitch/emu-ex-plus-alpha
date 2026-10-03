@@ -1,0 +1,44 @@
+/* Bloom
+ *
+ * As bundled with PPSSPP (bloom.fsh) and DraStic (bloom.dsd), GPL-2.0-or-later.
+ * Ported to EmuFramework's shader format: sampler0/texture2D -> TEX/TEXTURE.
+ * The original steps 0.004 of the texture per tap, which is about one pixel
+ * of a 256-wide image; here the step is exactly one source pixel so the glow
+ * has the same reach on every system.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+
+const float amount = 0.60; // suitable range = 0.00 - 1.00
+const float power = 0.5;   // suitable range = 0.0 - 1.0
+
+void main()
+{
+    vec2 texel = 1.0 / srcPixels;
+    vec3 color = TEXTURE(TEX, texUVOut).xyz;
+    vec3 sum = vec3(0.0);
+    for(int i = -3; i < 3; i++)
+    {
+        sum += TEXTURE(TEX, texUVOut + vec2(-1.0, float(i)) * texel).xyz * amount;
+        sum += TEXTURE(TEX, texUVOut + vec2( 0.0, float(i)) * texel).xyz * amount;
+        sum += TEXTURE(TEX, texUVOut + vec2( 1.0, float(i)) * texel).xyz * amount;
+    }
+
+    vec3 bloom;
+    if(color.r < 0.3 && color.g < 0.3 && color.b < 0.3)
+        bloom = sum * sum * 0.012 + color;
+    else if(color.r < 0.5 && color.g < 0.5 && color.b < 0.5)
+        bloom = sum * sum * 0.009 + color;
+    else
+        bloom = sum * sum * 0.0075 + color;
+
+    FRAGCOLOR = vec4(mix(color, bloom, power), 1.0);
+}

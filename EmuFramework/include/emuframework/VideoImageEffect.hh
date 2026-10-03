@@ -51,7 +51,17 @@ enum class ImageEffectId: uint8_t
 	SABR = 17,
 	NATURAL_VISION = 18,
 	CRT_GEOM = 19,
-	CRT_GEOM_CURVED = 20
+	CRT_GEOM_CURVED = 20,
+	DOT = 21,
+	DOT_DIAGONAL = 22,
+	DOT_CROSS = 23,
+	HQ4X_SMOOTH = 24,
+	CARTOON = 25,
+	AA = 26,
+	QUILEZ = 27,
+	ZFAST_LCD = 28,
+	LCD1X = 29,
+	BLOOM = 30
 };
 
 class VideoImageEffect
