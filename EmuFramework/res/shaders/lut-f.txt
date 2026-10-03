@@ -1,0 +1,51 @@
+//    Multi-LUT Shader
+
+//    A simple shader that can load 2 LUTs.
+//    Can turn LUT off too.
+
+/* Ported to EmuFramework's shader format from ReShade's misc/multi-LUT.fx
+ * (RSRetroArch). The LUT selector is gone: the engine binds one LUT as IMAGE
+ * (lut-trinitron-rgb.png = grade-rgb.png, RGB Trinitron colours, or
+ * lut-trinitron-composite.png = grade-composite.png, composite Trinitron
+ * colours), 1024x32, 32 tiles of 32x32, linearly filtered. LUT_Size is 32.
+ * The original divides by blue2 - blue1, which is 0 when blue * 31 is a whole
+ * number (pure black or full blue) and gives NaN; the mix factor is 0 there,
+ * as both taps are the same texel. Runs at the source's resolution.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform sampler2D IMAGE;
+
+// This shouldn't be necessary but it seems some undefined values can
+// creep in and each GPU vendor handles that differently. This keeps
+// all values within a safe range
+vec4 mixfix(vec4 a, vec4 b, float c)
+{
+	return (a.z < 1.0) ? mix(a, b, c) : a;
+}
+
+void main()
+{
+	vec4 imgColor = TEXTURE(TEX, texUVOut);
+
+	const float LUT_Size = 32.0;
+	float red = (imgColor.r * (LUT_Size - 1.0) + 0.4999) / (LUT_Size * LUT_Size);
+	float green = (imgColor.g * (LUT_Size - 1.0) + 0.4999) / LUT_Size;
+	float blue1 = (floor(imgColor.b * (LUT_Size - 1.0)) / LUT_Size) + red;
+	float blue2 = (ceil(imgColor.b * (LUT_Size - 1.0)) / LUT_Size) + red;
+	float blueSpan = blue2 - blue1;
+	float mixer = blueSpan > 0.0 ? clamp(max((imgColor.b - blue1) / blueSpan, 0.0), 0.0, 32.0) : 0.0;
+
+	vec4 color1 = TEXTURE(IMAGE, vec2(blue1, green));
+	vec4 color2 = TEXTURE(IMAGE, vec2(blue2, green));
+	imgColor = mixfix(color1, color2, mixer);
+
+	FRAGCOLOR = vec4(imgColor.rgb, 1.0);
+}
