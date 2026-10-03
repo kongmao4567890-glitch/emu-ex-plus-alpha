@@ -35,11 +35,13 @@ constexpr VideoImageEffect::EffectDesc prescale3xDesc{"direct-v.txt", "direct-f.
 constexpr VideoImageEffect::EffectDesc prescale4xDesc{"direct-v.txt", "direct-f.txt", {4, 4}};
 
 constexpr VideoImageEffect::EffectDesc sharpBilinearDesc{"filter-v.txt", "sharp-bilinear-f.txt", {3, 3}, false, {}, true};
-constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-scanlines-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtScanlinesDesc{"filter-v.txt", "crt-scanlines-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
 constexpr VideoImageEffect::EffectDesc crtLottesDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc crtLottesFastDesc{"filter-v.txt", "crt-lottes-f.txt", {3, 3}, false, "#define CRT_LOTTES_FAST\n", true};
 
-constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc dotClearDesc{"filter-v.txt", "dot-clear-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
 
 constexpr VideoImageEffect::EffectDesc apertureGrilleDesc{"filter-v.txt", "aperture-grille-f.txt", {3, 3}, false, {}, true};
 
@@ -72,15 +74,20 @@ constexpr VideoImageEffect::EffectDesc crtGeomCurvedDesc{"crt-geom-v.txt", "crt-
 // From the DraStic / PPSSPP shader pack. All of them work per screen pixel --
 // soft dots, LCD grids, edge-directed smoothing evaluated at sub-texel offsets
 // -- so they follow the display rather than a fixed multiple of the source.
-constexpr VideoImageEffect::EffectDesc dotDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, {}, true};
-constexpr VideoImageEffect::EffectDesc dotDiagonalDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_DIAGONAL\n", true};
-constexpr VideoImageEffect::EffectDesc dotCrossDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_CROSS\n", true};
+constexpr VideoImageEffect::EffectDesc dotDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc dotDiagonalDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_DIAGONAL\n", true,
+	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc dotCrossDesc{"filter-v.txt", "dot-f.txt", {3, 3}, false, "#define DOT_CROSS\n", true,
+	false, false, nullptr, true};
 constexpr VideoImageEffect::EffectDesc hq4xSmoothDesc{"filter-v.txt", "hq4x-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc cartoonDesc{"filter-v.txt", "cartoon-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc aaDesc{"filter-v.txt", "aa-f.txt", {3, 3}, false, {}, true};
 constexpr VideoImageEffect::EffectDesc quilezDesc{"filter-v.txt", "quilez-f.txt", {3, 3}, false, {}, true};
-constexpr VideoImageEffect::EffectDesc zfastLcdDesc{"filter-v.txt", "zfast-lcd-f.txt", {3, 3}, false, {}, true};
-constexpr VideoImageEffect::EffectDesc lcd1xDesc{"filter-v.txt", "lcd1x-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc zfastLcdDesc{"filter-v.txt", "zfast-lcd-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
+constexpr VideoImageEffect::EffectDesc lcd1xDesc{"filter-v.txt", "lcd1x-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
 constexpr VideoImageEffect::EffectDesc bloomDesc{"filter-v.txt", "bloom-f.txt", {3, 3}, false, {}, true};
 
 constexpr VideoImageEffect::EffectDesc compositeDesc{"filter-v.txt", "composite-f.txt", {3, 3}, false, {}, true};
@@ -110,7 +117,8 @@ constexpr VideoImageEffect::EffectDesc lutTrinitronRgbDesc{"filter-v.txt", "lut-
 	false, false, "lut-trinitron-rgb.png"};
 constexpr VideoImageEffect::EffectDesc lutTrinitronCompositeDesc{"filter-v.txt", "lut-f.txt", {1, 1}, false, {}, false,
 	false, false, "lut-trinitron-composite.png"};
-constexpr VideoImageEffect::EffectDesc scanlinesAbsDesc{"filter-v.txt", "scanlines-abs-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc scanlinesAbsDesc{"filter-v.txt", "scanlines-abs-f.txt", {3, 3}, false, {}, true,
+	false, false, nullptr, true};
 // FXAA looks for jagged edges in the picture itself, so it works on the
 // source pixels and leaves the upscale to the display filter.
 constexpr VideoImageEffect::EffectDesc fxaaDesc{"filter-v.txt", "fxaa-f.txt", {1, 1}};
@@ -364,6 +372,13 @@ VideoImageEffect::VideoImageEffect(Gfx::Renderer &r, Id effect, PixelFormat fmt,
 	compile(r, effectDesc(effect));
 }
 
+// A supersampled result is drawn at exactly half its size, where linear
+// filtering averages each 2x2 block; nearest would just pick one sample.
+Gfx::TextureSamplerConfig VideoImageEffect::outputSampler() const
+{
+	return supersampled ? Gfx::SamplerConfigs::noMipClamp : outputSamplerConf;
+}
+
 bool VideoImageEffect::followsDisplay() const
 {
 	for(int i = 0; i < passCount; i++)
@@ -381,6 +396,7 @@ bool VideoImageEffect::followsDisplay() const
 void VideoImageEffect::updateSizes()
 {
 	WSize input = inputImgSize;
+	supersampled = false;
 	for(int i = 0; i < passCount; i++)
 	{
 		auto &p = passes[i];
@@ -391,6 +407,15 @@ void VideoImageEffect::updateSizes()
 			// throw away detail before the effect ever sees it. An earlier
 			// pass's oversized intermediate (NTSC's 4x width) doesn't count.
 			p.targetSize = {std::max(displayImgSize.x, inputImgSize.x), std::max(displayImgSize.y, inputImgSize.y)};
+			// Twice the display, unless that would outgrow what every GPU
+			// in use takes as a texture
+			constexpr int maxSupersampledSize = 4096;
+			if(p.supersample && i == passCount - 1 && p.targetSize.x * 2 <= maxSupersampledSize
+				&& p.targetSize.y * 2 <= maxSupersampledSize)
+			{
+				p.targetSize = {p.targetSize.x * 2, p.targetSize.y * 2};
+				supersampled = true;
+			}
 		}
 		else
 		{
@@ -412,7 +437,7 @@ void VideoImageEffect::initRenderTargets(Gfx::Renderer &r)
 		// layer displays.
 		PixmapDesc pix{p.targetSize, isLast ? format : PixelFmtRGBA8888};
 		auto passColorSpace = isLast ? colorSpace : Gfx::ColorSpace::LINEAR;
-		auto samplerConf = isLast ? outputSamplerConf :
+		auto samplerConf = isLast ? outputSampler() :
 			p.linearOutput ? Gfx::SamplerConfigs::noMipClamp : Gfx::SamplerConfigs::noLinearNoMipClamp;
 		for(int t = 0; t < (p.feedback ? 2 : 1); t++)
 		{
@@ -451,6 +476,7 @@ void VideoImageEffect::compile(Gfx::Renderer &r, ChainDesc desc)
 		p.scaleToDisplay = d.scaleToDisplay;
 		p.linearOutput = d.linearOutput;
 		p.feedback = d.feedback && i != passCount - 1; // the layer holds on to the last target
+		p.supersample = d.supersample;
 	}
 	initRenderTargets(r);
 	for(int i = 0; i < passCount; i++)
@@ -690,7 +716,7 @@ void VideoImageEffect::setSampler(Gfx::TextureSamplerConfig samplerConf)
 {
 	outputSamplerConf = samplerConf;
 	if(passCount)
-		renderTarget().setSampler(samplerConf);
+		renderTarget().setSampler(outputSampler());
 }
 
 }
