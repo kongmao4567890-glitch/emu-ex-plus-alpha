@@ -127,6 +127,15 @@ private:
 	Timer scanPollTimer;
 	bool scanning{};
 	TextMenuItem selectFolderBtn;
+	// Search sits under the folder button once there is a list to search:
+	// typing narrows the list to the games whose name (or folder) contains
+	// every word typed, ignoring case. The full list stays in gameList; the
+	// filter only decides which of its entries are rows.
+	TextMenuItem searchItem;
+	TextMenuItem clearSearchItem;
+	TextMenuItem noMatchItem;
+	std::string searchQuery;
+	std::vector<size_t> visibleGames;
 	TextMenuItem scanningItem;
 	TextMenuItem titleItem;
 	TextMenuItem fastForwardBtn;
@@ -156,6 +165,15 @@ private:
 	static bool sameScannedFiles(const std::vector<ScannedFile> &a, const std::vector<ScannedFile> &b);
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
+	bool searchActive() const { return !searchQuery.empty(); }
+	// Rows above the games: folder button, then search (and its clear button
+	// while a search is active) once there's a list.
+	size_t headerRows() const { return gameList.empty() ? 1 : (searchActive() ? 3 : 2); }
+	size_t visibleCount() const { return searchActive() ? visibleGames.size() : gameList.size(); }
+	// gameList index of the i-th game row
+	size_t gameIndex(size_t row) const { return searchActive() ? visibleGames[row] : row; }
+	void setSearch(std::string_view query);
+	void applySearch();
 };
 
 }

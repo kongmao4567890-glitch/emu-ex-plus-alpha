@@ -17,6 +17,7 @@
 #include <emuframework/EmuApp.hh>
 #include <emuframework/AppMeta.hh>
 #include <emuframework/FilePicker.hh>
+#include <emuframework/viewUtils.hh>
 #include <imagine/gui/MenuItem.hh>
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/gfx/Mat4.hh>
@@ -49,17 +50,26 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 				// has been set so it can be changed.
 				[&](const ItemsMessage&) -> ItemReply
 				{
-					if(gameList.size())
-						return 1uz + gameList.size();
-					return scanning ? 2uz : 1uz;
+					if(gameList.empty())
+						return scanning ? 2uz : 1uz;
+					// a search that matches nothing still shows a row saying so
+					return headerRows() + std::max(visibleCount(), searchActive() ? 1uz : 0uz);
 				},
 				[&](const GetItemMessage& m) -> ItemReply
 				{
-					if(!m.idx)
+					size_t idx = m.idx;
+					if(!idx)
 						return static_cast<MenuItem*>(&selectFolderBtn);
 					if(gameList.empty())
 						return static_cast<MenuItem*>(&scanningItem);
-					return static_cast<MenuItem*>(&gameList[m.idx - 1].text);
+					if(idx == 1)
+						return static_cast<MenuItem*>(&searchItem);
+					if(searchActive() && idx == 2)
+						return static_cast<MenuItem*>(&clearSearchItem);
+					size_t row = idx - headerRows();
+					if(row >= visibleCount())
+						return static_cast<MenuItem*>(&noMatchItem);
+					return static_cast<MenuItem*>(&gameList[gameIndex(row)].text);
 				},
 			});
 		}
@@ -88,6 +98,26 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			pushAndShowModal(std::move(picker), e);
 		}
 	},
+	searchItem
+	{
+		"搜索游戏", attach,
+		[this](const Input::Event &e)
+		{
+			pushAndShowNewCollectTextInputView(attachParams(), e, "输入游戏名（中文或英文，多个词用空格分隔）",
+				searchQuery.c_str(),
+				[this](CollectTextInputView &, const char *str)
+				{
+					setSearch(str);
+					return true;
+				});
+		}
+	},
+	clearSearchItem
+	{
+		"清除搜索（显示全部游戏）", attach,
+		[this]{ setSearch({}); }
+	},
+	noMatchItem{"没有找到匹配的游戏", attach},
 	scanningItem{"正在扫描游戏文件夹…", attach},
 	titleItem{"游戏列表", attach},
 	fastForwardBtn
@@ -121,12 +151,13 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 	setOnSelectElement(
 		[this](const Input::Event &e, int i, MenuItem &item)
 		{
-			if(!i || gameList.empty())
+			size_t row = i;
+			if(gameList.empty() || row < headerRows() || row - headerRows() >= visibleCount())
 			{
 				item.inputEvent(e, {.parentPtr = this});
 				return;
 			}
-			onGameClicked(i - 1, e);
+			onGameClicked(gameIndex(row - headerRows()), e);
 		});
 	// Keep the tapped game highlighted until another game is tapped.
 	// Long-presses (and scrolls) must not move or clear this highlight.
@@ -475,6 +506,7 @@ void GameBrowserView::beginScan()
 {
 	endScan();
 	gameList.clear();
+	visibleGames.clear();
 	auto &searchPath = app().gameListPath;
 	selectFolderBtn.setName(searchPath.size() ? "更换游戏文件夹" : "选择游戏文件夹");
 	// Nothing is scanned until a folder is picked with that button. Walking
@@ -547,6 +579,68 @@ void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
 			return caselessLexCompare(a.name, b.name);
 		});
 	dedupeGameList();
+	// a rescan replaces the entries the filter pointed at
+	applySearch();
+}
+
+static std::string lowerAscii(std::string_view s)
+{
+	std::string out{s};
+	for(auto &c : out)
+	{
+		if(c >= 'A' && c <= 'Z')
+			c = char(c - 'A' + 'a');
+	}
+	return out;
+}
+
+void GameBrowserView::setSearch(std::string_view query)
+{
+	// surrounding spaces are noise, not something to match
+	while(query.size() && query.front() == ' ')
+		query.remove_prefix(1);
+	while(query.size() && query.back() == ' ')
+		query.remove_suffix(1);
+	searchQuery = query;
+	applySearch();
+	// rows shift under the filter, so the old highlight would mark another game
+	clearSelection();
+	resetScroll();
+	place();
+	postDraw();
+}
+
+void GameBrowserView::applySearch()
+{
+	visibleGames.clear();
+	if(!searchActive())
+	{
+		searchItem.setName("搜索游戏");
+		return;
+	}
+	// every space-separated word must appear; ASCII compares without case,
+	// Chinese matches as typed
+	std::vector<std::string> words;
+	auto query = lowerAscii(searchQuery);
+	// Chinese keyboards type a full-width space between words
+	for(size_t p; (p = query.find("\xE3\x80\x80")) != std::string::npos;)
+		query.replace(p, 3, " ");
+	for(size_t pos = 0; pos < query.size();)
+	{
+		auto end = query.find(' ', pos);
+		if(end == std::string::npos)
+			end = query.size();
+		if(end > pos)
+			words.emplace_back(query.substr(pos, end - pos));
+		pos = end + 1;
+	}
+	for(size_t i = 0; i < gameList.size(); i++)
+	{
+		auto haystack = lowerAscii(gameList[i].dir + gameList[i].name);
+		if(std::ranges::all_of(words, [&](auto &w){ return haystack.find(w) != std::string::npos; }))
+			visibleGames.push_back(i);
+	}
+	searchItem.setName(std::format("搜索：{}（{} 个）", searchQuery, visibleGames.size()));
 }
 
 void GameBrowserView::finishScan()
