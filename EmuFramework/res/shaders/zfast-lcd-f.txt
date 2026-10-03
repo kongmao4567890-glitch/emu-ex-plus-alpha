@@ -41,11 +41,12 @@ uniform vec2 srcPixels;
 // mipmaps; values are stored halved (tools/gen-filter-masks.py, MASK_SCALE)
 uniform sampler2D IMAGE;
 const float MASK_SCALE = 2.0;
-// Trilinear filtering at the GPU's own level of detail blurs the tile over
-// about two screen pixels: perfectly even, but the pattern loses a quarter of
-// its contrast. Half a level sharper keeps ~90% of it and still cuts the
-// cell-to-cell variation to about a quarter of per-pixel sampling.
-const float MASK_LOD_BIAS = -0.5;
+// The GPU's own level of detail, as the overlay LCD grid is drawn: every
+// cell comes out the same (a few levels apart at 4.8 screen pixels per
+// cell). A negative bias would keep more contrast but brings the
+// cell-to-cell beat back (-0.5 lets it reach a quarter of per-pixel
+// sampling, -1.0 all of the plain area average's).
+const float MASK_LOD_BIAS = 0.0;
 
 void main()
 {
