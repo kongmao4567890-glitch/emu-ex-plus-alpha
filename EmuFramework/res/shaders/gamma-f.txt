@@ -1,0 +1,38 @@
+// Simple gamma
+//
+// Dolphin post-processing shader (simple-gamma.glsl); the source file has no
+// licence header.
+// Ported to EmuFramework's shader format: Sample() -> TEXTURE(TEX, texUVOut),
+// HLSL types -> GLSL, saturate() -> clamp(). The original's defaults
+// (GAMMA_IN 2.2, GAMMA_OUT 2.2) cancel out, so this port uses GAMMA_OUT 2.6:
+// the net curve is x^(2.2/2.6) ~= x^0.85, which lifts dark areas while
+// keeping black and white fixed. Runs at the source's resolution.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+
+#ifndef GAMMA_IN
+#define GAMMA_IN 2.2
+#endif
+#ifndef GAMMA_OUT
+#define GAMMA_OUT 2.6
+#endif
+
+void main()
+{
+  vec4 color = TEXTURE(TEX, texUVOut);
+  float gamma_in = GAMMA_IN;
+  float gamma_out = 1.0 / GAMMA_OUT;
+
+  color.rgb = pow(color.rgb, vec3(gamma_in, gamma_in, gamma_in));
+  color.rgb = pow(color.rgb, vec3(gamma_out, gamma_out, gamma_out));
+
+  FRAGCOLOR = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);
+}

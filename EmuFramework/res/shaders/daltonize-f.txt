@@ -1,0 +1,71 @@
+/**
+ * Daltonization algorithm by daltonize.org
+ * http://www.daltonize.org/2010/05/lms-daltonization-algorithm.html
+ * Originally ported to ReShade by IDDQD, modified for ReShade 3.0 by crosire
+ */
+
+/* Ported to EmuFramework's shader format from ReShade's Daltonize.fx. The
+ * Type combo is the DALTONIZE_TYPE define the engine passes: 0 protanopia,
+ * 1 deuteranopia, 2 tritanopia. `input` is a reserved word in GLSL, so the
+ * input colour is called inColor. Runs at the source's resolution.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+
+#ifndef DALTONIZE_TYPE
+#define DALTONIZE_TYPE 0
+#endif
+
+void main()
+{
+	vec3 inColor = TEXTURE(TEX, texUVOut).rgb;
+
+	// RGB to LMS matrix conversion
+	float OnizeL = (17.8824 * inColor.r) + (43.5161 * inColor.g) + (4.11935 * inColor.b);
+	float OnizeM = (3.45565 * inColor.r) + (27.1554 * inColor.g) + (3.86714 * inColor.b);
+	float OnizeS = (0.0299566 * inColor.r) + (0.184309 * inColor.g) + (1.46709 * inColor.b);
+
+	// Simulate color blindness
+	float Daltl, Daltm, Dalts;
+
+#if DALTONIZE_TYPE == 0 // Protanopia - reds are greatly reduced (1% men)
+	Daltl = 0.0 * OnizeL + 2.02344 * OnizeM + -2.52581 * OnizeS;
+	Daltm = 0.0 * OnizeL + 1.0 * OnizeM + 0.0 * OnizeS;
+	Dalts = 0.0 * OnizeL + 0.0 * OnizeM + 1.0 * OnizeS;
+#elif DALTONIZE_TYPE == 1 // Deuteranopia - greens are greatly reduced (1% men)
+	Daltl = 1.0 * OnizeL + 0.0 * OnizeM + 0.0 * OnizeS;
+	Daltm = 0.494207 * OnizeL + 0.0 * OnizeM + 1.24827 * OnizeS;
+	Dalts = 0.0 * OnizeL + 0.0 * OnizeM + 1.0 * OnizeS;
+#else // Tritanopia - blues are greatly reduced (0.003% population)
+	Daltl = 1.0 * OnizeL + 0.0 * OnizeM + 0.0 * OnizeS;
+	Daltm = 0.0 * OnizeL + 1.0 * OnizeM + 0.0 * OnizeS;
+	Dalts = -0.395913 * OnizeL + 0.801109 * OnizeM + 0.0 * OnizeS;
+#endif
+
+	// LMS to RGB matrix conversion
+	vec3 error;
+	error.r = (0.0809444479 * Daltl) + (-0.130504409 * Daltm) + (0.116721066 * Dalts);
+	error.g = (-0.0102485335 * Daltl) + (0.0540193266 * Daltm) + (-0.113614708 * Dalts);
+	error.b = (-0.000365296938 * Daltl) + (-0.00412161469 * Daltm) + (0.693511405 * Dalts);
+
+	// Isolate invisible colors to color vision deficiency (calculate error matrix)
+	error = (inColor - error);
+
+	// Shift colors towards visible spectrum (apply error modifications)
+	vec3 correction;
+	correction.r = 0.0; // (error.r * 0.0) + (error.g * 0.0) + (error.b * 0.0);
+	correction.g = (error.r * 0.7) + (error.g * 1.0); // + (error.b * 0.0);
+	correction.b = (error.r * 0.7) + (error.b * 1.0); // + (error.g * 0.0);
+
+	// Add compensation to original values
+	correction = inColor + correction;
+
+	FRAGCOLOR = vec4(correction, 1.0);
+}

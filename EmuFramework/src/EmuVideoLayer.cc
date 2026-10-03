@@ -156,10 +156,7 @@ void EmuVideoLayer::draw(Gfx::RendererCommands &cmds)
 		for(auto &ePtr : effects)
 		{
 			auto &e = *ePtr;
-			cmds.setProgram(e.program());
-			cmds.setRenderTarget(e.renderTarget());
-			cmds.clear();
-			e.drawRenderTarget(cmds, srcTex);
+			e.draw(cmds, srcTex);
 			srcTex = e.renderTarget();
 		}
 		cmds.setDefaultRenderTarget();

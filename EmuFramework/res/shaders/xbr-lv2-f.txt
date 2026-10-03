@@ -1,0 +1,275 @@
+//    Hyllian's xBR-lv2-standalone Shader
+
+//    Copyright (C) 2011-2024 Hyllian - sergiogdb@gmail.com
+
+//    Permission is hereby granted, free of charge, to any person obtaining a copy
+//    of this software and associated documentation files (the "Software"), to deal
+//    in the Software without restriction, including without limitation the rights
+//    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//    copies of the Software, and to permit persons to whom the Software is
+//    furnished to do so, subject to the following conditions:
+
+//    The above copyright notice and this permission notice shall be included in
+//    all copies or substantial portions of the Software.
+
+//    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+//    THE SOFTWARE.
+
+// Taken from Dolphin's post-processing shaders (dolphinfx/edge-smoothing/XBR.glsl).
+// Ported to EmuFramework's shader format: options fixed at their defaults
+// (XBR_EQ_THRESHOLD 0.32, XBR_LV2_COEFFICIENT 0.3, XBR_BLENDING 1, CORNER_C),
+// GetInvNativePixelSize() -> 1.0/srcPixels, GetWindowSize() -> targetPixels
+// (for the anti-aliasing width), SampleLocation() -> TEXTURE(TEX, ...).
+// Runs at display resolution. GLSL ES 1.00 has no mat4x3, so each group of
+// four colours is a small struct (px4) and the matrix products are written
+// out as dot products. The original reads G0 from (-2,-1), the same texel as
+// A0; per the pixel diagram G0 is (-2,+1), which is used here.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+uniform vec2 srcPixels;
+uniform vec2 targetPixels;
+
+#define XBR_EQ_THRESHOLD 0.32
+#define XBR_LV2_COEFFICIENT 0.3
+#define XBR_BLENDING 1
+
+// Uncomment just one of the three params below to choose the corner detection
+//#define CORNER_A
+//#define CORNER_B
+#define CORNER_C
+
+#define lv2_cf (XBR_LV2_COEFFICIENT+2.0)
+#define P(x,y) (vec2(x,y)*vec2(dx,dy))
+
+const  vec4 Ao = vec4( 1.0, -1.0, -1.0, 1.0 );
+const  vec4 Bo = vec4( 1.0,  1.0, -1.0,-1.0 );
+const  vec4 Co = vec4( 1.5,  0.5, -0.5, 0.5 );
+const  vec4 Ax = vec4( 1.0, -1.0, -1.0, 1.0 );
+const  vec4 Bx = vec4( 0.5,  2.0, -0.5,-2.0 );
+const  vec4 Cx = vec4( 1.0,  1.0, -0.5, 0.0 );
+const  vec4 Ay = vec4( 1.0, -1.0, -1.0, 1.0 );
+const  vec4 By = vec4( 2.0,  0.5, -2.0,-0.5 );
+const  vec4 Cy = vec4( 2.0,  0.0, -1.0, 0.5 );
+const  vec4 Ci = vec4(0.25, 0.25, 0.25, 0.25);
+
+const vec3 v2f = vec3( 65536.0, 256.0, 1.0); // vec to float encode
+const vec3 Y = vec3(0.2627, 0.6780, 0.0593);
+
+// Four colours, one per rotation (stands in for the original mat4x3)
+struct px4
+{
+    vec3 c0, c1, c2, c3;
+};
+
+// v2f * mat4x3
+vec4 encode(px4 A)
+{
+    return vec4(dot(v2f, A.c0), dot(v2f, A.c1), dot(v2f, A.c2), dot(v2f, A.c3));
+}
+
+// Return if A components are less than or equal B ones.
+vec4 LTE(vec4 A, vec4 B)
+{
+    return step(A, B);
+}
+
+// Return if A components are less than B ones.
+vec4 LT(vec4 A, vec4 B)
+{
+    return vec4(lessThan(A, B));
+}
+
+// Return logically inverted vector components. BEWARE: Only works with 0.0 or 1.0 components.
+vec4 NOT(vec4 A)
+{
+    return (vec4(1.0) - A);
+}
+
+// Compare two vectors and return their components are different.
+vec4 diff(vec4 A, vec4 B)
+{
+    return vec4(notEqual(A, B));
+}
+
+float dist(vec3 A, vec3 B)
+{
+    return dot(abs(A-B), Y);
+}
+
+// Calculate color distance between two vectors of four pixels
+vec4 dist4(px4 A, px4 B)
+{
+    return vec4(dist(A.c0,B.c0), dist(A.c1,B.c1), dist(A.c2,B.c2), dist(A.c3,B.c3));
+}
+
+// Tests if color components are under a threshold. In this case they are considered 'equal'.
+vec4 eq(px4 A, px4 B)
+{
+    return (step(dist4(A, B), vec4(XBR_EQ_THRESHOLD)));
+}
+
+// Determine if two vector components are NOT equal based on a threshold.
+vec4 neq(px4 A, px4 B)
+{
+    return (vec4(1.0, 1.0, 1.0, 1.0) - eq(A, B));
+}
+
+// Calculate weighted distance among pixels in some directions.
+vec4 weighted_distance(px4 a, px4 b, px4 c, px4 d, px4 e, px4 f, px4 g, px4 h)
+{
+    return (dist4(a,b) + dist4(a,c) + dist4(d,e) + dist4(d,f) + 4.0*dist4(g,h));
+}
+
+void main()
+{
+    vec2 texCoord = texUVOut;
+    vec2 SourceSize = srcPixels;
+    float aa_factor = 2.0* (1.0/targetPixels.x) * SourceSize.x;
+
+    vec4 edri, edr, edr_l, edr_u, px; // px = pixel, edr = edge detection rule
+    vec4 irlv0, irlv1, irlv2l, irlv2u;
+    vec4 fx, fx_l, fx_u; // inequations of straight lines.
+    vec3 res1, res2;
+    vec4 fx45i, fx45, fx30, fx60;
+
+    float dx = 1.0/SourceSize.x;
+    float dy = 1.0/SourceSize.y;
+
+    vec2 loc = texCoord*SourceSize.xy;
+
+    vec2 fp  = fract(loc);
+
+    vec2 tc = (floor(loc)+vec2(0.5,0.5))/SourceSize;
+
+   //    A1 B1 C1
+   // A0  A  B  C C4
+   // D0  D  E  F F4
+   // G0  G  H  I I4
+   //    G5 H5 I5
+
+    vec3 A1 = TEXTURE(TEX, tc+P(-1.0,-2.0)).xyz;
+    vec3 B1 = TEXTURE(TEX, tc+P( 0.0,-2.0)).xyz;
+    vec3 C1 = TEXTURE(TEX, tc+P( 1.0,-2.0)).xyz;
+    vec3 A  = TEXTURE(TEX, tc+P(-1.0,-1.0)).xyz;
+    vec3 B  = TEXTURE(TEX, tc+P( 0.0,-1.0)).xyz;
+    vec3 C  = TEXTURE(TEX, tc+P( 1.0,-1.0)).xyz;
+    vec3 D  = TEXTURE(TEX, tc+P(-1.0, 0.0)).xyz;
+    vec3 E  = TEXTURE(TEX, tc+P( 0.0, 0.0)).xyz;
+    vec3 F  = TEXTURE(TEX, tc+P( 1.0, 0.0)).xyz;
+    vec3 G  = TEXTURE(TEX, tc+P(-1.0, 1.0)).xyz;
+    vec3 H  = TEXTURE(TEX, tc+P( 0.0, 1.0)).xyz;
+    vec3 I  = TEXTURE(TEX, tc+P( 1.0, 1.0)).xyz;
+    vec3 G5 = TEXTURE(TEX, tc+P(-1.0, 2.0)).xyz;
+    vec3 H5 = TEXTURE(TEX, tc+P( 0.0, 2.0)).xyz;
+    vec3 I5 = TEXTURE(TEX, tc+P( 1.0, 2.0)).xyz;
+    vec3 A0 = TEXTURE(TEX, tc+P(-2.0,-1.0)).xyz;
+    vec3 D0 = TEXTURE(TEX, tc+P(-2.0, 0.0)).xyz;
+    vec3 G0 = TEXTURE(TEX, tc+P(-2.0, 1.0)).xyz;
+    vec3 C4 = TEXTURE(TEX, tc+P( 2.0,-1.0)).xyz;
+    vec3 F4 = TEXTURE(TEX, tc+P( 2.0, 0.0)).xyz;
+    vec3 I4 = TEXTURE(TEX, tc+P( 2.0, 1.0)).xyz;
+
+    px4 b  = px4(B, D, H, F);
+    px4 c  = px4(C, A, G, I);
+    px4 d  = px4(D, H, F, B);
+    px4 e  = px4(E, E, E, E);
+    px4 f  = px4(F, B, D, H);
+    px4 g  = px4(G, I, C, A);
+    px4 h  = px4(H, F, B, D);
+    px4 i  = px4(I, C, A, G);
+
+    px4 i4 = px4(I4, C1, A0, G5);
+    px4 i5 = px4(I5, C4, A1, G0);
+    px4 h5 = px4(H5, F4, B1, D0);
+    px4 f4 = px4(F4, B1, D0, H5);
+
+    vec4 b_   = encode(b);
+    vec4 c_   = encode(c);
+    vec4 d_   = b_.yzwx;
+    vec4 e_   = encode(e);
+    vec4 f_   = b_.wxyz;
+    vec4 g_   = c_.zwxy;
+    vec4 h_   = b_.zwxy;
+    vec4 i_   = c_.wxyz;
+
+    // These inequations define the line below which interpolation occurs.
+    fx    = ( Ao*fp.y + Bo*fp.x );
+    fx_l  = ( Ax*fp.y + Bx*fp.x );
+    fx_u  = ( Ay*fp.y + By*fp.x );
+
+    irlv0 = diff(e_,f_) * diff(e_,h_);
+    irlv1 = irlv0;
+
+#ifdef CORNER_B
+    irlv1      = clamp(irlv0 * ( neq(f,b) * neq(h,d) + eq(e,i) * neq(f,i4) * neq(h,i5) + eq(e,g) + eq(e,c) ), 0.0, 1.0);
+#endif
+#ifdef CORNER_C
+    irlv1     = clamp(irlv0  * ( neq(f,b) * neq(f,c) + neq(h,d) * neq(h,g) + eq(e,i) * (neq(f,f4) * neq(f,i4) + neq(h,h5) * neq(h,i5)) + eq(e,g) + eq(e,c)), 0.0, 1.0);
+#endif
+
+    irlv2l = diff(e_,g_) * diff( d_, g_);
+    irlv2u = diff(e_,c_) * diff( b_, c_);
+
+#if XBR_BLENDING == 1
+    vec4 delta  = vec4(aa_factor);
+    vec4 deltaL = vec4(0.5, 1.0, 0.5, 1.0) * aa_factor;
+    vec4 deltaU = deltaL.yxwz;
+
+    fx45i = clamp( 0.5 + (fx   - Co - Ci) / delta , 0.0, 1.0);
+    fx45  = clamp( 0.5 + (fx   - Co     ) / delta , 0.0, 1.0);
+    fx30  = clamp( 0.5 + (fx_l - Cx     ) / deltaL, 0.0, 1.0);
+    fx60  = clamp( 0.5 + (fx_u - Cy     ) / deltaU, 0.0, 1.0);
+#else
+    fx45i = LT( Co + Ci, fx   );
+    fx45  = LT(      Co, fx   );
+    fx30  = LT(      Cx, fx_l );
+    fx60  = LT(      Cy, fx_u );
+#endif
+
+    vec4 wd1 = weighted_distance( e, c,  g, i, h5, f4, h, f);
+    vec4 wd2 = weighted_distance( h, d, i5, f, i4,  b, e, i);
+
+    vec4 d_fg = dist4(f, g);
+    vec4 d_hc = dist4(h, c);
+
+    edri      = LTE(wd1, wd2) * irlv0;
+    edr       = LT( wd1, wd2) * irlv1 * NOT(edri.yzwx * edri.wxyz);
+    edr_l     = LTE( lv2_cf * d_fg, d_hc ) * irlv2l * edr * (NOT(edri.yzwx) * eq(e, c));
+    edr_u     = LTE( lv2_cf * d_hc, d_fg ) * irlv2u * edr * (NOT(edri.wxyz) * eq(e, g));
+
+    fx45i = edri   * fx45i;
+    fx45  = edr    * fx45;
+    fx30  = edr_l  * fx30;
+    fx60  = edr_u  * fx60;
+
+    px = LTE(dist4(e,f), dist4(e,h));
+
+    vec4 maximos = max(max(fx30, fx60), max(fx45, fx45i));
+
+    res1 = mix(E, mix(H, F, px.x), maximos.x);
+    res2 = mix(E, mix(B, D, px.z), maximos.z);
+
+    vec3 res1a = mix(res1, res2, step(dist(E, res1), dist(E, res2)));
+
+    res1 = mix(E, mix(F, B, px.y), maximos.y);
+    res2 = mix(E, mix(D, H, px.w), maximos.w);
+
+    vec3 res1b = mix(res1, res2, step(dist(E, res1), dist(E, res2)));
+
+    vec3 res = mix(res1a, res1b, step(dist(E, res1a), dist(E, res1b)));
+
+    FRAGCOLOR = vec4(res, 1.0);
+}

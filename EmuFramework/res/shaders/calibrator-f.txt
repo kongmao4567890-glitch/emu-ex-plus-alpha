@@ -1,0 +1,61 @@
+/*==========================================*/
+/*=======Calibrator by PavelDurov1488=======*/
+/*==========It's not ready yet...===========*/
+/*===I need to add blur, dynamic noise...===*/
+
+// Dolphin post-processing shader (Cccalibrator.glsl); the source file has no
+// licence header.
+// Ported to EmuFramework's shader format: options fixed at their defaults
+// (LUMINANCE 1.2, ORANGECYAN 1.2, MAGENTAGREEN 1.2, BLACK 10, WHITE 240,
+// NOISE 10), Sample() -> TEXTURE(TEX, texUVOut), GetCoordinates() ->
+// texUVOut, HLSL types -> GLSL. The unused GetTime() value and the unused
+// SATURATION option are dropped. Runs at display resolution: the 1/255 dither
+// is hashed from texUVOut, so it varies per screen pixel (static, not
+// animated) like the original.
+//
+// Adjusts luma gamma and I/Q (orange-cyan, magenta-green) gain in YIQ, lifts
+// black to 10/255 and lowers white to 240/255, then adds colour-dependent
+// noise.
+
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+in mediump vec2 texUVOut;
+
+#define LUMINANCE 1.2
+#define ORANGECYAN 1.2
+#define MAGENTAGREEN 1.2
+#define BLACK 10.0
+#define WHITE 240.0
+#define NOISE 10.0
+
+float pseudoNoise(vec2 co)
+{
+return fract(sin(dot(vec2(co.x+0.513,co.y+0.4124) ,vec2(12.9898,78.233))) * 43758.5453); //pseudo random number generator
+}
+
+void main()
+{
+  vec2 texcoord = texUVOut;
+  vec4 color = TEXTURE(TEX, texcoord);
+
+  // rgb->yiq
+  vec3 yuv;
+  yuv.r = pow(dot(color.rgb, vec3(0.299, 0.587, 0.114)),LUMINANCE);
+  yuv.g = dot(color.rgb, vec3(0.595716,-0.274453,-0.321263))*ORANGECYAN;
+  yuv.b = dot(color.rgb, vec3(0.211456,-0.522591, 0.311135))*MAGENTAGREEN;
+
+  // yiq->rgb
+  color.r = dot(yuv, vec3(1.0, 0.95629572, 0.62102442));
+  color.g = dot(yuv, vec3(1.0,-0.27212210,-0.64738060));
+  color.b = dot(yuv, vec3(1.0,-1.10698902, 1.70461500));
+  color.rgb = clamp(color.rgb*WHITE/255.0+BLACK/255.0-color.rgb*BLACK/255.0+(pseudoNoise(texcoord))*1.0/255.0, 0.0, 1.0);
+
+  color.rgb = clamp(color.rgb+(pseudoNoise(vec2(color.r+color.b,color.g+color.b))-0.5)*NOISE/255.0, 0.0, 1.0);
+  FRAGCOLOR = vec4(color.rgb, 1.0);
+}
