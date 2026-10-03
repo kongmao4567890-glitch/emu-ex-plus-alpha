@@ -387,9 +387,10 @@ void VideoImageEffect::updateSizes()
 		p.inputSize = input;
 		if(p.scaleToDisplay && displayImgSize.x > 0 && displayImgSize.y > 0)
 		{
-			// Never below the input: a window smaller than the emulated image
-			// would throw away detail before the effect ever sees it.
-			p.targetSize = {std::max(displayImgSize.x, input.x), std::max(displayImgSize.y, input.y)};
+			// Never below the emulated image: a window smaller than it would
+			// throw away detail before the effect ever sees it. An earlier
+			// pass's oversized intermediate (NTSC's 4x width) doesn't count.
+			p.targetSize = {std::max(displayImgSize.x, inputImgSize.x), std::max(displayImgSize.y, inputImgSize.y)};
 		}
 		else
 		{
