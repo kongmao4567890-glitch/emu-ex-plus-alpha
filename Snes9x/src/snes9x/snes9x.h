@@ -74,15 +74,11 @@ void removeFileHelper(const char *filename);
 #define SNES_MAX_PAL_VCOUNTER		312
 #define SNES_HCOUNTER_MAX			341
 
-#ifndef ALLOW_CPU_OVERCLOCK
-#define ONE_CYCLE					6
-#define SLOW_ONE_CYCLE				8
-#define TWO_CYCLES					12
-#else
+// Master clocks per memory access, read from Settings so the CPU clock
+// option (S9xSetCPUClockMultiplier) can scale them; 6/8/12 at 100%
 #define ONE_CYCLE      (Settings.OneClockCycle)
 #define SLOW_ONE_CYCLE (Settings.OneSlowClockCycle)
 #define TWO_CYCLES     (Settings.TwoClockCycles)
-#endif
 #define	ONE_DOT_CYCLE				4
 
 #define SNES_CYCLES_PER_SCANLINE	(SNES_HCOUNTER_MAX * ONE_DOT_CYCLE)

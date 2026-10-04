@@ -127,6 +127,10 @@ private:
 	Timer scanPollTimer;
 	bool scanning{};
 	TextMenuItem selectFolderBtn;
+	// Opens one game file outside the games folder (the main menu's
+	// 「打开内容」, which sits under this list): includes the system document
+	// picker (「浏览文件」)
+	TextMenuItem openFileBtn;
 	// Search sits under the folder button once there is a list to search:
 	// typing narrows the list to the games whose name (or folder) contains
 	// every word typed, ignoring case. The full list stays in gameList; the
@@ -166,9 +170,9 @@ private:
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 	bool searchActive() const { return !searchQuery.empty(); }
-	// Rows above the games: folder button, then search (and its clear button
-	// while a search is active) once there's a list.
-	size_t headerRows() const { return gameList.empty() ? 1 : (searchActive() ? 3 : 2); }
+	// Rows above the games: folder and single-file buttons, then search (and
+	// its clear button while a search is active) once there's a list.
+	size_t headerRows() const { return gameList.empty() ? 2 : (searchActive() ? 4 : 3); }
 	size_t visibleCount() const { return searchActive() ? visibleGames.size() : gameList.size(); }
 	// gameList index of the i-th game row
 	size_t gameIndex(size_t row) const { return searchActive() ? visibleGames[row] : row; }
