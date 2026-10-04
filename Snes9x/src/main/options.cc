@@ -55,6 +55,8 @@ bool Snes9xSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 			case CFGKEY_VIDEO_SYSTEM: return readOptionValue(io, optionVideoSystem);
 			case CFGKEY_ALLOW_EXTENDED_VIDEO_LINES: return readOptionValue(io, optionAllowExtendedVideoLines);
 			case CFGKEY_DEINTERLACE_MODE: return readOptionValue(io, deinterlaceMode);
+			case CFGKEY_CPU_CLOCK_MULTIPLIER: return readOptionValue(io, optionCPUClockMultiplier);
+			case CFGKEY_SA1_CLOCK_MULTIPLIER: return readOptionValue(io, optionSA1ClockMultiplier);
 			#ifndef SNES9X_VERSION_1_4
 			case CFGKEY_BLOCK_INVALID_VRAM_ACCESS: return readOptionValue(io, optionBlockInvalidVRAMAccess);
 			case CFGKEY_SEPARATE_ECHO_BUFFER: return readOptionValue(io, optionSeparateEchoBuffer);
@@ -85,6 +87,8 @@ void Snes9xSystem::writeConfig(ConfigType type, FileIO &io)
 		writeOptionValueIfNotDefault(io, optionVideoSystem);
 		writeOptionValueIfNotDefault(io, optionAllowExtendedVideoLines);
 		writeOptionValueIfNotDefault(io, CFGKEY_DEINTERLACE_MODE, deinterlaceMode, DeinterlaceMode::Bob);
+		writeOptionValueIfNotDefault(io, optionCPUClockMultiplier);
+		writeOptionValueIfNotDefault(io, optionSA1ClockMultiplier);
 		#ifndef SNES9X_VERSION_1_4
 		writeOptionValueIfNotDefault(io, optionBlockInvalidVRAMAccess);
 		writeOptionValueIfNotDefault(io, optionSeparateEchoBuffer);
@@ -96,6 +100,8 @@ void Snes9xSystem::writeConfig(ConfigType type, FileIO &io)
 void Snes9xSystem::onSessionOptionsLoaded(EmuApp &app)
 {
 	applyInputPortOption(optionInputPort, app.defaultVController());
+	setCPUSpeedMultiplier(optionCPUClockMultiplier);
+	setSA1SpeedMultiplier(optionSA1ClockMultiplier);
 	#ifndef SNES9X_VERSION_1_4
 	PPU.BlockInvalidVRAMAccess = optionBlockInvalidVRAMAccess;
 	SNES::dsp.spc_dsp.separateEchoBuffer = optionSeparateEchoBuffer;
@@ -110,6 +116,8 @@ bool Snes9xSystem::resetSessionOptions(EmuApp &app)
 	optionVideoSystem.reset();
 	optionAllowExtendedVideoLines.reset();
 	deinterlaceMode = DeinterlaceMode::Bob;
+	setCPUSpeedMultiplier(optionCPUClockMultiplier.reset());
+	setSA1SpeedMultiplier(optionSA1ClockMultiplier.reset());
 	#ifndef SNES9X_VERSION_1_4
 	// reset emulations hacks
 	PPU.BlockInvalidVRAMAccess = optionBlockInvalidVRAMAccess.reset();

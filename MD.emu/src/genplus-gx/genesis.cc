@@ -41,6 +41,11 @@ uint8 pico_page[7];
 
 M68KCPU mm68k(m68kCycles, 0);
 
+void gen_set_68k_overclock(unsigned percent)
+{
+  mm68k.cycleRatio = (uint32_t)(((uint64_t)100 << M68KCPU::cycleRatioShift) / (percent ? percent : 100));
+}
+
 /*--------------------------------------------------------------------------*/
 /* Init, reset, shutdown functions                                          */
 /*--------------------------------------------------------------------------*/

@@ -48,6 +48,8 @@ static int z80_irq_callback(int param);
 
 #include <m68k/m68k.h>
 extern M68KCPU mm68k;
+// Over- or underclock the main 68000 (percent of the real clock)
+void gen_set_68k_overclock(unsigned percent);
 
 #endif /* _GEN_H_ */
 

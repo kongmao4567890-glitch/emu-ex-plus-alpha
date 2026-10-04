@@ -16,6 +16,8 @@
 module;
 #include "genplus-config.h"
 
+void gen_set_68k_overclock(unsigned percent);
+
 module system;
 
 namespace EmuEx
@@ -31,7 +33,15 @@ void MdSystem::onSessionOptionsLoaded(EmuApp &app)
 	config.region_detect = optionRegion;
 	mdInputPortDev[0] = optionInputPort1;
 	mdInputPortDev[1] = optionInputPort2;
+	gen_set_68k_overclock(optionCpuOverclock);
 	setupInput(app);
+}
+
+void MdSystem::setCpuOverclock(unsigned percent)
+{
+	sessionOptionSet();
+	optionCpuOverclock = percent;
+	gen_set_68k_overclock(percent);
 }
 
 bool MdSystem::resetSessionOptions(EmuApp &app)
@@ -42,6 +52,7 @@ bool MdSystem::resetSessionOptions(EmuApp &app)
 	optionInputPort1.reset();
 	optionInputPort2.reset();
 	optionMultiTap.reset();
+	optionCpuOverclock.reset();
 	onSessionOptionsLoaded(app);
 	return true;
 }
@@ -72,6 +83,7 @@ bool MdSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 			case CFGKEY_INPUT_PORT_1: return readOptionValue(io, optionInputPort1);
 			case CFGKEY_INPUT_PORT_2: return readOptionValue(io, optionInputPort2);
 			case CFGKEY_MULTITAP: return readOptionValue(io, optionMultiTap);
+			case CFGKEY_CPU_OVERCLOCK: return readOptionValue(io, optionCpuOverclock);
 		}
 	}
 	return false;
@@ -98,6 +110,7 @@ void MdSystem::writeConfig(ConfigType type, FileIO &io)
 		writeOptionValueIfNotDefault(io, optionInputPort1);
 		writeOptionValueIfNotDefault(io, optionInputPort2);
 		writeOptionValueIfNotDefault(io, optionMultiTap);
+		writeOptionValueIfNotDefault(io, optionCpuOverclock);
 	}
 }
 

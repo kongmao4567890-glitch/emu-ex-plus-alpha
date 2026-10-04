@@ -127,7 +127,7 @@ void S9xSA1MainLoop (void)
 	}
 
 	#undef CPU
-	int cycles = CPU.Cycles * 3;
+	int cycles = S9xSA1CycleBudget(CPU.Cycles);
 	#define CPU SA1
 
 	for (; SA1.Cycles < cycles && !(Memory.FillRAM[0x2200] & 0x60);)
@@ -167,13 +167,32 @@ void S9xSA1MainLoop (void)
 	S9xSA1UpdateTimer();
 }
 
+// The SA-1 timer counts real time: undo the clock setting's scaling of the
+// SA-1 cycle count (keeping the remainder so nothing drifts).
+static int32 S9xSA1TimerCycles (int32 delta)
+{
+	static int64	remainder = 0;
+	const int64		realBudget = 3 * 100 * 6;
+	const int64		budget = (int64) 3 * Settings.SA1ClockMultiplier * ONE_CYCLE;
+	if (budget == realBudget)
+	{
+		remainder = 0;
+		return delta;
+	}
+	int64	v = (int64) delta * realBudget + remainder;
+	int32	out = (int32) (v / budget);
+	remainder = v - (int64) out * budget;
+	return out;
+}
+
 static void S9xSA1UpdateTimer (void) // FIXME
 {
 	SA1.PrevHCounter = SA1.HCounter;
+	int32	elapsed = S9xSA1TimerCycles(SA1.Cycles - SA1.PrevCycles);
 
 	if (Memory.FillRAM[0x2210] & 0x80)
 	{
-		SA1.HCounter += (SA1.Cycles - SA1.PrevCycles);
+		SA1.HCounter += elapsed;
 		if (SA1.HCounter >= 0x800)
 		{
 			SA1.HCounter -= 0x800;
@@ -184,7 +203,7 @@ static void S9xSA1UpdateTimer (void) // FIXME
 	}
 	else
 	{
-		SA1.HCounter += (SA1.Cycles - SA1.PrevCycles);
+		SA1.HCounter += elapsed;
 		if (SA1.HCounter >= Timings.H_Max_Master)
 		{
 			SA1.HCounter -= Timings.H_Max_Master;

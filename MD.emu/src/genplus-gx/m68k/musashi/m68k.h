@@ -283,6 +283,11 @@ struct M68KCPU
   int irqLatency = 0;
   int32_t cycleCount = 0;
   int32_t endCycles = 0;
+  // Master clocks charged per master clock an instruction takes, 20-bit fixed
+  // point: below 1.0 overclocks the CPU (more instructions per scanline), as
+  // Genesis Plus GX's m68k.cycle_ratio does
+  static constexpr int cycleRatioShift = 20;
+  uint32_t cycleRatio = 1u << cycleRatioShift;
   _m68k_memory_map memory_map[256]{};
 
   /* Set the IPL0-IPL2 pins on the CPU (IRQ).

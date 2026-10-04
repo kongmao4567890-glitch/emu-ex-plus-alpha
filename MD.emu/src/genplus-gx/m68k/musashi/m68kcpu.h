@@ -788,7 +788,7 @@ using uint = unsigned;
 #define USE_ALL_CYCLES() m68ki_remaining_cycles = 0
 */
 
-#define USE_CYCLES(A)    m68ki_cpu.cycleCount += (A)
+#define USE_CYCLES(A)    m68ki_cpu.cycleCount += (int32_t)(((int64_t)(int32_t)(A) * m68ki_cpu.cycleRatio) >> M68KCPU::cycleRatioShift)
 #define END_CYCLES(A)    m68ki_cpu.cycleCount = (A)
 
 

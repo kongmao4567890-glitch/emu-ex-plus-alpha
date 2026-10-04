@@ -57,6 +57,200 @@ public:
 };
 #endif
 
+// 超频 / 降频: CPU, SA-1 and (Snes9x 1.6) SuperFX clocks, saved per game
+class ClockOptionView : public TableView, public MainAppHelper
+{
+	enum class Clock : uint8_t { CPU, SA1, SuperFX };
+
+	static int presetIndex(unsigned val)
+	{
+		constexpr unsigned presets[]{50, 75, 100, 125, 150, 200, 300};
+		for(int i = 0; i < 7; i++)
+		{
+			if(presets[i] == val)
+				return i;
+		}
+		return 7; // custom
+	}
+
+	static void printClock(Gfx::Text &t, unsigned val)
+	{
+		// Plain to_string: in the Snes9x 1.43 build, a std::format here (the
+		// file's first one there) leaves clang 21 crashing on a later
+		// log.info call in this file
+		if(val == 100)
+			t.resetString("100%（默认）");
+		else
+			t.resetString(std::to_string(val) + "%");
+	}
+
+	bool setClock(Clock c, int val)
+	{
+		auto &sys = system();
+		if(c == Clock::CPU)
+		{
+			if(!sys.optionCPUClockMultiplier.isValid(val))
+				return false;
+			sys.sessionOptionSet();
+			sys.optionCPUClockMultiplier = val;
+			setCPUSpeedMultiplier(val);
+			return true;
+		}
+		if(c == Clock::SA1)
+		{
+			if(!sys.optionSA1ClockMultiplier.isValid(val))
+				return false;
+			sys.sessionOptionSet();
+			sys.optionSA1ClockMultiplier = val;
+			setSA1SpeedMultiplier(val);
+			return true;
+		}
+		#ifndef SNES9X_VERSION_1_4
+		if(!sys.optionSuperFXClockMultiplier.isValid(val))
+			return false;
+		sys.sessionOptionSet();
+		sys.optionSuperFXClockMultiplier = val;
+		setSuperFXSpeedMultiplier(val);
+		return true;
+		#else
+		return false;
+		#endif
+	}
+
+	void collectCustom(Clock c, const Input::Event &e)
+	{
+		pushAndShowNewCollectValueInputView<int>(attachParams(), e,
+			c == Clock::SuperFX ? "输入 5 到 250" : "输入 25 到 400", "",
+			[this, c](CollectTextInputView&, auto val)
+			{
+				if(val > 0 && setClock(c, val))
+				{
+					if(c == Clock::CPU)
+						cpuClock.setSelected(7, *this);
+					else if(c == Clock::SA1)
+						sa1Clock.setSelected(7, *this);
+					#ifndef SNES9X_VERSION_1_4
+					else
+						superFXClock.setSelected(7, *this);
+					#endif
+					dismissPrevious();
+					return true;
+				}
+				app().postErrorMessage("值超出范围");
+				return false;
+			});
+	}
+
+	// Fewer master clocks per memory access, so more CPU instructions fit in a
+	// scanline: takes out slowdown in busy scenes, may upset timing-sensitive
+	// games
+	TextMenuItem cpuClockItem[8]
+	{
+		{"50%", attachParams(), {.id = 50}},
+		{"75%", attachParams(), {.id = 75}},
+		{"100%（默认）", attachParams(), {.id = 100}},
+		{"125%", attachParams(), {.id = 125}},
+		{"150%", attachParams(), {.id = 150}},
+		{"200%", attachParams(), {.id = 200}},
+		{"300%", attachParams(), {.id = 300}},
+		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::CPU, e); return false; }},
+	};
+
+	MultiChoiceMenuItem cpuClock
+	{
+		"CPU", attachParams(),
+		presetIndex(system().optionCPUClockMultiplier),
+		cpuClockItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text &t)
+			{
+				printClock(t, system().optionCPUClockMultiplier);
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item) { setClock(Clock::CPU, item.id.val); }
+		}
+	};
+
+	TextMenuItem sa1ClockItem[8]
+	{
+		{"50%", attachParams(), {.id = 50}},
+		{"75%", attachParams(), {.id = 75}},
+		{"100%（默认）", attachParams(), {.id = 100}},
+		{"125%", attachParams(), {.id = 125}},
+		{"150%", attachParams(), {.id = 150}},
+		{"200%", attachParams(), {.id = 200}},
+		{"300%", attachParams(), {.id = 300}},
+		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::SA1, e); return false; }},
+	};
+
+	MultiChoiceMenuItem sa1Clock
+	{
+		"SA-1 协处理器", attachParams(),
+		presetIndex(system().optionSA1ClockMultiplier),
+		sa1ClockItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text &t)
+			{
+				printClock(t, system().optionSA1ClockMultiplier);
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item) { setClock(Clock::SA1, item.id.val); }
+		}
+	};
+
+	#ifndef SNES9X_VERSION_1_4
+	TextMenuItem superFXClockItem[8]
+	{
+		{"50%", attachParams(), {.id = 50}},
+		{"75%", attachParams(), {.id = 75}},
+		{"100%（默认）", attachParams(), {.id = 100}},
+		{"125%", attachParams(), {.id = 125}},
+		{"150%", attachParams(), {.id = 150}},
+		{"200%", attachParams(), {.id = 200}},
+		{"250%", attachParams(), {.id = 250}},
+		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::SuperFX, e); return false; }},
+	};
+
+	MultiChoiceMenuItem superFXClock
+	{
+		"SuperFX 协处理器", attachParams(),
+		[this]()
+		{
+			unsigned val = system().optionSuperFXClockMultiplier;
+			return val == 250 ? 6 : (val == 300 ? 7 : presetIndex(val));
+		}(),
+		superFXClockItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text &t)
+			{
+				printClock(t, system().optionSuperFXClockMultiplier);
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item) { setClock(Clock::SuperFX, item.id.val); }
+		}
+	};
+	#endif
+
+	std::array<MenuItem*, IS_SNES9X_VERSION_1_4 ? 2 : 3> menuItem
+	{
+		&cpuClock,
+		&sa1Clock,
+		#ifndef SNES9X_VERSION_1_4
+		&superFXClock,
+		#endif
+	};
+
+public:
+	ClockOptionView(ViewAttachParams attach):
+		TableView
+		{
+			"超频 / 降频",
+			attach,
+			menuItem
+		}
+	{}
+};
+
 class ConsoleOptionView : public TableView, public MainAppHelper
 {
 	BoolMenuItem multitap
@@ -182,62 +376,15 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		}
 	};
 
-	void setSuperFXClock(unsigned val)
-	{
-		system().sessionOptionSet();
-		system().optionSuperFXClockMultiplier = val;
-		setSuperFXSpeedMultiplier(system().optionSuperFXClockMultiplier);
-	}
-
-	TextMenuItem superFXClockItem[2]
-	{
-		{"100%", attachParams(), [this]() { setSuperFXClock(100); }},
-		{"自定义", attachParams(),
-			[this](Input::Event e)
-			{
-				pushAndShowNewCollectValueInputView<int>(attachParams(), e, "输入 5 到 250", "",
-					[this](CollectTextInputView&, auto val)
-					{
-						if(system().optionSuperFXClockMultiplier.isValid(val))
-						{
-							setSuperFXClock(val);
-							superFXClock.setSelected(lastIndex(superFXClockItem), *this);
-							dismissPrevious();
-							return true;
-						}
-						else
-						{
-							app().postErrorMessage("值超出范围");
-							return false;
-						}
-					});
-				return false;
-			}
-		},
-	};
-
-	MultiChoiceMenuItem superFXClock
-	{
-		"SuperFX 时钟倍率", attachParams(),
-		[this]()
-		{
-			if(system().optionSuperFXClockMultiplier == 100)
-				return 0;
-			else
-				return 1;
-		}(),
-		superFXClockItem,
-		{
-			.onSetDisplayString = [this](auto, Gfx::Text& t)
-			{
-				t.resetString(std::format("{}%", system().optionSuperFXClockMultiplier.value()));
-				return true;
-			}
-		},
-	};
 	#endif
 
-	std::array<MenuItem*, IS_SNES9X_VERSION_1_4 ? 6 : 10> menuItem
+	TextMenuItem clockOptions
+	{
+		"超频 / 降频", attachParams(),
+		[this](const Input::Event &e) { pushAndShow(makeView<ClockOptionView>(), e); }
+	};
+
+	std::array<MenuItem*, IS_SNES9X_VERSION_1_4 ? 7 : 10> menuItem
 	{
 		&inputPorts,
 		&multitap,
@@ -249,8 +396,8 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		&emulationHacks,
 		&blockInvalidVRAMAccess,
 		&separateEchoBuffer,
-		&superFXClock,
 		#endif
+		&clockOptions,
 	};
 
 public:

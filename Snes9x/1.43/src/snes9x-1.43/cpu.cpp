@@ -87,6 +87,8 @@
   Nintendo Co., Limited and its subsidiary companies.
 *******************************************************************************/
 
+#include <algorithm>
+#include <cmath>
 #include "snes9x.h"
 #include "memmap.h"
 #include "ppu.h"
@@ -170,6 +172,32 @@ bool8 WinterGold = 0;
 extern uint8 *C4Ram;
 END_EXTERN_C
 #endif
+
+// Overclock (percent > 100) or underclock the S-CPU by scaling the master
+// clocks each memory access takes: more instructions fit in a scanline while
+// the APU, which runs off CPU.Cycles, keeps real time -- unlike raising
+// H_Max (CyclesPercentage), which speeds the music up too.
+void S9xSetCPUClockMultiplier (uint32 percent)
+{
+    auto scaled = [percent](int clocks)
+    {
+	return std::max(1, (int) std::lround(clocks * 100.0 / percent));
+    };
+    Settings.OneClockCycle = scaled(6);
+    Settings.OneSlowClockCycle = scaled(8);
+    Settings.TwoClockCycles = scaled(12);
+    // Rebuild the speed map and the speeds cached from it
+    CPU.FastROMSpeed = (Memory.FillRAM && (Memory.FillRAM[0x420d] & 1)) ? ONE_CYCLE : SLOW_ONE_CYCLE;
+    Memory.ResetSpeedMap();
+    CPU.MemSpeed = Memory.MemorySpeed[((ICPU.ShiftedPB + Registers.PC) >> MEMMAP_SHIFT) & MEMMAP_MASK];
+    CPU.MemSpeedx2 = CPU.MemSpeed << 1;
+}
+
+// SA-1 clock in percent (see S9xSA1InstructionsThisStep)
+void S9xSetSA1ClockMultiplier (uint32 percent)
+{
+    Settings.SA1ClockMultiplier = percent;
+}
 
 void S9xReset (void)
 {

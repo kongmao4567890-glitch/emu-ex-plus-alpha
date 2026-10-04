@@ -123,6 +123,9 @@ void Snes9xSystem::readState(EmuApp &, std::span<uint8_t> buff)
 	}
 	if(!unfreezeStateFrom(buff))
 		throw std::runtime_error("即时存档数据无效");
+	// The state brings back the memory speeds cached at the clock it was saved
+	// with; recompute them for the current CPU clock setting.
+	setCPUSpeedMultiplier(optionCPUClockMultiplier);
 	IPPU.RenderThisFrame = TRUE;
 }
 
