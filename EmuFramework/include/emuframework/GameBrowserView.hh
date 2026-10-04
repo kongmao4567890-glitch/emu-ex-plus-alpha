@@ -44,6 +44,7 @@ public:
 	void onHide() final;
 	void onAddedToController(ViewController*, const Input::Event&) final;
 	bool inputEvent(const Input::Event&, ViewInputEventParams) final;
+	bool onDocumentPicked(const DocumentPickerEvent&) final;
 	std::u16string_view name() const final { return u"游戏列表"; }
 
 	WRect previewBounds() const { return previewRect; }

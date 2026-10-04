@@ -105,6 +105,11 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		"打开单个游戏（浏览文件）", attach,
 		[this](const Input::Event &e)
 		{
+			// The system document picker sees every file on Android 11+, where
+			// the built-in browser only lists other apps' files once "all files
+			// access" is granted. Its result comes back in onDocumentPicked().
+			if(appContext().hasSystemDocumentPicker() && appContext().showSystemDocumentPicker())
+				return;
 			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
 		}
 	},
@@ -798,6 +803,18 @@ void GameBrowserView::dedupeGameList()
 	}
 	gameList = std::move(deduped);
 	log.info("hid {} duplicate entries, {} games listed", before - gameList.size(), gameList.size());
+}
+
+bool GameBrowserView::onDocumentPicked(const DocumentPickerEvent &e)
+{
+	// a picked folder goes the usual way: browse it in the file picker
+	if(appContext().fileUriType(e.uri) == FS::file_type::directory)
+		return false;
+	// A game from outside the list starts right away instead of in the preview
+	app().stopPreviewEmulation();
+	lastLoadedPath = FS::PathString{e.uri};
+	app().onSelectFileFromPicker({}, e.uri, e.displayName, appContext().defaultInputEvent(), {}, attachParams());
+	return true;
 }
 
 void GameBrowserView::onGameClicked(int idx, const Input::Event &e)

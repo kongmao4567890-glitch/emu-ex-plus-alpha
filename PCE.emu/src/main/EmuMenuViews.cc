@@ -56,12 +56,16 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	// pce_fast runs the HuC6280 this many times faster: shooters lose their
 	// slowdown; timing-sensitive games may misbehave. Read when a game loads.
-	TextMenuItem cpuOverclockItem[4]
+	TextMenuItem cpuOverclockItem[8]
 	{
 		{"1 倍（默认）", attachParams(), {.id = 1}},
 		{"2 倍", attachParams(), {.id = 2}},
 		{"3 倍", attachParams(), {.id = 3}},
 		{"4 倍", attachParams(), {.id = 4}},
+		{"5 倍", attachParams(), {.id = 5}},
+		{"6 倍", attachParams(), {.id = 6}},
+		{"7 倍", attachParams(), {.id = 7}},
+		{"8 倍", attachParams(), {.id = 8}},
 	};
 
 	MultiChoiceMenuItem cpuOverclock

@@ -60,7 +60,12 @@ bool Snes9xSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 			#ifndef SNES9X_VERSION_1_4
 			case CFGKEY_BLOCK_INVALID_VRAM_ACCESS: return readOptionValue(io, optionBlockInvalidVRAMAccess);
 			case CFGKEY_SEPARATE_ECHO_BUFFER: return readOptionValue(io, optionSeparateEchoBuffer);
-			case CFGKEY_SUPERFX_CLOCK_MULTIPLIER: return readOptionValue(io, optionSuperFXClockMultiplier);
+			case CFGKEY_SUPERFX_CLOCK_MULTIPLIER:
+				// stored as 1 byte before the limit went past 255
+				if(io.size() == 1)
+					return readOptionValue<uint8_t>(io, [&](auto v){ optionSuperFXClockMultiplier = v; },
+						[&](auto v){ return optionSuperFXClockMultiplier.isValid(v); });
+				return readOptionValue(io, optionSuperFXClockMultiplier);
 			#endif
 		}
 	}

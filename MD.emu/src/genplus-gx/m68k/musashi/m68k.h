@@ -288,6 +288,7 @@ struct M68KCPU
   // Genesis Plus GX's m68k.cycle_ratio does
   static constexpr int cycleRatioShift = 20;
   uint32_t cycleRatio = 1u << cycleRatioShift;
+  uint32_t cycleFrac = 0;
   _m68k_memory_map memory_map[256]{};
 
   /* Set the IPL0-IPL2 pins on the CPU (IRQ).
