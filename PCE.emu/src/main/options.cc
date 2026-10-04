@@ -40,6 +40,7 @@ bool PceSystem::resetSessionOptions(EmuApp &app)
 {
 	optionArcadeCard.reset();
 	option6BtnPad.reset();
+	optionCpuOverclock.reset();
 	visibleLines = defaultVisibleLines;
 	core = EmuCore::Auto;
 	onSessionOptionsLoaded(app);
@@ -70,6 +71,7 @@ bool PceSystem::readConfig(ConfigType type, MapIO &io, unsigned key)
 		{
 			case CFGKEY_ARCADE_CARD: return readOptionValue(io, optionArcadeCard);
 			case CFGKEY_6_BTN_PAD: return readOptionValue(io, option6BtnPad);
+			case CFGKEY_CPU_OVERCLOCK: return readOptionValue(io, optionCpuOverclock);
 			case CFGKEY_VISIBLE_LINES: return readOptionValue(io, visibleLines, visibleLinesAreValid);
 			case CFGKEY_EMU_CORE: return readOptionValue(io, core, [](auto val){return val <= lastEnum<EmuCore>;});
 		}
@@ -103,6 +105,7 @@ void PceSystem::writeConfig(ConfigType type, FileIO &io)
 	{
 		writeOptionValueIfNotDefault(io, optionArcadeCard);
 		writeOptionValueIfNotDefault(io, option6BtnPad);
+		writeOptionValueIfNotDefault(io, optionCpuOverclock);
 		if(visibleLines != defaultVisibleLines)
 			writeOptionValue<VisibleLines>(io, CFGKEY_VISIBLE_LINES, visibleLines);
 		writeOptionValueIfNotDefault(io, CFGKEY_EMU_CORE, core, EmuCore::Auto);
@@ -195,7 +198,7 @@ uint64 MDFN_GetSettingUI(const char *name_)
 	std::string_view name{name_};
 	auto &sys = static_cast<PceSystem&>(gSystem());
 	if("pce_fast.ocmultiplier" == name)
-		return 1;
+		return sys.optionCpuOverclock;
 	if("pce_fast.cdspeed" == name)
 		return sys.cdSpeed;
 	if(name.ends_with(".cdpsgvolume"))

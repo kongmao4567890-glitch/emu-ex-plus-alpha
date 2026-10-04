@@ -316,10 +316,15 @@ struct SSettings
 
   static const bool8  SeparateEchoBuffer = 0;
 	uint32	SuperFXClockMultiplier = 100;
+	// SA-1 speed in percent, on top of whatever the CPU setting does to the
+	// SA-1's own instruction costs (see S9xSA1CycleBudget)
+	uint32	SA1ClockMultiplier = 100;
   static const int OverclockMode = 0;
-	static const int	OneClockCycle = 6;
-	static const int	OneSlowClockCycle = 8;
-	static const int	TwoClockCycles = 12;
+	// Master clocks per CPU memory access; S9xSetCPUClockMultiplier scales
+	// them down to overclock (6/8/12 is the real hardware)
+	int	OneClockCycle = 6;
+	int	OneSlowClockCycle = 8;
+	int	TwoClockCycles = 12;
 	static const int	MaxSpriteTilesPerLine = 34;
 };
 

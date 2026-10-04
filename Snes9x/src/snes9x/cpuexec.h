@@ -48,6 +48,7 @@ template <bool HAS_SA1>
 void S9xMainLoop2 (void);
 void S9xMainLoop (void);
 void S9xReset (void);
+void S9xSetCPUClockMultiplier (uint32);
 void S9xSoftReset (void);
 void S9xDoHEventProcessing (void);
 

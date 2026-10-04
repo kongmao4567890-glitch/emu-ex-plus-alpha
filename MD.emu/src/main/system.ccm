@@ -86,6 +86,7 @@ enum MdConfigKey
 	CFGKEY_MD_REGION = 284, CFGKEY_VIDEO_SYSTEM = 285,
 	CFGKEY_INPUT_PORT_1 = 286, CFGKEY_INPUT_PORT_2 = 287,
 	CFGKEY_MULTITAP = 288, CFGKEY_CHEATS_PATH = 289,
+	CFGKEY_CPU_OVERCLOCK = 290,
 };
 
 export bool hasBinExtension(std::string_view name) { return endsWithAnyCaseless(name, ".bin"); }
@@ -132,6 +133,11 @@ public:
 	{
 		.isValid = isValidWithMax<2>
 	}> optionVideoSystem;
+	// Main 68000 clock in percent of the real one
+	Property<uint16_t, CFGKEY_CPU_OVERCLOCK,
+	{
+		.defaultValue = 100, .isValid = isValidWithMinMax<100, 400>
+	}> optionCpuOverclock;
 	#ifndef NO_SCD
 	FS::PathString cdBiosUSAPath, cdBiosJpnPath, cdBiosEurPath;
 	#endif
@@ -181,6 +187,7 @@ public:
 	void renderFramebuffer(EmuVideo&);
 	void onOptionsLoaded();
 	void onSessionOptionsLoaded(EmuApp&);
+	void setCpuOverclock(unsigned percent);
 	bool onPointerInputStart(const Input::MotionEvent&, Input::DragTrackerState, WindowRect gameRect);
 	bool onPointerInputUpdate(const Input::MotionEvent&, Input::DragTrackerState dragState,
 		Input::DragTrackerState prevDragState, WindowRect gameRect);

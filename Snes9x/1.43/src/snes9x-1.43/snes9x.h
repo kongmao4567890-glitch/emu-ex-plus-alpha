@@ -169,9 +169,11 @@ void removeFileHelper(const char *filename);
 
 #define SNES_APUTIMER2_CYCLEx10000 ((uint32) ((SNES_CYCLES_PER_SCANLINE * 10000L) * (1.0 / 64000.0) / SNES_SCANLINE_TIME + 0.5))
 
-#define ONE_CYCLE 6
-#define SLOW_ONE_CYCLE 8
-#define TWO_CYCLES 12
+// Master clocks per CPU memory access (6/8/12 on the real hardware);
+// S9xSetCPUClockMultiplier scales them to over- or underclock the CPU
+#define ONE_CYCLE (Settings.OneClockCycle)
+#define SLOW_ONE_CYCLE (Settings.OneSlowClockCycle)
+#define TWO_CYCLES (Settings.TwoClockCycles)
 
 
 #define SNES_TR_MASK	    (1 << 4)
@@ -254,6 +256,11 @@ struct SSettings{
     int   H_Max = (int)SNES_CYCLES_PER_SCANLINE;
     int   HBlankStart = (256 * (int)SNES_CYCLES_PER_SCANLINE) / SNES_HCOUNTER_MAX;
     static const int   CyclesPercentage = 100;
+    int   OneClockCycle = 6;
+    int   OneSlowClockCycle = 8;
+    int   TwoClockCycles = 12;
+    // SA-1 speed in percent: instructions it runs per S-CPU instruction / 3
+    uint32 SA1ClockMultiplier = 100;
     static const bool8  DisableIRQ = 0;
 
 		#ifdef NETPLAY_SUPPORT

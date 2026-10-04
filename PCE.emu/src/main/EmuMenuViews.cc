@@ -54,6 +54,31 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		}
 	};
 
+	// pce_fast runs the HuC6280 this many times faster: shooters lose their
+	// slowdown; timing-sensitive games may misbehave. Read when a game loads.
+	TextMenuItem cpuOverclockItem[4]
+	{
+		{"1 倍（默认）", attachParams(), {.id = 1}},
+		{"2 倍", attachParams(), {.id = 2}},
+		{"3 倍", attachParams(), {.id = 3}},
+		{"4 倍", attachParams(), {.id = 4}},
+	};
+
+	MultiChoiceMenuItem cpuOverclock
+	{
+		"CPU 超频（pce_fast 核心）", attachParams(),
+		MenuId{system().optionCpuOverclock.value()},
+		cpuOverclockItem,
+		{
+			.defaultItemOnSelect = [this](TextMenuItem &item, const Input::Event &e)
+			{
+				system().sessionOptionSet();
+				system().optionCpuOverclock = item.id.val;
+				app().promptSystemReloadDueToSetOption(attachParams(), e);
+			}
+		}
+	};
+
 	TextHeadingMenuItem videoHeading{"视频", attachParams()};
 
 	TextMenuItem visibleVideoLinesItem[5]
@@ -131,10 +156,11 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		};
 	}
 
-	std::array<MenuItem*, 5> menuItem
+	std::array<MenuItem*, 6> menuItem
 	{
 		&sixButtonPad,
 		&arcadeCard,
+		&cpuOverclock,
 		&emuCore,
 		&videoHeading,
 		&visibleVideoLines,

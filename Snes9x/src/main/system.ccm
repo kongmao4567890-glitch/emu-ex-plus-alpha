@@ -14,6 +14,8 @@ module;
 #include <apu.h>
 #endif
 
+void S9xSetCPUClockMultiplier(uint32);
+
 export module system;
 import emuex;
 import imagine;
@@ -73,6 +75,7 @@ enum Snes9xConfigKey
 	CFGKEY_CHEATS_PATH = 284, CFGKEY_PATCHES_PATH = 285,
 	CFGKEY_SATELLAVIEW_PATH = 286, CFGKEY_SUFAMI_BIOS_PATH = 287,
 	CFGKEY_BSX_BIOS_PATH = 288, CFGKEY_DEINTERLACE_MODE = 289,
+	CFGKEY_CPU_CLOCK_MULTIPLIER = 290, CFGKEY_SA1_CLOCK_MULTIPLIER = 291,
 };
 
 constexpr int inputPortMinVal = IS_SNES9X_VERSION_1_4 ? 0 : -1;
@@ -91,6 +94,18 @@ export void setSuperFXSpeedMultiplier(unsigned val)
 	Settings.SuperFXClockMultiplier = val;
 	S9xSetSuperFXTiming(val);
 	#endif
+}
+
+// Over- or underclock the S-CPU (percent of the real clock)
+export void setCPUSpeedMultiplier(unsigned val)
+{
+	S9xSetCPUClockMultiplier(val);
+}
+
+// Over- or underclock the SA-1 coprocessor (percent of the real clock)
+export void setSA1SpeedMultiplier(unsigned val)
+{
+	Settings.SA1ClockMultiplier = val;
 }
 
 export unsigned parseHex(const char*);
@@ -139,6 +154,14 @@ public:
 	{
 		.defaultValue = !IS_SNES9X_VERSION_1_4
 	}> optionAllowExtendedVideoLines;
+	Property<uint16_t, CFGKEY_CPU_CLOCK_MULTIPLIER,
+	{
+		.defaultValue = 100, .isValid = isValidWithMinMax<25, 400>
+	}> optionCPUClockMultiplier;
+	Property<uint16_t, CFGKEY_SA1_CLOCK_MULTIPLIER,
+	{
+		.defaultValue = 100, .isValid = isValidWithMinMax<25, 400>
+	}> optionSA1ClockMultiplier;
 	#ifndef SNES9X_VERSION_1_4
 	Property<bool, CFGKEY_BLOCK_INVALID_VRAM_ACCESS,
 	{

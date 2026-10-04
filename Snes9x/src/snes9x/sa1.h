@@ -95,6 +95,16 @@ void S9xSA1Init (void);
 void S9xSA1MainLoop (void);
 void S9xSA1PostLoadState (void);
 
+// SA-1 cycles the SA-1 may run for `cycles` master clocks of the S-CPU:
+// three times as many at the real clock, scaled by the SA-1 clock setting.
+// The SA-1's instructions cost ONE_CYCLE / TWO_CYCLES like the S-CPU's, so
+// overclocking the S-CPU shortens them too; the ONE_CYCLE / 6 factor takes
+// that back out, leaving the SA-1 at its own setting.
+static inline int32 S9xSA1CycleBudget (int32 cycles)
+{
+	return (int32) ((int64) cycles * 3 * Settings.SA1ClockMultiplier * ONE_CYCLE / (100 * 6));
+}
+
 static inline void S9xSA1UnpackStatus (void)
 {
 	SA1._Zero = (SA1Registers.PL & Zero) == 0;

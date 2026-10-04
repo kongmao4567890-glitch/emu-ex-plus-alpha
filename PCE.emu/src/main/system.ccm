@@ -50,7 +50,7 @@ enum PceConfigKey
 	CFGKEY_NO_SPRITE_LIMIT = 281, CFGKEY_CD_SPEED = 282,
 	CFGKEY_CDDA_VOLUME = 283, CFGKEY_ADPCM_VOLUME = 284,
 	CFGKEY_ADPCM_FILTER = 285, CFGKEY_EMU_CORE = 286,
-	CFGKEY_NO_MD5_FILENAMES = 287,
+	CFGKEY_NO_MD5_FILENAMES = 287, CFGKEY_CPU_OVERCLOCK = 288,
 };
 
 struct VisibleLines
@@ -95,6 +95,12 @@ public:
 		.defaultValue = true
 	}> optionArcadeCard;
 	Property<bool, CFGKEY_6_BTN_PAD> option6BtnPad;
+	// pce_fast's CPU clock multiplier ("pce_fast.ocmultiplier"), read when a
+	// game loads
+	Property<uint8_t, CFGKEY_CPU_OVERCLOCK,
+	{
+		.defaultValue = 1, .isValid = isValidWithMinMax<1, 4>
+	}> optionCpuOverclock;
 	VisibleLines defaultVisibleLines{};
 	VisibleLines visibleLines{};
 	uint8_t cdSpeed{2};

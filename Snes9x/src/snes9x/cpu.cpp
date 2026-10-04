@@ -4,8 +4,11 @@
    For further information, consult the LICENSE file in the root directory.
 \*****************************************************************************/
 
+#include <algorithm>
+#include <cmath>
 #include "snes9x.h"
 #include "memmap.h"
+#include "sa1.h"
 #include "dma.h"
 #include "apu/apu.h"
 #include "fxemu.h"
@@ -90,6 +93,30 @@ static void S9xSoftResetCPU (void)
 	ICPU.S9xOpLengths = S9xOpLengthsM1X1;
 
 	S9xUnpackStatus();
+}
+
+// Overclock (percent > 100) or underclock the S-CPU by scaling the master
+// clocks each memory access takes (6/8/12 at the real clock), as libretro's
+// "reduce slowdown" does: more instructions fit in each scanline while video,
+// audio and the coprocessors keep their timing. DMA uses the same costs, so
+// it speeds up with the CPU.
+void S9xSetCPUClockMultiplier (uint32 percent)
+{
+	auto scaled = [percent](int clocks)
+	{
+		return std::max(1, (int) std::lround(clocks * 100.0 / percent));
+	};
+	Settings.OneClockCycle = scaled(6);
+	Settings.OneSlowClockCycle = scaled(8);
+	Settings.TwoClockCycles = scaled(12);
+	// Refresh the speeds cached from the old values
+	CPU.FastROMSpeed = (Memory.FillRAM[0x420d] & 1) ? ONE_CYCLE : SLOW_ONE_CYCLE;
+	if (Memory.ROM)
+	{
+		S9xSetPCBase(Registers.PBPC);
+		if (Settings.SA1)
+			S9xSA1SetPCBase(SA1Registers.PBPC);
+	}
 }
 
 void S9xReset (void)

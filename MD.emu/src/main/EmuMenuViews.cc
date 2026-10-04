@@ -171,7 +171,31 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		app().promptSystemReloadDueToSetOption(attachParams(), e);
 	}
 
-	StaticArrayList<MenuItem*, 5> item;
+	// Charges the 68000 fewer master clocks per instruction, so more of them
+	// fit in a scanline: takes out slowdown in busy scenes; timing-sensitive
+	// games may misbehave. Applies at once.
+	TextMenuItem cpuOverclockItem[7]
+	{
+		{"100%（默认）", attachParams(), {.id = 100}},
+		{"125%", attachParams(), {.id = 125}},
+		{"150%", attachParams(), {.id = 150}},
+		{"175%", attachParams(), {.id = 175}},
+		{"200%", attachParams(), {.id = 200}},
+		{"250%", attachParams(), {.id = 250}},
+		{"300%", attachParams(), {.id = 300}},
+	};
+
+	MultiChoiceMenuItem cpuOverclock
+	{
+		"68000 CPU 超频", attachParams(),
+		MenuId{system().optionCpuOverclock.value()},
+		cpuOverclockItem,
+		{
+			.defaultItemOnSelect = [this](TextMenuItem &item) { system().setCpuOverclock(item.id.val); }
+		}
+	};
+
+	StaticArrayList<MenuItem*, 6> item;
 
 public:
 	ConsoleOptionView(ViewAttachParams attach):
@@ -187,6 +211,7 @@ public:
 			item.emplace_back(&inputPorts);
 			item.emplace_back(&sixButtonPad);
 			item.emplace_back(&multitap);
+			item.emplace_back(&cpuOverclock);
 		}
 		item.emplace_back(&videoSystem);
 		item.emplace_back(&region);

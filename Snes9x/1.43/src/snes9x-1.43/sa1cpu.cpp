@@ -140,9 +140,22 @@
 
 #include "cpuops.cpp"
 
+// How many SA-1 instructions to run alongside this S-CPU instruction: three
+// at the real clock, scaled by the SA-1 clock setting, carrying the fraction
+// over to the next call.
+static int S9xSA1InstructionsThisStep ()
+{
+    static uint32 credit = 0;
+    credit += 3 * Settings.SA1ClockMultiplier;
+    int n = credit / 100;
+    credit -= n * 100;
+    return n;
+}
+
 void S9xSA1MainLoop ()
 {
     int i;
+    int steps = S9xSA1InstructionsThisStep ();
 
 #if 0
     if (SA1.Flags & NMI_FLAG)
@@ -174,7 +187,7 @@ void S9xSA1MainLoop ()
 #ifdef DEBUGGER
     if (SA1.Flags & TRACE_FLAG)
     {
-	for (i = 0; i < 3 && SA1.Executing; i++)
+	for (i = 0; i < steps && SA1.Executing; i++)
 	{
 	    S9xSA1Trace ();
 #ifdef CPU_SHUTDOWN
@@ -185,7 +198,7 @@ void S9xSA1MainLoop ()
     }
     else
 #endif
-    for (i = 0; i < 3 && SA1.Executing; i++)
+    for (i = 0; i < steps && SA1.Executing; i++)
     {
 #ifdef CPU_SHUTDOWN
 	SA1.PCAtOpcodeStart = SA1.PC;

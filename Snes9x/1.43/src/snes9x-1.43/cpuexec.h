@@ -121,6 +121,9 @@ struct SICPU
     uint32 FrameAdvanceCount;
 };
 
+// C++ linkage, like the Snes9x 1.6 core, so the frontend declares it once
+void S9xSetCPUClockMultiplier (uint32);
+
 START_EXTERN_C
 void S9xMainLoop (void);
 void S9xReset (void);
