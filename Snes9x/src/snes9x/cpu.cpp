@@ -119,6 +119,12 @@ void S9xSetCPUClockMultiplier (uint32 percent)
 	}
 }
 
+// SA-1 clock in percent (see S9xSA1CycleBudget)
+void S9xSetSA1ClockMultiplier (uint32 percent)
+{
+	Settings.SA1ClockMultiplier = percent;
+}
+
 void S9xReset (void)
 {
 	S9xResetSaveTimer(FALSE);

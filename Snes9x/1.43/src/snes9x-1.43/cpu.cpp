@@ -193,6 +193,12 @@ void S9xSetCPUClockMultiplier (uint32 percent)
     CPU.MemSpeedx2 = CPU.MemSpeed << 1;
 }
 
+// SA-1 clock in percent (see S9xSA1InstructionsThisStep)
+void S9xSetSA1ClockMultiplier (uint32 percent)
+{
+    Settings.SA1ClockMultiplier = percent;
+}
+
 void S9xReset (void)
 {
     if (Settings.SuperFX)

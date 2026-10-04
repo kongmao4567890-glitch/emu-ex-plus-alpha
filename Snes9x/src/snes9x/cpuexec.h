@@ -49,6 +49,7 @@ void S9xMainLoop2 (void);
 void S9xMainLoop (void);
 void S9xReset (void);
 void S9xSetCPUClockMultiplier (uint32);
+void S9xSetSA1ClockMultiplier (uint32);
 void S9xSoftReset (void);
 void S9xDoHEventProcessing (void);
 

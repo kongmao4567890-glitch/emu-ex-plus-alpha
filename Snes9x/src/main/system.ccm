@@ -14,7 +14,10 @@ module;
 #include <apu.h>
 #endif
 
+// Defined in the cores' cpu.cpp; the module only calls them, so it never
+// has to reach into the core's Settings struct itself
 void S9xSetCPUClockMultiplier(uint32);
+void S9xSetSA1ClockMultiplier(uint32);
 
 export module system;
 import emuex;
@@ -105,7 +108,7 @@ export void setCPUSpeedMultiplier(unsigned val)
 // Over- or underclock the SA-1 coprocessor (percent of the real clock)
 export void setSA1SpeedMultiplier(unsigned val)
 {
-	Settings.SA1ClockMultiplier = val;
+	S9xSetSA1ClockMultiplier(val);
 }
 
 export unsigned parseHex(const char*);
