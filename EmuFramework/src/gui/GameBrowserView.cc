@@ -51,7 +51,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 				[&](const ItemsMessage&) -> ItemReply
 				{
 					if(gameList.empty())
-						return scanning ? 2uz : 1uz;
+						return scanning ? 3uz : 2uz;
 					// a search that matches nothing still shows a row saying so
 					return headerRows() + std::max(visibleCount(), searchActive() ? 1uz : 0uz);
 				},
@@ -60,11 +60,13 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 					size_t idx = m.idx;
 					if(!idx)
 						return static_cast<MenuItem*>(&selectFolderBtn);
+					if(idx == 1)
+						return static_cast<MenuItem*>(&openFileBtn);
 					if(gameList.empty())
 						return static_cast<MenuItem*>(&scanningItem);
-					if(idx == 1)
+					if(idx == 2)
 						return static_cast<MenuItem*>(&searchItem);
-					if(searchActive() && idx == 2)
+					if(searchActive() && idx == 3)
 						return static_cast<MenuItem*>(&clearSearchItem);
 					size_t row = idx - headerRows();
 					if(row >= visibleCount())
@@ -96,6 +98,14 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 					picker.dismiss();
 				});
 			pushAndShowModal(std::move(picker), e);
+		}
+	},
+	openFileBtn
+	{
+		"打开单个游戏（浏览文件）", attach,
+		[this](const Input::Event &e)
+		{
+			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
 		}
 	},
 	searchItem

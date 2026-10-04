@@ -142,13 +142,15 @@
 
 // How many SA-1 instructions to run alongside this S-CPU instruction: three
 // at the real clock, scaled by the SA-1 clock setting, carrying the fraction
-// over to the next call.
+// over to the next call. An overclocked S-CPU runs more instructions per
+// frame, which would drag the SA-1 along; the ONE_CYCLE / 6 factor takes
+// that back out, leaving the SA-1 at its own setting.
 static int S9xSA1InstructionsThisStep ()
 {
     static uint32 credit = 0;
-    credit += 3 * Settings.SA1ClockMultiplier;
-    int n = credit / 100;
-    credit -= n * 100;
+    credit += 3 * Settings.SA1ClockMultiplier * ONE_CYCLE;
+    int n = credit / 600;
+    credit -= n * 600;
     return n;
 }
 
