@@ -852,11 +852,11 @@ void GameBrowserView::place()
 		fullRect = viewRect();
 	if(fullRect.xSize() > fullRect.ySize())
 	{
-		// Landscape: list in a column on the left, the preview gets the rest at
-		// full height (stacked, it would only get 40% of an already short screen)
+		// Landscape: preview on the left at full height (stacked, it would only
+		// get 40% of an already short screen), list in a column on the right
 		int listW = fullRect.xSize() * 42 / 100;
-		listRect = WRect{{fullRect.x, fullRect.y}, {fullRect.x + listW, fullRect.y2}};
-		previewRect = WRect{{listRect.x2, fullRect.y}, {fullRect.x2, fullRect.y2}};
+		listRect = WRect{{fullRect.x2 - listW, fullRect.y}, {fullRect.x2, fullRect.y2}};
+		previewRect = WRect{{fullRect.x, fullRect.y}, {listRect.x, fullRect.y2}};
 	}
 	else
 	{
