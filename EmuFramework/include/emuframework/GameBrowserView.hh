@@ -32,6 +32,9 @@ namespace EmuEx
 
 using namespace IG;
 
+// Shared between the view's title and the ViewStack lookups that find it by name
+inline constexpr std::u16string_view gameBrowserViewName{u"游戏列表"};
+
 class GameBrowserView : public TableView, public EmuAppHelper
 {
 public:
@@ -45,7 +48,9 @@ public:
 	void onAddedToController(ViewController*, const Input::Event&) final;
 	bool inputEvent(const Input::Event&, ViewInputEventParams) final;
 	bool onDocumentPicked(const DocumentPickerEvent&) final;
-	std::u16string_view name() const final { return u"游戏列表"; }
+	std::u16string_view name() const final { return gameBrowserViewName; }
+	// back from the game: run the loaded game in the preview again
+	void resumePreview();
 
 	WRect previewBounds() const { return previewRect; }
 

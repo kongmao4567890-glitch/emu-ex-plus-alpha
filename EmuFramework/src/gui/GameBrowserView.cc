@@ -805,6 +805,15 @@ void GameBrowserView::dedupeGameList()
 	log.info("hid {} duplicate entries, {} games listed", before - gameList.size(), gameList.size());
 }
 
+void GameBrowserView::resumePreview()
+{
+	if(!app().system().hasContent())
+		return;
+	app().startPreviewEmulation();
+	if(fastForwardActive)
+		app().setRunSpeed(app().altSpeedAsDouble(AltSpeedMode::fast));
+}
+
 bool GameBrowserView::onDocumentPicked(const DocumentPickerEvent &e)
 {
 	// a picked folder goes the usual way: browse it in the file picker

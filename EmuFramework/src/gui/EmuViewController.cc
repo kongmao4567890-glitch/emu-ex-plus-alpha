@@ -17,6 +17,7 @@
 #include <emuframework/EmuApp.hh>
 #include <emuframework/MainMenuView.hh>
 #include <emuframework/SystemActionsView.hh>
+#include <emuframework/GameBrowserView.hh>
 #include "../WindowData.hh"
 import imagine;
 
@@ -441,6 +442,24 @@ void EmuViewController::showSystemActionsView(ViewAttachParams attach, const Inp
 	{
 		viewStack.pushAndShow(app().makeView(attach, EmuApp::ViewID::SYSTEM_ACTIONS), e);
 	}
+}
+
+// Leaves the game (paused, still loaded) for the game list, which keeps
+// running it in its preview: picking it again goes straight back in
+void EmuViewController::showGameList(const Input::Event &e)
+{
+	app().showUI(false);
+	if(int idx = viewStack.viewIdx(gameBrowserViewName); idx >= 0)
+	{
+		viewStack.popTo(idx);
+	}
+	else
+	{
+		// backed out of the list to the main menu earlier
+		viewStack.popToRoot();
+		viewStack.pushAndShow(std::make_unique<GameBrowserView>(viewStack.top().attachParams()), e, false, false);
+	}
+	static_cast<GameBrowserView&>(viewStack.top()).resumePreview();
 }
 
 void EmuViewController::onInputDevicesChanged()
