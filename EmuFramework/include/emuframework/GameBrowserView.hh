@@ -147,6 +147,8 @@ private:
 	FS::PathString lastLoadedPath{};
 	Gfx::IColQuads bgQuads;
 	Gfx::IColQuads ffBtnQuads;
+	WRect fullRect{}; // area given by the controller
+	WRect tableRect{}; // part of it the TableView scrolls in
 	WRect previewRect{};
 	WRect listRect{};
 	WRect fastForwardRect{};

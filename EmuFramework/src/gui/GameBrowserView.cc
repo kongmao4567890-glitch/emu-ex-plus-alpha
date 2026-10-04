@@ -845,11 +845,25 @@ void GameBrowserView::onGameClicked(int idx, const Input::Event &e)
 
 void GameBrowserView::place()
 {
-	auto fullRect = viewRect();
-	int totalH = fullRect.ySize();
-	int previewH = totalH * 40 / 100;
-	int listY = fullRect.y + previewH;
-	previewRect = WRect{{fullRect.x, fullRect.y}, {fullRect.x2, listY}};
+	// place() shrinks this view's rect to the table, so only a rect that differs
+	// from that came from the controller and is the whole area to lay out in;
+	// re-placing from inside (scan progress etc.) keeps the last one
+	if(viewRect() != tableRect)
+		fullRect = viewRect();
+	if(fullRect.xSize() > fullRect.ySize())
+	{
+		// Landscape: list in a column on the left, the preview gets the rest at
+		// full height (stacked, it would only get 40% of an already short screen)
+		int listW = fullRect.xSize() * 42 / 100;
+		listRect = WRect{{fullRect.x, fullRect.y}, {fullRect.x + listW, fullRect.y2}};
+		previewRect = WRect{{listRect.x2, fullRect.y}, {fullRect.x2, fullRect.y2}};
+	}
+	else
+	{
+		int previewH = fullRect.ySize() * 40 / 100;
+		previewRect = WRect{{fullRect.x, fullRect.y}, {fullRect.x2, fullRect.y + previewH}};
+		listRect = WRect{{fullRect.x, previewRect.y2}, {fullRect.x2, fullRect.y2}};
+	}
 
 	titleItem.place();
 	auto titleH = titleItem.ySize();
@@ -867,8 +881,7 @@ void GameBrowserView::place()
 		: Gfx::PackedColor::format.build(0.2, 0.5, 0.9, 0.5);
 	ffBtnQuads.write(0, {.bounds = fastForwardRect.as<int16_t>(), .color = ffColor});
 
-	auto tableRect = WRect{{fullRect.x, listY + titleH}, {fullRect.x2, fullRect.y2}};
-	listRect = WRect{{fullRect.x, listY}, {fullRect.x2, fullRect.y2}};
+	tableRect = WRect{{listRect.x, listRect.y + titleH}, {listRect.x2, listRect.y2}};
 
 	setViewRect(tableRect, tableRect);
 	app().viewController().setPreviewDisplayRect(previewRect);
@@ -908,12 +921,12 @@ void GameBrowserView::draw(Gfx::RendererCommands &cmds, ViewDrawParams params) c
 		cmds.setVertexArray(ffBtnQuads);
 		cmds.setVertexBuffer(ffBtnQuads);
 		cmds.drawQuads(0, 1);
-		fastForwardBtn.draw(cmds, {.rect = fastForwardRect, .align = {Origin::center, Origin::center}});
+		fastForwardBtn.draw(cmds, {.rect = fastForwardRect, .color = Color(ColorName::WHITE), .align = {Origin::center, Origin::center}});
 	}
 	auto titleH = titleItem.ySize();
 	auto titleRect = listRect;
 	titleRect.y2 = titleRect.y + titleH;
-	titleItem.draw(cmds, {.rect = titleRect, .align = {Origin::center, Origin::center}});
+	titleItem.draw(cmds, {.rect = titleRect, .color = Color(ColorName::WHITE), .align = {Origin::center, Origin::center}});
 	TableView::draw(cmds, params);
 }
 
