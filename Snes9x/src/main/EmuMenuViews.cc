@@ -75,10 +75,13 @@ class ClockOptionView : public TableView, public MainAppHelper
 
 	static void printClock(Gfx::Text &t, unsigned val)
 	{
+		// Plain to_string: in the Snes9x 1.43 build, a std::format here (the
+		// file's first one there) leaves clang 21 crashing on a later
+		// log.info call in this file
 		if(val == 100)
 			t.resetString("100%（默认）");
 		else
-			t.resetString(std::format("{}%", val));
+			t.resetString(std::to_string(val) + "%");
 	}
 
 	bool setClock(Clock c, int val)
