@@ -189,7 +189,9 @@ bool ScrollView::scrollInputEvent(const Input::MotionEvent &e)
 			scrollVel = 0;
 			onDragOffset = offset;
 			const auto viewFrame = viewRect();
-			if(allowScrollWholeArea_ && (e.pos().x > viewFrame.xSize() - window().widthMMInPixels(7.5)))
+			// the strip along the view's right edge (the view needn't start at x = 0,
+			// e.g. the game list's column on the right of a landscape screen)
+			if(allowScrollWholeArea_ && (e.pos().x > viewFrame.x2 - window().widthMMInPixels(7.5)))
 			{
 				log.info("will scroll all content");
 				scrollWholeArea_ = true;
