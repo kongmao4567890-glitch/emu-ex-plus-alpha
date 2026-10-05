@@ -60,6 +60,11 @@ class TextEntry
 			win.getAttributes().gravity = Gravity.LEFT | Gravity.TOP;
 			win.requestFeature(Window.FEATURE_NO_TITLE);
 			setContentView(editBox);
+			// open with the keyboard up and the cursor after the text, ready to type
+			// (otherwise the box only takes focus and needs a second tap)
+			win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+			editBox.requestFocus();
+			editBox.setSelection(editBox.getText().length());
 			updateRect(x, y, width, height);
 			setOnDismissListener(this);
 			setCanceledOnTouchOutside(false);
@@ -68,6 +73,8 @@ class TextEntry
 		void updateRect(int x, int y, int width, int height)
 		{
 			//Log.i(logTag, "setting popup size " + x + " " + y + " " + width + " " + height);
+			if(width <= 0 || height <= 0) // mid-rotation layouts can be degenerate
+				return;
 			WindowManager.LayoutParams p = getWindow().getAttributes();
 			p.x = x;
 			p.y = y;
@@ -125,9 +132,16 @@ class TextEntry
 						textInputChanged(nativeUserData, s.toString());
 				}
 			});
-			InputMethodManager imm = (InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+			final InputMethodManager imm = (InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
 			if(imm != null)
+			{
 				imm.restartInput(editBox);
+				// restarting the input connection can drop the keyboard, bring it back
+				editBox.post(new Runnable()
+				{
+					public void run() { imm.showSoftInput(editBox, InputMethodManager.SHOW_IMPLICIT); }
+				});
+			}
 		}
 
 		/*@Override public boolean onTouchEvent(MotionEvent event)
@@ -181,8 +195,15 @@ class TextEntry
 	void place(int x, int y, int width, int height)
 	{
 		if(popup == null) return;
-		popup.updateRect(x, y, width, height);
-		popup.requestLayout();
+		try
+		{
+			popup.updateRect(x, y, width, height);
+			popup.requestLayout();
+		}
+		catch(Exception e)
+		{
+			Log.w(logTag, "can't place text entry: " + e);
+		}
 	}
 
 	private void dismissedDialog()

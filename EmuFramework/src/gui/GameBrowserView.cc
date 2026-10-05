@@ -83,6 +83,13 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		[this](const Input::Event &e)
 		{
 			auto picker = makeView<FilePicker>(FSPicker::Mode::DIR, NameFilterFunc{}, e);
+			// underneath: the current games folder, so backing out of the list
+			// below lands somewhere useful
+			if(app().gameListPath.size())
+				picker->setPath(app().gameListPath, e);
+			else
+				picker->setEmptyPath(); // says no folder is set yet
+			auto &pickerRef = *picker;
 			picker->setOnSelectPath(
 				[this](FSPicker &picker, CStringView path, std::string_view, const Input::Event &)
 				{
@@ -95,6 +102,9 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 					picker.dismiss();
 				});
 			pushAndShowModal(std::move(picker), e);
+			// open on 「文件位置」 (browse a folder, storage, ...) rather than on an
+			// empty picker with nothing to tap
+			pickerRef.pushFileLocationsView(e);
 		}
 	},
 	openFileBtn
@@ -684,6 +694,7 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 		searchQuery.c_str(), "搜索", attachParams().viewManager.defaultFace.fontSettings().pixelHeight());
 	searchField->setOnTextChange([this](const char *str){ setSearch(str); });
 	searchFieldRect = searchEditRect();
+	searchFieldLayout = fullRect;
 	searchField->place(searchFieldRect);
 	postDraw(); // the bar now leaves its text to the edit box
 	#else
@@ -945,10 +956,18 @@ void GameBrowserView::place()
 	// room for "1234 个" (清除 is two characters wide)
 	int countW = clearSearchBtn.xSize() * 2;
 	searchCountRect = WRect{{clearSearchRect.x - countW, searchBarRect.y}, {clearSearchRect.x, searchBarRect.y2}};
-	if(searchField && searchFieldRect != searchEditRect())
+	if(searchField)
 	{
-		searchFieldRect = searchEditRect();
-		searchField->place(searchFieldRect);
+		// The screen turned (or the window otherwise changed): put the keyboard
+		// away instead of chasing the bar with the system's edit box mid-rotation.
+		// The filter stays; a tap on the bar opens the box again.
+		if(fullRect != searchFieldLayout || searchEditRect().xSize() <= 0)
+			closeSearchField();
+		else if(searchFieldRect != searchEditRect())
+		{
+			searchFieldRect = searchEditRect();
+			searchField->place(searchFieldRect);
+		}
 	}
 
 	fastForwardBtn.place();
