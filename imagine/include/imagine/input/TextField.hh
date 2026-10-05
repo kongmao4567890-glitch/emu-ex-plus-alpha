@@ -43,6 +43,9 @@ class TextField : public TextFieldImpl
 {
 public:
 	using TextFieldImpl::TextFieldImpl;
+	// Calls del with the whole text after every edit (filter-as-you-type), and
+	// keeps the keyboard from going full screen over the app. Android only.
+	void setOnTextChange(TextFieldDelegate del);
 	void cancel();
 	void finish();
 	void place(WRect rect);

@@ -24,6 +24,7 @@
 #include <imagine/time/Time.hh>
 #include <imagine/base/baseDefs.hh>
 #include <imagine/base/Timer.hh>
+#include <imagine/input/inputDefs.hh>
 #endif
 #include <memory>
 
@@ -137,20 +138,25 @@ private:
 	// 「打开内容」, which sits under this list): includes the system document
 	// picker (「浏览文件」)
 	TextMenuItem openFileBtn;
-	// Search sits under the folder button once there is a list to search:
-	// typing narrows the list to the games whose name (or folder) contains
-	// every word typed, ignoring case. The full list stays in gameList; the
-	// filter only decides which of its entries are rows.
-	TextMenuItem searchItem;
-	TextMenuItem clearSearchItem;
+	// The bar on top of the list column is the search box: tapping it opens the
+	// keyboard right on it and the list narrows with every key to the games
+	// whose name (or folder) contains every word typed, ignoring case. Nothing
+	// covers the list or the preview while typing. The full list stays in
+	// gameList; the filter only decides which of its entries are rows.
+	TextMenuItem searchBarText;
+	TextMenuItem clearSearchBtn;
 	TextMenuItem noMatchItem;
 	std::string searchQuery;
 	std::vector<size_t> visibleGames;
+	std::unique_ptr<Input::TextField> searchField;
+	WRect searchBarRect{};
+	WRect clearSearchRect{};
+	WRect searchFieldRect{}; // where searchField was last placed
+	bool allRowsPlaced{}; // every gameList row's text is laid out
 	TextMenuItem scanningItem;
-	TextMenuItem titleItem;
 	TextMenuItem fastForwardBtn;
 	FS::PathString lastLoadedPath{};
-	Gfx::IColQuads bgQuads;
+	Gfx::IColQuads bgQuads; // list background, search bar
 	Gfx::IColQuads ffBtnQuads;
 	WRect fullRect{}; // area given by the controller
 	WRect tableRect{}; // part of it the TableView scrolls in
@@ -178,14 +184,15 @@ private:
 	void dedupeGameList();
 	void onGameClicked(int idx, const Input::Event &e);
 	bool searchActive() const { return !searchQuery.empty(); }
-	// Rows above the games: folder and single-file buttons, then search (and
-	// its clear button while a search is active) once there's a list.
-	size_t headerRows() const { return gameList.empty() ? 2 : (searchActive() ? 4 : 3); }
+	// Rows above the games: the folder and single-file buttons
+	static constexpr size_t headerRows() { return 2; }
 	size_t visibleCount() const { return searchActive() ? visibleGames.size() : gameList.size(); }
 	// gameList index of the i-th game row
 	size_t gameIndex(size_t row) const { return searchActive() ? visibleGames[row] : row; }
 	void setSearch(std::string_view query);
 	void applySearch();
+	void openSearchField(const Input::Event &);
+	void closeSearchField();
 };
 
 }

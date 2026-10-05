@@ -184,6 +184,8 @@ void TextField::place(IG::WindowRect rect)
 
 IG::WindowRect TextField::windowRect() const { return textRect; }
 
+void TextField::setOnTextChange(TextFieldDelegate) {}
+
 void TextField::cancel()
 {
 	if(!textField().uiTextField)

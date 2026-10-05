@@ -31,6 +31,7 @@ class TextEntry
 {
 	private static final String logTag = "TextEntry";
 	private static native void textInputEnded(long nativeUserData, String text, boolean processText, boolean isDoingDismiss);
+	private static native void textInputChanged(long nativeUserData, String text);
 	
 	final class TextEntryPopupWindow extends Dialog
 	implements DialogInterface.OnDismissListener, TextView.OnEditorActionListener
@@ -88,8 +89,39 @@ class TextEntry
 			//editBox.setText(null);
 			//editBox.setImeActionLabel(null, 0);
 			dismissedDialog();
+			// the listener runs after dismiss() returns: if the native side closed the
+			// popup it may already be gone (see detach())
+			if(nativeUserData == 0)
+				return;
 			boolean processText = editBox.getId() == PROCESS_TEXT_ON_DISMISS; // check if text already processed in onEditorAction
 			endTextInput(nativeUserData, null, processText, true);
+		}
+
+		// The native object is going away: nothing may call back into it
+		void detach()
+		{
+			nativeUserData = 0;
+		}
+
+		// Report every edit (filter-as-you-type) and keep the keyboard a panel
+		// below the app instead of a full-screen editor hiding it
+		void setLiveMode()
+		{
+			editBox.setImeOptions(editBox.getImeOptions() |
+				EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+			editBox.addTextChangedListener(new android.text.TextWatcher()
+			{
+				public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+				public void onTextChanged(CharSequence s, int start, int before, int count) {}
+				public void afterTextChanged(android.text.Editable s)
+				{
+					if(nativeUserData != 0)
+						textInputChanged(nativeUserData, s.toString());
+				}
+			});
+			InputMethodManager imm = (InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+			if(imm != null)
+				imm.restartInput(editBox);
 		}
 
 		/*@Override public boolean onTouchEvent(MotionEvent event)
@@ -110,7 +142,8 @@ class TextEntry
 			//Log.i(logTag, "got editor action " + actionId);
 			String content = editBox.getText().toString();
 			editBox.setId(SKIP_TEXT_ON_DISMISS);
-			endTextInput(nativeUserData, content, true, false);
+			if(nativeUserData != 0)
+				endTextInput(nativeUserData, content, true, false);
 			dismiss();
 			return false;
 		}
@@ -128,7 +161,15 @@ class TextEntry
 	void finish(boolean canceled)
 	{
 		if(popup == null) return;
+		if(canceled)
+			popup.detach(); // called from the native destructor path
 		popup.dismiss();
+	}
+
+	void setLiveMode()
+	{
+		if(popup == null) return;
+		popup.setLiveMode();
 	}
 
 	void place(int x, int y, int width, int height)
