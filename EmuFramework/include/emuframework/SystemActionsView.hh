@@ -28,7 +28,7 @@ namespace EmuEx
 using namespace IG;
 
 // Shared between the view's title and the ViewStack lookups that find it by name
-inline constexpr std::string_view systemActionsViewName{"系统操作"};
+inline constexpr std::string_view systemActionsViewName{"游戏菜单"};
 
 class SystemActionsView : public TableView, public EmuAppHelper
 {

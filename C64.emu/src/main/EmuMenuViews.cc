@@ -1422,7 +1422,7 @@ class CustomMainMenuView : public MainMenuView, public MainAppHelper
 
 	TextMenuItem loadNoAutostart
 	{
-		"打开内容（不自动启动）", attachParams(),
+		"打开游戏（不自动启动）", attachParams(),
 		[this](const Input::Event& e)
 		{
 			pushAndShow(FilePicker::forLoading(attachParams(), e, false, {SYSTEM_FLAG_NO_AUTOSTART}), e, false);

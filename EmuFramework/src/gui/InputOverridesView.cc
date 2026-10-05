@@ -28,7 +28,7 @@ constexpr auto confirmDeleteDeviceSettingsStr = "要从配置文件中删除该�
 
 InputOverridesView::InputOverridesView(ViewAttachParams attach,
 	InputManager& inputManager_):
-	TableView{"输入覆盖（按游戏）", attach, items},
+	TableView{"本游戏按键设置", attach, items},
 	inputManager{inputManager_},
 	deleteDeviceConfig
 	{

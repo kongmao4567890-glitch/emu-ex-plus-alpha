@@ -162,7 +162,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	},
 	contentScale
 	{
-		"内容缩放", attach,
+		"画面缩放", attach,
 		MenuId{videoLayer_.scale},
 		contentScaleItems,
 		{
@@ -222,7 +222,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	},
 	contentRotation
 	{
-		"内容旋转", attach,
+		"画面旋转", attach,
 		MenuId{app().contentRotation.value()},
 		contentRotationItem,
 		{
@@ -478,7 +478,7 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	{
 		"外接屏幕", attach,
 		app().showOnSecondScreen,
-		"系统管理", "模拟内容",
+		"系统默认", "游戏画面",
 		[this](BoolMenuItem &item)
 		{
 			app().showOnSecondScreen = item.flipBoolValue(*this);

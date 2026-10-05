@@ -853,6 +853,10 @@ void EmuApp::enterGameFromPreview(const Input::Event &e)
 		system().pause(*this);
 	}
 	viewController().setPreviewMode(false);
+	// Entering a game picked in the game list is playing it, so it goes in
+	// 「最近游戏」 like one opened with the file picker (onSelectFileFromPicker()).
+	// Only previewing a game doesn't.
+	recentContent.add(system());
 	launchSystem(e);
 }
 
@@ -910,7 +914,7 @@ void EmuApp::onSystemCreated()
 	updateVideoContentRotation();
 	if(!rewindManager.reset(system().stateSize()))
 	{
-		postErrorMessage(4, "倒回状态内存不足");
+		postErrorMessage(4, "回退（倒带）功能内存不足");
 	}
 	viewController().onSystemCreated();
 }
@@ -920,7 +924,7 @@ void EmuApp::promptSystemReloadDueToSetOption(ViewAttachParams attach, const Inp
 	if(!system().hasContent())
 		return;
 	viewController().pushAndShowModal(std::make_unique<YesNoAlertView>(attach,
-		"此选项在下次启动系统时生效。现在重启吗？",
+		"此选项需要重新载入游戏才会生效，现在重新载入吗？",
 		YesNoAlertView::Delegates
 		{ .onYes = [this, params]
 			{
@@ -1063,7 +1067,7 @@ bool EmuApp::saveState(CStringView path, bool notify)
 {
 	if(!system().hasContent())
 	{
-		postErrorMessage("系统未运行");
+		postErrorMessage("没有正在运行的游戏");
 		return false;
 	}
 	log.info("saving state {}", path);
@@ -1072,7 +1076,7 @@ bool EmuApp::saveState(CStringView path, bool notify)
 	{
 		system().saveState(path);
 		if(notify)
-			postMessage("状态已保存");
+			postMessage("即时存档已保存");
 		return true;
 	}
 	catch(std::exception &err)
@@ -1091,7 +1095,7 @@ bool EmuApp::loadState(CStringView path)
 {
 	if(!system().hasContent()) [[unlikely]]
 	{
-		postErrorMessage("系统未运行");
+		postErrorMessage("没有正在运行的游戏");
 		return false;
 	}
 	log.info("loading state {}", path);
@@ -1139,7 +1143,7 @@ FS::PathString EmuApp::validSearchPath(const FS::PathString &path) const
 
 std::unique_ptr<YesNoAlertView> EmuApp::makeCloseContentView()
 {
-	return std::make_unique<YesNoAlertView>(attachParams(), "确定关闭当前内容？",
+	return std::make_unique<YesNoAlertView>(attachParams(), "确定关闭当前游戏？",
 		YesNoAlertView::Delegates
 		{
 			.onYes = [this]

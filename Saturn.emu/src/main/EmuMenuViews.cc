@@ -344,7 +344,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 
 	MultiChoiceMenuItem contentRotation
 	{
-		"内容旋转", attachParams(),
+		"画面旋转", attachParams(),
 		MenuId{system().sysContentRotation},
 		contentRotationItems,
 		{

@@ -90,7 +90,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	statusBarItem
 	{
 		{"关",    attach, MenuItem::Config{.id = InEmuTristate::Off}},
-		{"模拟中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
+		{"游戏中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
 		{"开",     attach, MenuItem::Config{.id = InEmuTristate::On}}
 	},
 	statusBar
@@ -106,7 +106,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	lowProfileOSNavItem
 	{
 		{"关",    attach, MenuItem::Config{.id = InEmuTristate::Off}},
-		{"模拟中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
+		{"游戏中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
 		{"开",     attach, MenuItem::Config{.id = InEmuTristate::On}}
 	},
 	lowProfileOSNav
@@ -122,7 +122,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	hideOSNavItem
 	{
 		{"关",    attach, MenuItem::Config{.id = InEmuTristate::Off}},
-		{"模拟中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
+		{"游戏中", attach, MenuItem::Config{.id = InEmuTristate::InEmu}},
 		{"开",     attach, MenuItem::Config{.id = InEmuTristate::On}}
 	},
 	hideOSNav
@@ -137,7 +137,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	idleDisplayPowerSave
 	{
-		"模拟时允许熄屏", attach,
+		"游戏中允许熄屏", attach,
 		app().idleDisplayPowerSave,
 		[this](BoolMenuItem &item)
 		{
@@ -168,7 +168,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	{
 		"默认菜单", attach,
 		app().systemActionsIsDefaultMenu,
-		"上次使用", "系统操作",
+		"上次使用", "游戏菜单",
 		[this](BoolMenuItem &item)
 		{
 			app().systemActionsIsDefaultMenu = item.flipBoolValue(*this);
@@ -176,7 +176,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	showBundledGames
 	{
-		"显示内置内容", attach,
+		"显示内置游戏", attach,
 		app().showsBundledGames,
 		[this](BoolMenuItem &item)
 		{
@@ -203,7 +203,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	maxRecentContent
 	{
-		"最大最近内容数", std::to_string(app().recentContent.maxRecentContent), attach,
+		"最近游戏最多保留", std::to_string(app().recentContent.maxRecentContent), attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 1, 100>(attachParams(), e,
@@ -247,7 +247,7 @@ GUIOptionView::GUIOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	emuOrientation
 	{
-		"模拟中", attach,
+		"游戏中", attach,
 		MenuId{uint8_t(app().emuOrientation.value())},
 		emuOrientationItem,
 		{

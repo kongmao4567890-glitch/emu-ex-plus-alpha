@@ -78,9 +78,9 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	autosaveContent
 	{
-		"内容", attach,
+		"自动存档内容", attach,
 		app().autosaveManager.saveOnlyBackupMemory,
-		"状态和备份内存", "仅备份内存",
+		"即时存档和游戏内存档", "仅游戏内存档",
 		[this](BoolMenuItem &item)
 		{
 			app().autosaveManager.saveOnlyBackupMemory = item.flipBoolValue(*this);
@@ -195,7 +195,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	rewindStates
 	{
-		"状态数", attach,
+		"回退记录数", attach,
 		MenuId{app().rewindManager.maxStates},
 		rewindStatesItem,
 		{
@@ -213,7 +213,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	rewindTimeInterval
 	{
-		"状态间隔（秒）", std::to_string(app().rewindManager.saveTimer.frequency.count()), attach,
+		"回退记录间隔（秒）", std::to_string(app().rewindManager.saveTimer.frequency.count()), attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowNewCollectValueRangeInputView<int, 1, 60>(attachParams(), e,
@@ -254,7 +254,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 		}
 	},
 	autosaveHeading{"自动存档选项", attach},
-	rewindHeading{"倒回选项", attach},
+	rewindHeading{"回退（倒带）选项", attach},
 	otherHeading{"其他选项", attach}
 {
 	if(!customMenu)

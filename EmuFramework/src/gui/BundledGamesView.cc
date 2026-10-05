@@ -27,7 +27,7 @@ constexpr SystemLogger log{"BundledGamesView"};
 BundledGamesView::BundledGamesView(ViewAttachParams attach):
 	TableView
 	{
-		"内置内容",
+		"内置游戏",
 		attach,
 		game
 	},

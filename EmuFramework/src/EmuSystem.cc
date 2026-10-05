@@ -437,7 +437,7 @@ void EmuSystem::throwFileWriteError()
 
 void EmuSystem::throwMissingContentDirError()
 {
-	throw std::runtime_error("该内容必须以文件夹方式打开，不支持“浏览文件”");
+	throw std::runtime_error("该游戏必须以文件夹方式打开，不支持“浏览文件”");
 }
 
 FS::PathString EmuSystem::contentDirectory(std::string_view name) const

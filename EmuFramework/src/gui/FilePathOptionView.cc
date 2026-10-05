@@ -35,7 +35,7 @@ static FS::FileString savePathStrToDisplayName(ApplicationContext ctx, std::stri
 	}
 	else
 	{
-		return "内容文件夹";
+		return "游戏所在文件夹";
 	}
 }
 
@@ -80,7 +80,7 @@ FilePathOptionView::FilePathOptionView(ViewAttachParams attach, bool customMenu)
 						});
 					pushAndShowModal(std::move(fPicker), e);
 				});
-			multiChoiceView->appendItem("与内容相同",
+			multiChoiceView->appendItem("与游戏相同文件夹",
 				[this](View &view)
 				{
 					system().setUserSaveDirectory("");

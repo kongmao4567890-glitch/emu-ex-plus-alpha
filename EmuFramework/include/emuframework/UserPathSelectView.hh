@@ -57,7 +57,7 @@ public:
 		},
 		sameAsContent
 		{
-			"与内容相同", attach,
+			"与游戏相同文件夹", attach,
 			[=](View &view)
 			{
 				onPathChange(optionUserPathContentToken);
