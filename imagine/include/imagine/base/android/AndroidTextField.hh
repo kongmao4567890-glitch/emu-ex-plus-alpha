@@ -33,6 +33,7 @@ protected:
 	ApplicationContext ctx;
 	JNI::UniqueGlobalRef jTextEntry{};
 	TextFieldDelegate textDelegate;
+	TextFieldDelegate changeDelegate; // every edit, see TextField::setOnTextChange()
 	WRect textRect{{8, 200}, {8+304, 200+48}};
 
 	void setupTextEntryJni(JNIEnv*, jobject textEntry);

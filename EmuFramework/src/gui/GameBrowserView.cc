@@ -23,6 +23,7 @@
 #include <imagine/gfx/Mat4.hh>
 #include <imagine/base/Window.hh>
 #include <imagine/logger/SystemLogger.hh>
+#include <imagine/input/TextField.hh>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -64,10 +65,6 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 						return static_cast<MenuItem*>(&openFileBtn);
 					if(gameList.empty())
 						return static_cast<MenuItem*>(&scanningItem);
-					if(idx == 2)
-						return static_cast<MenuItem*>(&searchItem);
-					if(searchActive() && idx == 3)
-						return static_cast<MenuItem*>(&clearSearchItem);
 					size_t row = idx - headerRows();
 					if(row >= visibleCount())
 						return static_cast<MenuItem*>(&noMatchItem);
@@ -113,28 +110,10 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
 		}
 	},
-	searchItem
-	{
-		"搜索游戏", attach,
-		[this](const Input::Event &e)
-		{
-			pushAndShowNewCollectTextInputView(attachParams(), e, "输入游戏名（中文或英文，多个词用空格分隔）",
-				searchQuery.c_str(),
-				[this](CollectTextInputView &, const char *str)
-				{
-					setSearch(str);
-					return true;
-				});
-		}
-	},
-	clearSearchItem
-	{
-		"清除搜索（显示全部游戏）", attach,
-		[this]{ setSearch({}); }
-	},
+	searchBarText{"搜索游戏…", attach},
+	clearSearchBtn{"清除", attach},
 	noMatchItem{"没有找到匹配的游戏", attach},
 	scanningItem{"正在扫描游戏文件夹…", attach},
-	titleItem{"游戏列表", attach},
 	fastForwardBtn
 	{
 		">>", attach,
@@ -158,7 +137,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			postDraw();
 		}
 	},
-	bgQuads{attach.rendererTask, {.size = 1}},
+	bgQuads{attach.rendererTask, {.size = 2}},
 	ffBtnQuads{attach.rendererTask, {.size = 1}}
 {
 	setOnSelectElement(
@@ -179,6 +158,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 
 GameBrowserView::~GameBrowserView()
 {
+	closeSearchField();
 	// A scan may still be walking a folder on its own thread; it holds the job
 	// alive by itself and drops out once it sees the cancel flag.
 	endScan();
@@ -592,8 +572,24 @@ void GameBrowserView::buildGameList(std::vector<ScannedFile> &files)
 			return caselessLexCompare(a.name, b.name);
 		});
 	dedupeGameList();
+	allRowsPlaced = false;
 	// a rescan replaces the entries the filter pointed at
 	applySearch();
+}
+
+// At most `chars` characters of a UTF-8 string, with "…" if it was cut
+static std::string utf8Prefix(std::string_view s, size_t chars)
+{
+	size_t pos = 0;
+	for(size_t n = 0; pos < s.size() && n < chars; n++)
+	{
+		pos++;
+		while(pos < s.size() && (static_cast<unsigned char>(s[pos]) & 0xC0) == 0x80)
+			pos++;
+	}
+	if(pos >= s.size())
+		return std::string{s};
+	return std::string{s.substr(0, pos)} + "…";
 }
 
 static std::string lowerAscii(std::string_view s)
@@ -614,12 +610,21 @@ void GameBrowserView::setSearch(std::string_view query)
 		query.remove_prefix(1);
 	while(query.size() && query.back() == ' ')
 		query.remove_suffix(1);
+	if(query == searchQuery)
+		return;
 	searchQuery = query;
 	applySearch();
 	// rows shift under the filter, so the old highlight would mark another game
 	clearSelection();
 	resetScroll();
-	place();
+	searchBarText.place();
+	// This runs on every key typed. Only the row count changed and every row's
+	// text was laid out when the list was built, so re-laying out all of them
+	// (place()) would make typing lag on a big list.
+	if(yCellSize && allRowsPlaced)
+		setYCellSize(yCellSize);
+	else
+		place();
 	postDraw();
 }
 
@@ -628,7 +633,7 @@ void GameBrowserView::applySearch()
 	visibleGames.clear();
 	if(!searchActive())
 	{
-		searchItem.setName("搜索游戏");
+		searchBarText.setName("搜索游戏…");
 		return;
 	}
 	// every space-separated word must appear; ASCII compares without case,
@@ -653,7 +658,44 @@ void GameBrowserView::applySearch()
 		if(std::ranges::all_of(words, [&](auto &w){ return haystack.find(w) != std::string::npos; }))
 			visibleGames.push_back(i);
 	}
-	searchItem.setName(std::format("搜索：{}（{} 个）", searchQuery, visibleGames.size()));
+	// the bar has room for a short query; the field shows all of it while typing
+	searchBarText.setName(std::format("{}（{} 个）", utf8Prefix(searchQuery, 10), visibleGames.size()));
+}
+
+void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
+{
+	closeSearchField();
+	#ifdef __ANDROID__
+	// An edit box laid over the bar itself: the list below narrows as each key
+	// is typed and stays in view with the preview, nothing is pushed over them
+	searchField = std::make_unique<Input::TextField>(appContext(),
+		[this](const char *str)
+		{
+			// Confirmed (str) or closed with Back (null): either way the live
+			// filter already holds what was typed. The field itself is released
+			// later, never from inside its own callback.
+			if(str)
+				setSearch(str);
+		},
+		searchQuery.c_str(), "搜索", attachParams().viewManager.defaultFace.fontSettings().pixelHeight());
+	searchField->setOnTextChange([this](const char *str){ setSearch(str); });
+	searchFieldRect = searchBarRect;
+	searchField->place(searchFieldRect);
+	#else
+	pushAndShowNewCollectTextInputView(attachParams(), e, "输入游戏名（中文或英文，多个词用空格分隔）",
+		searchQuery.c_str(),
+		[this](CollectTextInputView &, const char *str)
+		{
+			if(str)
+				setSearch(str);
+			return true;
+		});
+	#endif
+}
+
+void GameBrowserView::closeSearchField()
+{
+	searchField.reset();
 }
 
 void GameBrowserView::finishScan()
@@ -828,6 +870,8 @@ void GameBrowserView::onGameClicked(int idx, const Input::Event &e)
 {
 	if(idx < 0 || idx >= (int)gameList.size())
 		return;
+	// tapped while still typing: the filter stays, the keyboard goes
+	closeSearchField();
 	auto &entry = gameList[idx];
 	auto path = std::string{entry.path};
 	if(app().system().hasContent() &&
@@ -872,8 +916,19 @@ void GameBrowserView::place()
 		listRect = WRect{{fullRect.x, previewRect.y2}, {fullRect.x2, fullRect.y2}};
 	}
 
-	titleItem.place();
-	auto titleH = titleItem.ySize();
+	searchBarText.place();
+	clearSearchBtn.place();
+	noMatchItem.place();
+	// as tall as a list row, so it's as easy to hit
+	auto barH = IG::makeEvenRoundedUp(searchBarText.ySize() * 2);
+	searchBarRect = WRect{{listRect.x, listRect.y}, {listRect.x2, listRect.y + barH}};
+	int clearW = clearSearchBtn.xSize() + barH;
+	clearSearchRect = WRect{{searchBarRect.x2 - clearW, searchBarRect.y}, {searchBarRect.x2, searchBarRect.y2}};
+	if(searchField && searchFieldRect != searchBarRect)
+	{
+		searchFieldRect = searchBarRect;
+		searchField->place(searchFieldRect);
+	}
 
 	fastForwardBtn.place();
 	auto btnW = std::max(fastForwardBtn.xSize(), 80);
@@ -888,13 +943,21 @@ void GameBrowserView::place()
 		: Gfx::PackedColor::format.build(0.2, 0.5, 0.9, 0.5);
 	ffBtnQuads.write(0, {.bounds = fastForwardRect.as<int16_t>(), .color = ffColor});
 
-	tableRect = WRect{{listRect.x, listRect.y + titleH}, {listRect.x2, listRect.y2}};
+	tableRect = WRect{{listRect.x, searchBarRect.y2}, {listRect.x2, listRect.y2}};
+	// TableView::place() lays out the rows that exist now, so only an unfiltered
+	// list gets every game laid out
+	allRowsPlaced = !searchActive();
 
 	setViewRect(tableRect, tableRect);
 	app().viewController().setPreviewDisplayRect(previewRect);
 
 	auto bgColor = Gfx::PackedColor::format.build(0.08, 0.08, 0.08, 1.0);
 	bgQuads.write(0, {.bounds = listRect.as<int16_t>(), .color = bgColor});
+	auto barColor = Gfx::PackedColor::format.build(0.2, 0.2, 0.2, 1.0);
+	int barInset = std::max(2, barH / 10);
+	auto barBox = WRect{{searchBarRect.x + barInset, searchBarRect.y + barInset},
+		{searchBarRect.x2 - barInset, searchBarRect.y2 - barInset}};
+	bgQuads.write(1, {.bounds = barBox.as<int16_t>(), .color = barColor});
 
 	TableView::place();
 }
@@ -902,7 +965,8 @@ void GameBrowserView::place()
 void GameBrowserView::prepareDraw()
 {
 	TableView::prepareDraw();
-	titleItem.prepareDraw();
+	searchBarText.prepareDraw();
+	clearSearchBtn.prepareDraw();
 	fastForwardBtn.prepareDraw();
 }
 
@@ -917,7 +981,7 @@ void GameBrowserView::draw(Gfx::RendererCommands &cmds, ViewDrawParams params) c
 		cmds.setColor(ColorName::WHITE);
 		cmds.setVertexArray(bgQuads);
 		cmds.setVertexBuffer(bgQuads);
-		cmds.drawQuads(0, 1);
+		cmds.drawQuads(0, 2);
 	}
 	if(app().viewController().isPreviewMode() && ffBtnQuads)
 	{
@@ -930,10 +994,16 @@ void GameBrowserView::draw(Gfx::RendererCommands &cmds, ViewDrawParams params) c
 		cmds.drawQuads(0, 1);
 		fastForwardBtn.draw(cmds, {.rect = fastForwardRect, .color = Color(ColorName::WHITE), .align = {Origin::center, Origin::center}});
 	}
-	auto titleH = titleItem.ySize();
-	auto titleRect = listRect;
-	titleRect.y2 = titleRect.y + titleH;
-	titleItem.draw(cmds, {.rect = titleRect, .color = Color(ColorName::WHITE), .align = {Origin::center, Origin::center}});
+	{
+		auto textRect = searchBarRect;
+		if(searchActive())
+			textRect.x2 = clearSearchRect.x;
+		// grey placeholder until something is typed
+		searchBarText.draw(cmds, {.rect = textRect, .xIndent = searchBarRect.ySize() / 3,
+			.color = searchActive() ? Color(ColorName::WHITE) : Color{.6f, .6f, .6f}, .align = LC2DO});
+		if(searchActive())
+			clearSearchBtn.draw(cmds, {.rect = clearSearchRect, .color = Color{0.f, .8f, 1.f}, .align = C2DO});
+	}
 	TableView::draw(cmds, params);
 }
 
@@ -949,6 +1019,7 @@ void GameBrowserView::onHide()
 	// Nothing is shown while hidden, and an in-flight scan would keep asking the
 	// screen for frames; onShow starts it again if the list is still empty.
 	endScan();
+	closeSearchField();
 	TableView::onHide();
 }
 
@@ -959,6 +1030,20 @@ void GameBrowserView::onAddedToController(ViewController *, const Input::Event &
 
 bool GameBrowserView::inputEvent(const Input::Event &e, ViewInputEventParams p)
 {
+	if(auto motionEv = e.motionEvent();
+		motionEv && motionEv->isPointer() && motionEv->pushed() && searchBarRect.overlaps(motionEv->pos()))
+	{
+		if(searchActive() && clearSearchRect.overlaps(motionEv->pos()))
+		{
+			closeSearchField();
+			setSearch({});
+		}
+		else
+		{
+			openSearchField(e);
+		}
+		return true;
+	}
 	if(app().viewController().isPreviewMode())
 	{
 		if(auto motionEv = e.motionEvent())

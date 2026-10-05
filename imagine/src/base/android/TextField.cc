@@ -25,6 +25,7 @@ static SystemLogger log{"TextInput"};
 static JNI::InstMethod<jobject(jstring, jstring, jint, jint, jint, jint, jint, jlong)> jNewTextEntry{};
 static JNI::InstMethod<void(jboolean)> jFinishTextInput{};
 static JNI::InstMethod<void(jint, jint, jint, jint)> jPlaceTextInput{};
+static JNI::InstMethod<void()> jSetLiveMode{};
 
 static void setupBaseActivityJni(JNIEnv* env, jobject baseActivity)
 {
@@ -59,6 +60,7 @@ void AndroidTextField::setupTextEntryJni(JNIEnv* env, jobject textEntry)
 	auto textEntryClass = env->GetObjectClass(textEntry);
 	jFinishTextInput = {env, textEntryClass, "finish", "(Z)V"};
 	jPlaceTextInput = {env, textEntryClass, "place", "(IIII)V"};
+	jSetLiveMode = {env, textEntryClass, "setLiveMode", "()V"};
 	JNINativeMethod methods[] =
 	{
 		{
@@ -91,9 +93,31 @@ void AndroidTextField::setupTextEntryJni(JNIEnv* env, jobject textEntry)
 					log.info("text entry has no callback");
 				}
 			}
-		}
+		},
+		{
+			"textInputChanged", "(JLjava/lang/String;)V",
+			(void*)+[](JNIEnv* env, jobject, jlong nUserData, jstring jStr)
+			{
+				auto &this_ = *((AndroidTextField*)nUserData);
+				if(!this_.changeDelegate || !jStr)
+					return;
+				const char *str = env->GetStringUTFChars(jStr, nullptr);
+				// copied: the delegate may run code that ends up closing this field
+				auto delegate = this_.changeDelegate;
+				delegate(str);
+				env->ReleaseStringUTFChars(jStr, str);
+			}
+		},
 	};
 	env->RegisterNatives(textEntryClass, methods, std::size(methods));
+}
+
+void TextField::setOnTextChange(TextFieldDelegate del)
+{
+	if(!jTextEntry)
+		return;
+	changeDelegate = del;
+	jSetLiveMode(ctx.mainThreadJniEnv(), jTextEntry);
 }
 
 void TextField::cancel()
@@ -101,6 +125,7 @@ void TextField::cancel()
 	if(!jTextEntry)
 		return;
 	textDelegate = {};
+	changeDelegate = {};
 	auto env = ctx.mainThreadJniEnv();
 	jFinishTextInput(env, jTextEntry, 1);
 	jTextEntry.reset();
