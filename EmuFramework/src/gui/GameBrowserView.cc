@@ -137,19 +137,17 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 	titleItem{"游戏列表", attach},
 	fastForwardBtn
 	{
-		"快进", attach,
+		">>", attach,
 		[this](const Input::Event &)
 		{
 			fastForwardActive = !fastForwardActive;
 			if(fastForwardActive)
 			{
 				app().setRunSpeed(app().altSpeedAsDouble(AltSpeedMode::fast));
-				fastForwardBtn.setName("正常");
 			}
 			else
 			{
 				app().setRunSpeed(1.0);
-				fastForwardBtn.setName("快进");
 			}
 			fastForwardBtn.prepareDraw();
 			fastForwardBtn.place();
