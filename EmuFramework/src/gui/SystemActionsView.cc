@@ -43,6 +43,14 @@ static std::string saveAutosaveName(EmuApp &app)
 
 SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	TableView{systemActionsViewName, attach, item},
+	gameList
+	{
+		"返回游戏列表", attach,
+		[this](const Input::Event &e)
+		{
+			app().viewController().showGameList(e);
+		}
+	},
 	cheats
 	{
 		"金手指", attach,
@@ -200,6 +208,9 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		}
 	}
 {
+	// first for every system, ahead of the items custom menus add before the
+	// standard ones
+	item.emplace_back(&gameList);
 	if(!customMenu)
 	{
 		loadStandardItems();

@@ -788,7 +788,15 @@ using uint = unsigned;
 #define USE_ALL_CYCLES() m68ki_remaining_cycles = 0
 */
 
-#define USE_CYCLES(A)    m68ki_cpu.cycleCount += (int32_t)(((int64_t)(int32_t)(A) * m68ki_cpu.cycleRatio) >> M68KCPU::cycleRatioShift)
+// Scaled by the overclock ratio; the fraction carries over to the next
+// charge so short instructions aren't rounded down at high ratios
+static inline void m68ki_use_cycles(M68KCPU &cpu, int32_t cycles)
+{
+  int64_t scaled = (int64_t)cycles * cpu.cycleRatio + cpu.cycleFrac;
+  cpu.cycleCount += (int32_t)(scaled >> M68KCPU::cycleRatioShift);
+  cpu.cycleFrac = (uint32_t)(scaled & ((1 << M68KCPU::cycleRatioShift) - 1));
+}
+#define USE_CYCLES(A)    m68ki_use_cycles(m68ki_cpu, (int32_t)(A))
 #define END_CYCLES(A)    m68ki_cpu.cycleCount = (A)
 
 

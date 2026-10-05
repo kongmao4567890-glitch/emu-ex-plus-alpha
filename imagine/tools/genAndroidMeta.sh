@@ -173,6 +173,9 @@ if [ $writeExtStore ]
 then
 	echo '	<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />' >> $outPath
 	echo '	<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />' >> $outPath
+	# Android 11+: "all files access", so the built-in file browser can list
+	# ROMs anywhere on shared storage instead of only the app's own folders
+	echo '	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />' >> $outPath
 fi
 
 if [ $bluetooth ]

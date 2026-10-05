@@ -136,7 +136,7 @@ public:
 	// Main 68000 clock in percent of the real one
 	Property<uint16_t, CFGKEY_CPU_OVERCLOCK,
 	{
-		.defaultValue = 100, .isValid = isValidWithMinMax<100, 400>
+		.defaultValue = 100, .isValid = isValidWithMinMax<100, 1000>
 	}> optionCpuOverclock;
 	#ifndef NO_SCD
 	FS::PathString cdBiosUSAPath, cdBiosJpnPath, cdBiosEurPath;

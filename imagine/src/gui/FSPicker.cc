@@ -232,6 +232,14 @@ void FSPicker::setPath(CStringView path, FS::RootPathInfo rootInfo, const Input:
 	}
 	if(e.keyEvent() && newFileUIState.highlightedCell == -1)
 		newFileUIState.highlightedCell = 0;
+	if(!IG::isUri(path) && appContext().permissionIsRestricted(Permission::WRITE_EXT_STORAGE))
+	{
+		// Android 11+: plain paths only list other apps' files with "all files
+		// access", ask for it (once per run) the first time one is browsed
+		static bool askedForStorageAccess;
+		if(!std::exchange(askedForStorageAccess, true))
+			appContext().requestPermission(Permission::WRITE_EXT_STORAGE);
+	}
 	startDirectoryListThread(path);
 	root.path = path;
 	auto pathLen = path.size();
@@ -376,7 +384,10 @@ void FSPicker::pushFileLocationsView(const Input::Event &e)
 				auto ctx = appContext();
 				if(ctx.usesPermission(Permission::WRITE_EXT_STORAGE))
 				{
-					if(!ctx.requestPermission(Permission::WRITE_EXT_STORAGE))
+					// Android 11+ asks for "all files access" on its settings page, the
+					// location still opens (the app's own folders list without it)
+					if(!ctx.requestPermission(Permission::WRITE_EXT_STORAGE) &&
+						!ctx.permissionIsRestricted(Permission::WRITE_EXT_STORAGE))
 						return;
 				}
 				changeDirByInput(loc.root.path, loc.root.info, e, DepthMode::reset);
@@ -556,7 +567,10 @@ void FSPicker::listDirectory(CStringView path, ThreadStop &stop)
 		}
 		else // no entries, show a message instead
 		{
-			msgText.resetString("空文件夹");
+			if(!IG::isUri(path) && appContext().permissionIsRestricted(Permission::WRITE_EXT_STORAGE))
+				msgText.resetString("空文件夹\n\n看不到游戏文件？请在系统设置中允许本应用\n「所有文件访问权限」，或点顶部栏选择\n「浏览文件夹」/「浏览文件」");
+			else
+				msgText.resetString("空文件夹");
 			msgText.compile();
 		}
 	}

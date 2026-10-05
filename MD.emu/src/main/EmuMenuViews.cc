@@ -174,7 +174,7 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 	// Charges the 68000 fewer master clocks per instruction, so more of them
 	// fit in a scanline: takes out slowdown in busy scenes; timing-sensitive
 	// games may misbehave. Applies at once.
-	TextMenuItem cpuOverclockItem[7]
+	TextMenuItem cpuOverclockItem[12]
 	{
 		{"100%（默认）", attachParams(), {.id = 100}},
 		{"125%", attachParams(), {.id = 125}},
@@ -183,6 +183,11 @@ class ConsoleOptionView : public TableView, public MainAppHelper
 		{"200%", attachParams(), {.id = 200}},
 		{"250%", attachParams(), {.id = 250}},
 		{"300%", attachParams(), {.id = 300}},
+		{"400%", attachParams(), {.id = 400}},
+		{"500%", attachParams(), {.id = 500}},
+		{"600%", attachParams(), {.id = 600}},
+		{"800%", attachParams(), {.id = 800}},
+		{"1000%", attachParams(), {.id = 1000}},
 	};
 
 	MultiChoiceMenuItem cpuOverclock

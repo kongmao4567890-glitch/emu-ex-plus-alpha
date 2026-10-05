@@ -94,6 +94,7 @@ public:
 	void showNavView(bool show);
 	void setShowNavViewBackButton(bool show);
 	void showSystemActionsView(ViewAttachParams, const Input::Event &);
+	void showGameList(const Input::Event &);
 	void onInputDevicesChanged();
 	void onSystemCreated();
 	void onSystemClosed();

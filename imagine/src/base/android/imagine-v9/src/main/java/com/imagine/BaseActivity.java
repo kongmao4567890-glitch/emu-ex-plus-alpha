@@ -583,6 +583,28 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 	{
 		if(android.os.Build.VERSION.SDK_INT < 23)
 			return true;
+		if(android.os.Build.VERSION.SDK_INT >= 30 && permission.equals("android.permission.WRITE_EXTERNAL_STORAGE"))
+		{
+			// Scoped storage: WRITE_EXTERNAL_STORAGE no longer grants anything, listing
+			// other apps' files on shared storage needs "all files access" instead,
+			// which is only granted from its system settings page
+			if(Environment.isExternalStorageManager())
+				return true;
+			try
+			{
+				startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+					Uri.parse("package:" + getPackageName())));
+			}
+			catch(Exception e)
+			{
+				try
+				{
+					startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+				}
+				catch(Exception e2) {}
+			}
+			return false;
+		}
 		if(checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
 			return true;
 		requestPermissions(new String[]{permission}, 0);
@@ -657,7 +679,9 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		activityResultNativeUserData = nativeUserData;
 		Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
 		intent.addCategory(Intent.CATEGORY_OPENABLE);
-		intent.setType("application/*");
+		// ROM and disc image types mostly have no registered MIME type (or a
+		// text/* one, like .cue), so don't filter by type
+		intent.setType("*/*");
 		try
 		{
 			startActivityForResult(intent, REQUEST_OPEN_DOCUMENT);

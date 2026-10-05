@@ -85,12 +85,6 @@ FS::PathLocation AndroidApplicationContext::externalMediaPathLocation() const
 
 std::vector<FS::PathLocation> ApplicationContext::rootFileLocations() const
 {
-	if(androidSDK() >= 30)
-	{
-		// When using scoped storage on Android 11+, provide the app's media directory since it's
-		// the only file location that's globally readable/writable
-		return {externalMediaPathLocation()};
-	}
 	if(androidSDK() < 14)
 	{
 		return {sharedStoragePathLocation()};
@@ -131,6 +125,13 @@ std::vector<FS::PathLocation> ApplicationContext::rootFileLocations() const
 		env->RegisterNatives(storageManagerHelperCls, method, std::size(method));
 		JNI::ClassMethod<void(jobject, jlong)> jEnumVolumes{env, storageManagerHelperCls, "enumVolumes", "(Landroid/app/Activity;J)V"};
 		jEnumVolumes(env, storageManagerHelperCls, baseActivityObject(), (jlong)&rootLocation);
+		if(androidSDK() >= 30)
+		{
+			// Scoped storage on Android 11+: shared storage and the volumes above only list
+			// other apps' files once "all files access" is granted (requested when one is
+			// picked, see requestPermission()). The app's media directory is always readable.
+			rootLocation.emplace_back(externalMediaPathLocation());
+		}
 		return rootLocation;
 	}
 }
@@ -244,10 +245,12 @@ static jstring permissionToJString(JNIEnv *env, Permission p)
 	}
 }
 
-bool ApplicationContext::usesPermission(Permission) const
+bool ApplicationContext::usesPermission(Permission p) const
 {
-	if(androidSDK() < 23 || androidSDK() >= 30)
+	if(androidSDK() < 23)
 		return false;
+	if(androidSDK() >= 30) // WRITE_EXT_STORAGE maps to "all files access", see BaseActivity.requestPermission()
+		return p == Permission::WRITE_EXT_STORAGE;
 	return true;
 }
 

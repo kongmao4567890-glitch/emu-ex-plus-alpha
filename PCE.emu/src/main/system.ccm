@@ -99,7 +99,7 @@ public:
 	// game loads
 	Property<uint8_t, CFGKEY_CPU_OVERCLOCK,
 	{
-		.defaultValue = 1, .isValid = isValidWithMinMax<1, 4>
+		.defaultValue = 1, .isValid = isValidWithMinMax<1, 8>
 	}> optionCpuOverclock;
 	VisibleLines defaultVisibleLines{};
 	VisibleLines visibleLines{};

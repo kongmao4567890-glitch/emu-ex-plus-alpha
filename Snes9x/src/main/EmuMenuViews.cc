@@ -61,16 +61,22 @@ public:
 class ClockOptionView : public TableView, public MainAppHelper
 {
 	enum class Clock : uint8_t { CPU, SA1, SuperFX };
+	// Snes9x charges whole master clocks per access (6/8/12 at 100%), and at
+	// 600% they're down to 1/1/2: the CPU can't go meaningfully faster
+	static constexpr unsigned cpuPresets[]{50, 75, 100, 125, 150, 200, 300, 400, 500, 600};
+	// the coprocessors run off a linear cycle budget
+	static constexpr unsigned coprocPresets[]{50, 75, 100, 125, 150, 200, 300, 400, 600, 1000};
+	static_assert(std::size(cpuPresets) == std::size(coprocPresets));
+	static constexpr int customIdx = std::size(cpuPresets);
 
-	static int presetIndex(unsigned val)
+	static int presetIndex(std::span<const unsigned> presets, unsigned val)
 	{
-		constexpr unsigned presets[]{50, 75, 100, 125, 150, 200, 300};
-		for(int i = 0; i < 7; i++)
+		for(int i = 0; i < (int)presets.size(); i++)
 		{
 			if(presets[i] == val)
 				return i;
 		}
-		return 7; // custom
+		return customIdx;
 	}
 
 	static void printClock(Gfx::Text &t, unsigned val)
@@ -120,18 +126,18 @@ class ClockOptionView : public TableView, public MainAppHelper
 	void collectCustom(Clock c, const Input::Event &e)
 	{
 		pushAndShowNewCollectValueInputView<int>(attachParams(), e,
-			c == Clock::SuperFX ? "输入 5 到 250" : "输入 25 到 400", "",
+			c == Clock::CPU ? "输入 25 到 600" : (c == Clock::SuperFX ? "输入 5 到 1000" : "输入 25 到 1000"), "",
 			[this, c](CollectTextInputView&, auto val)
 			{
 				if(val > 0 && setClock(c, val))
 				{
 					if(c == Clock::CPU)
-						cpuClock.setSelected(7, *this);
+						cpuClock.setSelected(customIdx, *this);
 					else if(c == Clock::SA1)
-						sa1Clock.setSelected(7, *this);
+						sa1Clock.setSelected(customIdx, *this);
 					#ifndef SNES9X_VERSION_1_4
 					else
-						superFXClock.setSelected(7, *this);
+						superFXClock.setSelected(customIdx, *this);
 					#endif
 					dismissPrevious();
 					return true;
@@ -144,7 +150,7 @@ class ClockOptionView : public TableView, public MainAppHelper
 	// Fewer master clocks per memory access, so more CPU instructions fit in a
 	// scanline: takes out slowdown in busy scenes, may upset timing-sensitive
 	// games
-	TextMenuItem cpuClockItem[8]
+	TextMenuItem cpuClockItem[customIdx + 1]
 	{
 		{"50%", attachParams(), {.id = 50}},
 		{"75%", attachParams(), {.id = 75}},
@@ -153,13 +159,16 @@ class ClockOptionView : public TableView, public MainAppHelper
 		{"150%", attachParams(), {.id = 150}},
 		{"200%", attachParams(), {.id = 200}},
 		{"300%", attachParams(), {.id = 300}},
+		{"400%", attachParams(), {.id = 400}},
+		{"500%", attachParams(), {.id = 500}},
+		{"600%", attachParams(), {.id = 600}},
 		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::CPU, e); return false; }},
 	};
 
 	MultiChoiceMenuItem cpuClock
 	{
 		"CPU", attachParams(),
-		presetIndex(system().optionCPUClockMultiplier),
+		presetIndex(cpuPresets, system().optionCPUClockMultiplier),
 		cpuClockItem,
 		{
 			.onSetDisplayString = [this](auto, Gfx::Text &t)
@@ -171,7 +180,7 @@ class ClockOptionView : public TableView, public MainAppHelper
 		}
 	};
 
-	TextMenuItem sa1ClockItem[8]
+	TextMenuItem sa1ClockItem[customIdx + 1]
 	{
 		{"50%", attachParams(), {.id = 50}},
 		{"75%", attachParams(), {.id = 75}},
@@ -180,13 +189,16 @@ class ClockOptionView : public TableView, public MainAppHelper
 		{"150%", attachParams(), {.id = 150}},
 		{"200%", attachParams(), {.id = 200}},
 		{"300%", attachParams(), {.id = 300}},
+		{"400%", attachParams(), {.id = 400}},
+		{"600%", attachParams(), {.id = 600}},
+		{"1000%", attachParams(), {.id = 1000}},
 		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::SA1, e); return false; }},
 	};
 
 	MultiChoiceMenuItem sa1Clock
 	{
 		"SA-1 协处理器", attachParams(),
-		presetIndex(system().optionSA1ClockMultiplier),
+		presetIndex(coprocPresets, system().optionSA1ClockMultiplier),
 		sa1ClockItem,
 		{
 			.onSetDisplayString = [this](auto, Gfx::Text &t)
@@ -199,7 +211,7 @@ class ClockOptionView : public TableView, public MainAppHelper
 	};
 
 	#ifndef SNES9X_VERSION_1_4
-	TextMenuItem superFXClockItem[8]
+	TextMenuItem superFXClockItem[customIdx + 1]
 	{
 		{"50%", attachParams(), {.id = 50}},
 		{"75%", attachParams(), {.id = 75}},
@@ -207,18 +219,17 @@ class ClockOptionView : public TableView, public MainAppHelper
 		{"125%", attachParams(), {.id = 125}},
 		{"150%", attachParams(), {.id = 150}},
 		{"200%", attachParams(), {.id = 200}},
-		{"250%", attachParams(), {.id = 250}},
+		{"300%", attachParams(), {.id = 300}},
+		{"400%", attachParams(), {.id = 400}},
+		{"600%", attachParams(), {.id = 600}},
+		{"1000%", attachParams(), {.id = 1000}},
 		{"自定义", attachParams(), [this](const Input::Event &e) { collectCustom(Clock::SuperFX, e); return false; }},
 	};
 
 	MultiChoiceMenuItem superFXClock
 	{
 		"SuperFX 协处理器", attachParams(),
-		[this]()
-		{
-			unsigned val = system().optionSuperFXClockMultiplier;
-			return val == 250 ? 6 : (val == 300 ? 7 : presetIndex(val));
-		}(),
+		presetIndex(coprocPresets, system().optionSuperFXClockMultiplier),
 		superFXClockItem,
 		{
 			.onSetDisplayString = [this](auto, Gfx::Text &t)
