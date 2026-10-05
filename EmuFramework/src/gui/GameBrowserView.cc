@@ -678,8 +678,12 @@ void GameBrowserView::applySearch()
 
 void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 {
-	closeSearchField();
+	closeSearchField(true);
 	#ifdef __ANDROID__
+	// The game in the preview holds still while the system's edit box is up:
+	// with it running, the main window losing focus to the box and then being
+	// laid out again (the box closing, the screen turning) crashed the app.
+	previewPausedForSearch = app().pausePreviewEmulation();
 	// An edit box laid over the bar itself: the list below narrows as each key
 	// is typed and stays in view with the preview, nothing is pushed over them
 	searchField = std::make_unique<Input::TextField>(appContext(),
@@ -690,6 +694,9 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 			// later, never from inside its own callback.
 			if(str)
 				setSearch(str);
+			if(std::exchange(previewPausedForSearch, false))
+				resumePreview();
+			postDraw();
 		},
 		searchQuery.c_str(), "搜索", attachParams().viewManager.defaultFace.fontSettings().pixelHeight());
 	searchField->setOnTextChange([this](const char *str){ setSearch(str); });
@@ -709,8 +716,12 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 	#endif
 }
 
-void GameBrowserView::closeSearchField()
+// resume: carry on the preview paused for typing. Leaving the list (entering
+// the game, another view on top) must not: whoever takes over decides.
+void GameBrowserView::closeSearchField(bool resume)
 {
+	if(std::exchange(previewPausedForSearch, false) && resume)
+		resumePreview();
 	if(!searchField)
 		return;
 	searchField.reset();
@@ -956,19 +967,6 @@ void GameBrowserView::place()
 	// room for "1234 个" (清除 is two characters wide)
 	int countW = clearSearchBtn.xSize() * 2;
 	searchCountRect = WRect{{clearSearchRect.x - countW, searchBarRect.y}, {clearSearchRect.x, searchBarRect.y2}};
-	if(searchField)
-	{
-		// The screen turned (or the window otherwise changed): put the keyboard
-		// away instead of chasing the bar with the system's edit box mid-rotation.
-		// The filter stays; a tap on the bar opens the box again.
-		if(fullRect != searchFieldLayout || searchEditRect().xSize() <= 0)
-			closeSearchField();
-		else if(searchFieldRect != searchEditRect())
-		{
-			searchFieldRect = searchEditRect();
-			searchField->place(searchFieldRect);
-		}
-	}
 
 	fastForwardBtn.place();
 	auto btnW = std::max(fastForwardBtn.xSize(), 80);
@@ -990,6 +988,20 @@ void GameBrowserView::place()
 
 	setViewRect(tableRect, tableRect);
 	app().viewController().setPreviewDisplayRect(previewRect);
+	if(searchField)
+	{
+		// The screen turned (or the window otherwise changed): put the keyboard
+		// away instead of chasing the bar with the system's edit box mid-rotation.
+		// The filter stays; a tap on the bar opens the box again. (After the
+		// preview rect is set, as this may start the preview again.)
+		if(fullRect != searchFieldLayout || searchEditRect().xSize() <= 0)
+			closeSearchField(true);
+		else if(searchFieldRect != searchEditRect())
+		{
+			searchFieldRect = searchEditRect();
+			searchField->place(searchFieldRect);
+		}
+	}
 
 	auto bgColor = Gfx::PackedColor::format.build(0.08, 0.08, 0.08, 1.0);
 	bgQuads.write(0, {.bounds = listRect.as<int16_t>(), .color = bgColor});
@@ -1083,7 +1095,7 @@ bool GameBrowserView::inputEvent(const Input::Event &e, ViewInputEventParams p)
 	{
 		if((searchActive() || searchField) && clearSearchRect.overlaps(motionEv->pos()))
 		{
-			closeSearchField();
+			closeSearchField(true);
 			setSearch({});
 		}
 		else

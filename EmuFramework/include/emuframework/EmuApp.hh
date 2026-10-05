@@ -132,6 +132,10 @@ public:
 	void showUI(bool updateTopView = true);
 	void startPreviewEmulation();
 	void stopPreviewEmulation();
+	// Freezes the game running in the preview on its current frame, staying in
+	// preview mode; returns false if it wasn't running. startPreviewEmulation()
+	// carries on.
+	bool pausePreviewEmulation();
 	void enterGameFromPreview(const Input::Event &e);
 	void launchSystem(const Input::Event &);
 	static bool hasArchiveExtension(std::string_view name);
