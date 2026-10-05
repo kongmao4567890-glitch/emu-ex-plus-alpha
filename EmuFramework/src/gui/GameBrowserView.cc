@@ -631,7 +631,10 @@ void GameBrowserView::setSearch(std::string_view query)
 	// rows shift under the filter, so the old highlight would mark another game
 	clearSelection();
 	resetScroll();
+	// both texts changed: drawing one without laying it out again reuses the
+	// old string's glyph positions (the count came out mismatched)
 	searchBarText.place();
+	searchCountText.place();
 	// This runs on every key typed. Only the row count changed and every row's
 	// text was laid out when the list was built, so re-laying out all of them
 	// (place()) would make typing lag on a big list.
