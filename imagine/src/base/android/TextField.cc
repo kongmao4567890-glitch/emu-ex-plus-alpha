@@ -145,6 +145,13 @@ void TextField::place(WindowRect rect)
 	if(!jTextEntry)
 		return;
 	textRect = rect;
+	if(gettid() != mainTid)
+	{
+		// e.g. a layout pass on a thread drawing the window: the main thread's
+		// JNI env can't be used here, so the caller has to place it from there
+		log.warn("ignoring text edit box placement off the main thread");
+		return;
+	}
 	log.info("placing text edit box at {},{} with size {},{}", rect.x, rect.y, rect.xSize(), rect.ySize());
 	jPlaceTextInput(ctx.mainThreadJniEnv(), jTextEntry, rect.x, rect.y, rect.xSize(), rect.ySize());
 }

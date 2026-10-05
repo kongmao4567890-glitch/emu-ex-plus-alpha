@@ -835,15 +835,11 @@ void EmuApp::stopPreviewEmulation()
 	emuWindow().postDraw();
 }
 
-bool EmuApp::pausePreviewEmulation()
+EmuSystemTask::SuspendContext EmuApp::suspendPreviewDrawing()
 {
-	if(!viewController().isPreviewMode() || !system().hasContent() || system().isPaused())
-		return false;
-	systemTask.stop();
-	setCPUNeedsLowLatency(appContext(), false);
-	system().pause(*this);
-	emuWindow().postDraw();
-	return true;
+	if(!viewController().isPreviewMode() || viewController().isShowingEmulation())
+		return {};
+	return systemTask.suspend();
 }
 
 void EmuApp::enterGameFromPreview(const Input::Event &e)

@@ -18,6 +18,7 @@
 #include <imagine/base/ApplicationContext.hh>
 #include <imagine/util/rectangle2.h>
 #include <imagine/util/jni.hh>
+#include <unistd.h>
 
 namespace IG::Input
 {
@@ -35,6 +36,7 @@ protected:
 	TextFieldDelegate textDelegate;
 	TextFieldDelegate changeDelegate; // every edit, see TextField::setOnTextChange()
 	WRect textRect{{8, 200}, {8+304, 200+48}};
+	pid_t mainTid{gettid()}; // JNI calls need the thread that made the field
 
 	void setupTextEntryJni(JNIEnv*, jobject textEntry);
 };
