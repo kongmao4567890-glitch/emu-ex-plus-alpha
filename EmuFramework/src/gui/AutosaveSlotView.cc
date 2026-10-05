@@ -120,7 +120,7 @@ static std::string slotDescription(EmuApp &app, std::string_view saveName)
 {
 	auto desc = app.appContext().fileUriFormatLastWriteTimeLocal(app.autosaveManager.statePath(saveName));
 	if(desc.empty())
-		desc = "无已保存的状态";
+		desc = "没有自动存档";
 	return desc;
 }
 

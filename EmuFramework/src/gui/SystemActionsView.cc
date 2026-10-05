@@ -37,7 +37,7 @@ static std::string saveAutosaveName(EmuApp &app)
 	auto &autosaveManager = app.autosaveManager;
 	if(!autosaveManager.timerFrequency().count())
 		return "保存自动存档";
-	return std::format("保存自动存档状态 (剩余 {:%M:%S})",
+	return std::format("保存自动存档（{:%M:%S} 后自动保存）",
 		duration_cast<Seconds>(autosaveManager.saveTimer.nextFireDuration()));
 }
 
@@ -84,7 +84,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!item.active())
 				return;
-			pushAndShowModal(makeView<YesNoAlertView>("确定保存状态？",
+			pushAndShowModal(makeView<YesNoAlertView>("现在保存自动存档？",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -105,10 +105,10 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 			auto saveTime = app().autosaveManager.stateTimeAsString();
 			if(saveTime.empty())
 			{
-				app().postMessage("无已保存的状态");
+				app().postMessage("没有自动存档");
 				return;
 			}
-			pushAndShowModal(makeView<YesNoAlertView>(std::format("确定要从以下位置读取状态吗：{}？", saveTime),
+			pushAndShowModal(makeView<YesNoAlertView>(std::format("读取 {} 的自动存档？", saveTime),
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -129,7 +129,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	inputOverrides
 	{
-		"输入覆盖", attach,
+		"本游戏按键设置", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<InputOverridesView>(app().inputManager), e);
@@ -137,7 +137,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	addLauncherIcon
 	{
-		"添加内容快捷方式到桌面", attach,
+		"添加游戏快捷方式到桌面", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -158,7 +158,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	screenshot
 	{
-		"截取下一帧", attach,
+		"截图", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -182,13 +182,13 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	resetSessionOptions
 	{
-		"重置已保存选项", attach,
+		"恢复本游戏默认选项", attach,
 		[this](const Input::Event &e)
 		{
 			if(!app().hasSavedSessionOptions())
 				return;
 			pushAndShowModal(makeView<YesNoAlertView>(
-				"将当前运行系统的已保存选项重置为默认值？部分选项仅在下次加载系统时生效。",
+				"将本游戏单独保存的选项恢复为默认值？部分选项在重新载入游戏后生效。",
 				YesNoAlertView::Delegates
 				{
 					.onYes = [this]
@@ -201,7 +201,7 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 	},
 	close
 	{
-		"关闭内容", attach,
+		"关闭游戏", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShowModal(app().makeCloseContentView(), e);

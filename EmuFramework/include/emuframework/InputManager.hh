@@ -36,7 +36,7 @@ import std;
 namespace EmuEx
 {
 
-inline constexpr KeyCategory appKeyCategory{"模拟中操作", appKeys};
+inline constexpr KeyCategory appKeyCategory{"游戏中快捷键", appKeys};
 
 class InputManager
 {

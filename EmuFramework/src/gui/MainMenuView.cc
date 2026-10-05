@@ -61,7 +61,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	TableView{AppMeta::mainViewName, attach, item},
 	loadGame
 	{
-		"打开内容", attach,
+		"打开游戏", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
@@ -69,7 +69,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	systemActions
 	{
-		"系统操作", attach,
+		"游戏菜单", attach,
 		[this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -79,7 +79,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	recentGames
 	{
-		"最近内容", attach,
+		"最近游戏", attach,
 		[this](const Input::Event &e)
 		{
 			if(app().recentContent.size())
@@ -90,7 +90,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	bundledGames
 	{
-		"内置内容", attach,
+		"内置游戏", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(makeView<BundledGamesView>(), e);
@@ -122,7 +122,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 	},
 	benchmark
 	{
-		"基准测试内容", attach,
+		"性能测试（选择游戏）", attach,
 		[this](const Input::Event &e)
 		{
 			pushAndShow(FilePicker::forBenchmarking(attachParams(), e), e, false);

@@ -135,7 +135,7 @@ private:
 	bool scanning{};
 	TextMenuItem selectFolderBtn;
 	// Opens one game file outside the games folder (the main menu's
-	// 「打开内容」, which sits under this list): includes the system document
+	// 「打开游戏」, which sits under this list): includes the system document
 	// picker (「浏览文件」)
 	TextMenuItem openFileBtn;
 	// The bar on top of the list column is the search box: tapping it opens the

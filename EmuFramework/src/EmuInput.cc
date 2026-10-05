@@ -652,13 +652,13 @@ std::string_view toString(AppKeyCode code)
 {
 	switch(code)
 	{
-		case AppKeyCode::openContent: return "打开内容";
-		case AppKeyCode::closeContent: return "关闭内容";
-		case AppKeyCode::openSystemActions: return "打开系统操作";
-		case AppKeyCode::saveState: return "保存状态";
-		case AppKeyCode::loadState: return "读取状态";
-		case AppKeyCode::decStateSlot: return "减少状态槽位";
-		case AppKeyCode::incStateSlot: return "增加状态槽位";
+		case AppKeyCode::openContent: return "打开游戏";
+		case AppKeyCode::closeContent: return "关闭游戏";
+		case AppKeyCode::openSystemActions: return "打开游戏菜单";
+		case AppKeyCode::saveState: return "即时存档";
+		case AppKeyCode::loadState: return "读取即时存档";
+		case AppKeyCode::decStateSlot: return "上一个存档槽";
+		case AppKeyCode::incStateSlot: return "下一个存档槽";
 		case AppKeyCode::fastForward: return "快进";
 		case AppKeyCode::takeScreenshot: return "截图";
 		case AppKeyCode::openMenu: return "打开菜单";
@@ -667,7 +667,7 @@ std::string_view toString(AppKeyCode code)
 		case AppKeyCode::exitApp: return "退出应用";
 		case AppKeyCode::slowMotion: return "慢动作";
 		case AppKeyCode::toggleSlowMotion: return "切换慢动作";
-		case AppKeyCode::rewind: return "回退一个状态";
+		case AppKeyCode::rewind: return "回退（倒带）";
 		case AppKeyCode::softReset: return "软重置";
 		case AppKeyCode::hardReset: return "硬重置";
 		case AppKeyCode::resetMenu: return "打开重置菜单";

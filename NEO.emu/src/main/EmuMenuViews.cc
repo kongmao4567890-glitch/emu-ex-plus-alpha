@@ -664,13 +664,13 @@ class CustomMainMenuView : public MainMenuView
 private:
 	TextMenuItem gameList
 	{
-		"从列表打开内容", attachParams(),
+		"从游戏库列表打开游戏", attachParams(),
 		[this](TextMenuItem &, View &, Input::Event e)
 		{
 			auto gameListMenu = makeView<GameListView>();
 			if(!gameListMenu->games())
 			{
-				app().postMessage(6, true, "未找到内容，请使用\u201c打开内容\u201d命令浏览到包含 ROM 压缩包的文件夹。");
+				app().postMessage(6, true, "未找到游戏，请用\u201c打开游戏\u201d浏览到存放 ROM 压缩包的文件夹。");
 				return;
 			}
 			pushAndShow(std::move(gameListMenu), e);
