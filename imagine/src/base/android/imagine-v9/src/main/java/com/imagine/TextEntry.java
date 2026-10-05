@@ -109,6 +109,12 @@ class TextEntry
 		{
 			editBox.setImeOptions(editBox.getImeOptions() |
 				EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+			// Laid over the app's own search bar: no underline or padding, so it
+			// fits the bar exactly instead of spilling onto what's below it
+			editBox.setBackgroundDrawable(null);
+			editBox.setPadding(0, 0, 0, 0);
+			editBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.LEFT);
+			editBox.setTextColor(Color.WHITE);
 			editBox.addTextChangedListener(new android.text.TextWatcher()
 			{
 				public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
