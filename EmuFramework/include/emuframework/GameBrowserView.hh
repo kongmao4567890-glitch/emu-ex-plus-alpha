@@ -154,6 +154,7 @@ private:
 	WRect clearSearchRect{};
 	WRect searchCountRect{};
 	WRect searchFieldRect{}; // where searchField was last placed
+	WRect searchFieldLayout{}; // fullRect when searchField opened
 	bool allRowsPlaced{}; // every gameList row's text is laid out
 	TextMenuItem scanningItem;
 	TextMenuItem fastForwardBtn;
@@ -195,6 +196,7 @@ private:
 	void applySearch();
 	void openSearchField(const Input::Event &);
 	void closeSearchField();
+	void syncSearchField();
 	WRect searchEditRect() const;
 };
 

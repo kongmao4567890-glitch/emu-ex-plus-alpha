@@ -132,7 +132,8 @@ void EmuSystemTask::drawWindowNow()
 
 EmuSystemTask::SuspendContext EmuSystemTask::suspend()
 {
-	if(!isStarted() || isSuspended)
+	// (from the emulation thread itself there's nothing to wait for)
+	if(!isStarted() || isSuspended || thisThreadId() == threadId_)
 		return {};
 	//log.info("suspending emulation thread");
 	commandPort.send({.command = SuspendCommand{}}, MessageReplyMode::wait);
@@ -157,6 +158,14 @@ void EmuSystemTask::stop()
 		auto threadId = thisThreadId();
 		log.info("request stop emulation thread:{} from:{}", threadId_, threadId);
 		assume(threadId_ != thisThreadId());
+	}
+	if(isSuspended)
+	{
+		// stopped from inside a suspended stretch (see EmuApp::suspendPreviewDrawing()):
+		// let the thread go so it can read the exit command, the SuspendContext
+		// still held finds nothing left to resume
+		isSuspended = false;
+		suspendSem.release();
 	}
 	commandPort.send({.command = ExitCommand{}});
 	taskThread.join();

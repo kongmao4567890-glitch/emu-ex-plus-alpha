@@ -83,6 +83,13 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		[this](const Input::Event &e)
 		{
 			auto picker = makeView<FilePicker>(FSPicker::Mode::DIR, NameFilterFunc{}, e);
+			// underneath: the current games folder, so backing out of the list
+			// below lands somewhere useful
+			if(app().gameListPath.size())
+				picker->setPath(app().gameListPath, e);
+			else
+				picker->setEmptyPath(); // says no folder is set yet
+			auto &pickerRef = *picker;
 			picker->setOnSelectPath(
 				[this](FSPicker &picker, CStringView path, std::string_view, const Input::Event &)
 				{
@@ -95,6 +102,9 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 					picker.dismiss();
 				});
 			pushAndShowModal(std::move(picker), e);
+			// open on 「文件位置」 (browse a folder, storage, ...) rather than on an
+			// empty picker with nothing to tap
+			pickerRef.pushFileLocationsView(e);
 		}
 	},
 	openFileBtn
@@ -498,6 +508,7 @@ void GameBrowserView::loadGameList()
 
 void GameBrowserView::beginScan()
 {
+	auto suspendCtx = app().suspendPreviewDrawing(); // replaces the rows, see setSearch()
 	endScan();
 	gameList.clear();
 	visibleGames.clear();
@@ -606,6 +617,8 @@ static std::string lowerAscii(std::string_view s)
 
 void GameBrowserView::setSearch(std::string_view query)
 {
+	// the preview's emulation thread draws this list: hold it while the rows change
+	auto suspendCtx = app().suspendPreviewDrawing();
 	// surrounding spaces are noise, not something to match
 	while(query.size() && query.front() == ' ')
 		query.remove_prefix(1);
@@ -680,10 +693,12 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 			// later, never from inside its own callback.
 			if(str)
 				setSearch(str);
+			postDraw();
 		},
 		searchQuery.c_str(), "搜索", attachParams().viewManager.defaultFace.fontSettings().pixelHeight());
 	searchField->setOnTextChange([this](const char *str){ setSearch(str); });
 	searchFieldRect = searchEditRect();
+	searchFieldLayout = fullRect;
 	searchField->place(searchFieldRect);
 	postDraw(); // the bar now leaves its text to the edit box
 	#else
@@ -696,6 +711,25 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 			return true;
 		});
 	#endif
+}
+
+// Main thread only: follow a layout change with the edit box
+void GameBrowserView::syncSearchField()
+{
+	if(!searchField)
+		return;
+	// The screen turned (or the window otherwise changed): put the keyboard away
+	// instead of chasing the bar with the edit box. The filter stays; a tap on
+	// the bar opens the box again.
+	if(fullRect != searchFieldLayout || searchEditRect().xSize() <= 0)
+	{
+		closeSearchField();
+	}
+	else if(searchFieldRect != searchEditRect())
+	{
+		searchFieldRect = searchEditRect();
+		searchField->place(searchFieldRect);
+	}
 }
 
 void GameBrowserView::closeSearchField()
@@ -717,6 +751,7 @@ WRect GameBrowserView::searchEditRect() const
 
 void GameBrowserView::finishScan()
 {
+	auto suspendCtx = app().suspendPreviewDrawing(); // replaces the rows, see setSearch()
 	auto job = std::move(scanJob);
 	scanning = false;
 	log.info("scanned {} directories, {} entries, found {} files{}",
@@ -945,11 +980,6 @@ void GameBrowserView::place()
 	// room for "1234 个" (清除 is two characters wide)
 	int countW = clearSearchBtn.xSize() * 2;
 	searchCountRect = WRect{{clearSearchRect.x - countW, searchBarRect.y}, {clearSearchRect.x, searchBarRect.y2}};
-	if(searchField && searchFieldRect != searchEditRect())
-	{
-		searchFieldRect = searchEditRect();
-		searchField->place(searchFieldRect);
-	}
 
 	fastForwardBtn.place();
 	auto btnW = std::max(fastForwardBtn.xSize(), 80);
@@ -971,6 +1001,18 @@ void GameBrowserView::place()
 
 	setViewRect(tableRect, tableRect);
 	app().viewController().setPreviewDisplayRect(previewRect);
+	if(searchField && (fullRect != searchFieldLayout || searchFieldRect != searchEditRect()))
+	{
+		// While the preview runs, the emulation thread draws the window and a
+		// rotation's re-layout runs on it too (Window::draw() dispatches the
+		// resize). The system's edit box can only be touched from the main
+		// thread -- doing it from here crashed -- so hand it over.
+		auto &task = app().systemTask;
+		if(task.isStarted() && thisThreadId() == task.threadId())
+			appContext().runOnMainThread([this](ApplicationContext){ syncSearchField(); });
+		else
+			syncSearchField();
+	}
 
 	auto bgColor = Gfx::PackedColor::format.build(0.08, 0.08, 0.08, 1.0);
 	bgQuads.write(0, {.bounds = listRect.as<int16_t>(), .color = bgColor});

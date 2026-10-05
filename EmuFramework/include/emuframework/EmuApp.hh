@@ -132,6 +132,11 @@ public:
 	void showUI(bool updateTopView = true);
 	void startPreviewEmulation();
 	void stopPreviewEmulation();
+	// While the game list's preview runs, the emulation thread draws the whole
+	// UI (the window's draws move to it), so the main thread must not change the
+	// UI under it: hold this across such changes. Empty when there's no preview.
+	// Main thread only.
+	EmuSystemTask::SuspendContext suspendPreviewDrawing();
 	void enterGameFromPreview(const Input::Event &e);
 	void launchSystem(const Input::Event &);
 	static bool hasArchiveExtension(std::string_view name);

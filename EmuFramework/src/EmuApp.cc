@@ -835,6 +835,13 @@ void EmuApp::stopPreviewEmulation()
 	emuWindow().postDraw();
 }
 
+EmuSystemTask::SuspendContext EmuApp::suspendPreviewDrawing()
+{
+	if(!viewController().isPreviewMode() || viewController().isShowingEmulation())
+		return {};
+	return systemTask.suspend();
+}
+
 void EmuApp::enterGameFromPreview(const Input::Event &e)
 {
 	if(!system().hasContent())
