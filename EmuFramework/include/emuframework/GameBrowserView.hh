@@ -144,6 +144,7 @@ private:
 	// covers the list or the preview while typing. The full list stays in
 	// gameList; the filter only decides which of its entries are rows.
 	TextMenuItem searchBarText;
+	TextMenuItem searchCountText;
 	TextMenuItem clearSearchBtn;
 	TextMenuItem noMatchItem;
 	std::string searchQuery;
@@ -151,6 +152,7 @@ private:
 	std::unique_ptr<Input::TextField> searchField;
 	WRect searchBarRect{};
 	WRect clearSearchRect{};
+	WRect searchCountRect{};
 	WRect searchFieldRect{}; // where searchField was last placed
 	bool allRowsPlaced{}; // every gameList row's text is laid out
 	TextMenuItem scanningItem;
@@ -193,6 +195,7 @@ private:
 	void applySearch();
 	void openSearchField(const Input::Event &);
 	void closeSearchField();
+	WRect searchEditRect() const;
 };
 
 }

@@ -111,6 +111,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		}
 	},
 	searchBarText{"搜索游戏…", attach},
+	searchCountText{"", attach},
 	clearSearchBtn{"清除", attach},
 	noMatchItem{"没有找到匹配的游戏", attach},
 	scanningItem{"正在扫描游戏文件夹…", attach},
@@ -634,6 +635,7 @@ void GameBrowserView::applySearch()
 	if(!searchActive())
 	{
 		searchBarText.setName("搜索游戏…");
+		searchCountText.setName(std::format("{} 个", gameList.size()));
 		return;
 	}
 	// every space-separated word must appear; ASCII compares without case,
@@ -660,6 +662,8 @@ void GameBrowserView::applySearch()
 	}
 	// the bar has room for a short query; the field shows all of it while typing
 	searchBarText.setName(std::format("{}（{} 个）", utf8Prefix(searchQuery, 10), visibleGames.size()));
+	// shown next to the edit box while typing, which has the query itself
+	searchCountText.setName(std::format("{} 个", visibleGames.size()));
 }
 
 void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
@@ -679,8 +683,9 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 		},
 		searchQuery.c_str(), "搜索", attachParams().viewManager.defaultFace.fontSettings().pixelHeight());
 	searchField->setOnTextChange([this](const char *str){ setSearch(str); });
-	searchFieldRect = searchBarRect;
+	searchFieldRect = searchEditRect();
 	searchField->place(searchFieldRect);
+	postDraw(); // the bar now leaves its text to the edit box
 	#else
 	pushAndShowNewCollectTextInputView(attachParams(), e, "输入游戏名（中文或英文，多个词用空格分隔）",
 		searchQuery.c_str(),
@@ -695,7 +700,19 @@ void GameBrowserView::openSearchField([[maybe_unused]] const Input::Event &e)
 
 void GameBrowserView::closeSearchField()
 {
+	if(!searchField)
+		return;
 	searchField.reset();
+	postDraw();
+}
+
+// While typing: the edit box takes the bar up to the match count, which sits
+// left of 「清除」
+WRect GameBrowserView::searchEditRect() const
+{
+	int inset = searchBarRect.ySize() / 10;
+	return {{searchBarRect.x + searchBarRect.ySize() / 3, searchBarRect.y + inset},
+		{searchCountRect.x, searchBarRect.y2 - inset}};
 }
 
 void GameBrowserView::finishScan()
@@ -917,6 +934,7 @@ void GameBrowserView::place()
 	}
 
 	searchBarText.place();
+	searchCountText.place();
 	clearSearchBtn.place();
 	noMatchItem.place();
 	// as tall as a list row, so it's as easy to hit
@@ -924,9 +942,12 @@ void GameBrowserView::place()
 	searchBarRect = WRect{{listRect.x, listRect.y}, {listRect.x2, listRect.y + barH}};
 	int clearW = clearSearchBtn.xSize() + barH;
 	clearSearchRect = WRect{{searchBarRect.x2 - clearW, searchBarRect.y}, {searchBarRect.x2, searchBarRect.y2}};
-	if(searchField && searchFieldRect != searchBarRect)
+	// room for "1234 个" (清除 is two characters wide)
+	int countW = clearSearchBtn.xSize() * 2;
+	searchCountRect = WRect{{clearSearchRect.x - countW, searchBarRect.y}, {clearSearchRect.x, searchBarRect.y2}};
+	if(searchField && searchFieldRect != searchEditRect())
 	{
-		searchFieldRect = searchBarRect;
+		searchFieldRect = searchEditRect();
 		searchField->place(searchFieldRect);
 	}
 
@@ -966,6 +987,7 @@ void GameBrowserView::prepareDraw()
 {
 	TableView::prepareDraw();
 	searchBarText.prepareDraw();
+	searchCountText.prepareDraw();
 	clearSearchBtn.prepareDraw();
 	fastForwardBtn.prepareDraw();
 }
@@ -994,6 +1016,13 @@ void GameBrowserView::draw(Gfx::RendererCommands &cmds, ViewDrawParams params) c
 		cmds.drawQuads(0, 1);
 		fastForwardBtn.draw(cmds, {.rect = fastForwardRect, .color = Color(ColorName::WHITE), .align = {Origin::center, Origin::center}});
 	}
+	if(searchField)
+	{
+		// the edit box over the bar shows the query; the bar adds the count
+		searchCountText.draw(cmds, {.rect = searchCountRect, .color = Color{.6f, .6f, .6f}, .align = C2DO});
+		clearSearchBtn.draw(cmds, {.rect = clearSearchRect, .color = Color{0.f, .8f, 1.f}, .align = C2DO});
+	}
+	else
 	{
 		auto textRect = searchBarRect;
 		if(searchActive())
@@ -1033,7 +1062,7 @@ bool GameBrowserView::inputEvent(const Input::Event &e, ViewInputEventParams p)
 	if(auto motionEv = e.motionEvent();
 		motionEv && motionEv->isPointer() && motionEv->pushed() && searchBarRect.overlaps(motionEv->pos()))
 	{
-		if(searchActive() && clearSearchRect.overlaps(motionEv->pos()))
+		if((searchActive() || searchField) && clearSearchRect.overlaps(motionEv->pos()))
 		{
 			closeSearchField();
 			setSearch({});
