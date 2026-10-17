@@ -68,6 +68,10 @@ public:
 	}
 	bool renameSlot(std::string_view name, std::string_view newName);
 	bool deleteSlot(std::string_view name);
+	// the current slot has a saved state (the file exists even when empty)
+	bool hasState() const;
+	// empties the current slot's state, the next launch starts fresh
+	bool clearState();
 	std::string_view slotName() const { return autoSaveSlot; }
 	std::string slotFullName() const;
 	std::string stateTimeAsString() const;

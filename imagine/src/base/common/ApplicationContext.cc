@@ -372,6 +372,8 @@ void ApplicationContext::setSwappedConfirmKeys(std::optional<bool> opt)
 
 [[gnu::weak]] bool ApplicationContext::hasDisplayCutout() const { return false; }
 
+[[gnu::weak]] ApplicationContext::BatteryInfo ApplicationContext::batteryInfo() const { return {}; }
+
 [[gnu::weak]] bool ApplicationContext::usesPermission(Permission) const { return false; }
 
 [[gnu::weak]] bool ApplicationContext::permissionIsRestricted(Permission) const { return false; }

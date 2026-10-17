@@ -769,6 +769,7 @@ void EmuApp::showEmulation()
 	resetInput();
 	inputManager.vController.applySavedButtonAlpha();
 	viewController().emuView.setShowFrameTimingStats(showFrameTimingStats);
+	viewController().emuView.setShowSystemInfo(showSystemInfo);
 	viewController().showEmulationView();
 	startEmulation();
 }
@@ -1088,7 +1089,95 @@ bool EmuApp::saveState(CStringView path, bool notify)
 
 bool EmuApp::saveStateWithSlot(int slot, bool notify)
 {
-	return saveState(system().statePath(slot), notify);
+	if(!saveState(system().statePath(slot), notify))
+		return false;
+	// keep the name it already had, with the picture of this save
+	auto name = stateSlotInfo(slot).name;
+	writeStateSlotInfo(slot, name, video.lastFrameThumbnail());
+	return true;
+}
+
+// .thumb layout: "EXST", version (1), 0, width, height, name length (uint16
+// each, little endian), the name in UTF-8, then width * height RGB565 pixels
+static constexpr std::string_view stateThumbMagic{"EXST"};
+
+FS::PathString EmuApp::stateThumbnailPath(int slot) const
+{
+	auto path = system().statePath(slot);
+	path += ".thumb";
+	return path;
+}
+
+std::string EmuApp::defaultStateSlotName(int slot) const
+{
+	return std::format("存档 {}", slot + 1);
+}
+
+EmuApp::StateSlotInfo EmuApp::stateSlotInfo(int slot) const
+{
+	StateSlotInfo info{.name = defaultStateSlotName(slot)};
+	auto buff = FileUtils::bufferFromUri(appContext(), stateThumbnailPath(slot), {.test = true});
+	auto data = buff.span();
+	auto u16 = [&](size_t offset) { return uint16_t(data[offset] | (data[offset + 1] << 8)); };
+	if(data.size() < 12 || std::string_view{reinterpret_cast<const char*>(data.data()), 4} != stateThumbMagic)
+		return info;
+	int w = u16(6), h = u16(8);
+	size_t nameLen = u16(10);
+	if(data.size() < 12 + nameLen)
+		return info;
+	if(nameLen)
+		info.name = std::string{reinterpret_cast<const char*>(data.data()) + 12, nameLen};
+	size_t pixBytes = size_t(w) * h * 2;
+	if(w > 0 && h > 0 && w <= 1024 && h <= 1024 && data.size() >= 12 + nameLen + pixBytes)
+	{
+		info.thumbnail.w = w;
+		info.thumbnail.h = h;
+		info.thumbnail.pixels.resize(w * h);
+		std::memcpy(info.thumbnail.pixels.data(), data.data() + 12 + nameLen, pixBytes);
+	}
+	return info;
+}
+
+bool EmuApp::writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &thumb)
+{
+	std::vector<uint8_t> out;
+	auto put16 = [&](unsigned v) { out.push_back(v & 0xFF); out.push_back((v >> 8) & 0xFF); };
+	out.insert(out.end(), stateThumbMagic.begin(), stateThumbMagic.end());
+	out.push_back(1);
+	out.push_back(0);
+	put16(thumb ? thumb.w : 0);
+	put16(thumb ? thumb.h : 0);
+	name = name.substr(0, std::min<size_t>(name.size(), 255));
+	put16(name.size());
+	out.insert(out.end(), name.begin(), name.end());
+	if(thumb)
+	{
+		auto bytes = reinterpret_cast<const uint8_t*>(thumb.pixels.data());
+		out.insert(out.end(), bytes, bytes + thumb.pixels.size() * 2);
+	}
+	try
+	{
+		auto io = appContext().openFileUri(stateThumbnailPath(slot), OpenFlags::newFile());
+		return io.write(std::span<const uint8_t>{out}).bytes == ssize_t(out.size());
+	}
+	catch(std::exception &err)
+	{
+		log.error("error writing state thumbnail:{}", err.what());
+		return false;
+	}
+}
+
+bool EmuApp::renameStateSlot(int slot, std::string_view name)
+{
+	auto info = stateSlotInfo(slot);
+	return writeStateSlotInfo(slot, name, info.thumbnail);
+}
+
+bool EmuApp::deleteStateSlot(int slot)
+{
+	auto ctx = appContext();
+	ctx.removeFileUri(stateThumbnailPath(slot));
+	return ctx.removeFileUri(system().statePath(slot));
 }
 
 bool EmuApp::loadState(CStringView path)

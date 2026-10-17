@@ -463,6 +463,7 @@ bool EmuSystemTask::advanceFrames(FrameParams frameParams)
 	app.record(FrameTimingStatEvent::endOfFrame, endFrameTime);
 	viewCtrl.emuView.setFrameTimingStats({.stats{app.frameTimingStats}, .lastFrameTime{frameParams.lastTime},
 		.inputRate{sys.frameRate()}, .outputRate{frameRateConfig.rate}});
+	viewCtrl.emuView.updateSystemInfo();
 	return true;
 }
 

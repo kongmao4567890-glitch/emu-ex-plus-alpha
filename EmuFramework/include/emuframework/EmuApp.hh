@@ -152,6 +152,20 @@ public:
 	bool saveStateWithSlot(int slot, bool notify);
 	bool loadState(CStringView path);
 	bool loadStateWithSlot(int slot);
+	// Save state slots shown in the game menu: each has a thumbnail of the frame
+	// it was saved on and a name the player can change, kept in a small file
+	// next to the state (statePath(slot) + ".thumb").
+	struct StateSlotInfo
+	{
+		std::string name;
+		VideoThumbnail thumbnail;
+	};
+	StateSlotInfo stateSlotInfo(int slot) const;
+	std::string defaultStateSlotName(int slot) const;
+	bool renameStateSlot(int slot, std::string_view name);
+	bool deleteStateSlot(int slot);
+	FS::PathString stateThumbnailPath(int slot) const;
+	bool writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &);
 	bool shouldOverwriteExistingState() const;
 	int stateSlot() const { return saveStateSlot; }
 	void setStateSlot(int slot)
@@ -459,6 +473,11 @@ public:
 	}> presentMode;
 	Property<bool, CFGKEY_BLANK_FRAME_INSERTION> allowBlankFrameInsertion;
 	Property<bool, CFGKEY_SHOW_FRAME_TIMING_STATS> showFrameTimingStats;
+	// in-game floating button that opens the quick menu, and on which side
+	bool showFloatButton{true};
+	bool floatButtonOnRight{};
+	// in-game strip with the time, memory, battery, FPS and CPU load
+	bool showSystemInfo{};
 	Property<OutputFrameRateMode, CFGKEY_OUTPUT_FRAME_RATE_MODE,
 	{
 		.defaultValue = OutputFrameRateMode::Auto

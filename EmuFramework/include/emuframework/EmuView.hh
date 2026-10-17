@@ -58,6 +58,10 @@ public:
 	bool showingAudioStats() const { return showAudioStats; }
 	void setFrameTimingStats(FrameTimingViewStats);
 	void setAudioStats(AudioStats);
+	// strip with the time, memory use, battery, FPS and CPU load/temperature,
+	// refreshed once a second by updateSystemInfo() on the thread drawing frames
+	void setShowSystemInfo(bool);
+	void updateSystemInfo();
 	EmuVideoLayer *videoLayer() const { return layer; }
 	auto& system(this auto&& self) { return *self.sysPtr; }
 
@@ -76,6 +80,14 @@ private:
 	std::string audioStatsStr;
 	std::string statsStr;
 	StatsDisplay statsDisplay;
+	StatsDisplay sysInfoDisplay;
+	SteadyClockTimePoint sysInfoLastTime{};
+	long long sysInfoLastCpuTicks{};
+	int sysInfoFrames{};
+	int sysInfoUpdates{};
+	int batteryLevel{-1};
+	float batteryTemp{};
+	bool showSystemInfo{};
 	bool showStats{};
 	bool showFrameTimingStats{};
 	bool showAudioStats{};

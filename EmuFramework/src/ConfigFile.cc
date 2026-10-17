@@ -107,7 +107,13 @@ void EmuApp::saveConfigFile(FileIO &io)
 		writeOptionValueIfNotDefault(io, outputFrameRateMode);
 	writeStringOptionValue(io, CFGKEY_LAST_DIR, contentSearchPath);
 	writeStringOptionValue(io, CFGKEY_GAME_LIST_PATH, gameListPath);
-	writeStringOptionValue(io, CFGKEY_SAVE_PATH, system().userSaveDirectory());
+	writeStringOptionValue(io, CFGKEY_SAVE_PATH_V2, system().userSaveDirectory());
+	if(!showFloatButton)
+		writeOptionValue(io, CFGKEY_SHOW_FLOAT_BUTTON, false);
+	if(floatButtonOnRight)
+		writeOptionValue(io, CFGKEY_FLOAT_BUTTON_RIGHT, true);
+	if(showSystemInfo)
+		writeOptionValue(io, CFGKEY_SHOW_SYSTEM_INFO, true);
 	writeStringOptionValue(io, CFGKEY_SCREENSHOTS_PATH, userScreenshotPath);
 	system().writeConfig(ConfigType::MAIN, io);
 	inputManager.writeCustomKeyConfigs(io);
@@ -226,6 +232,12 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 					audio.manager.setSoloMix(readOptionValue<bool>(io));
 					return true;
 				case CFGKEY_SAVE_PATH:
+					// older setting dropped once: saves now go in the game's own folder
+					return true;
+				case CFGKEY_SHOW_FLOAT_BUTTON: return readOptionValue<bool>(io, [&](auto on){ showFloatButton = on; });
+				case CFGKEY_FLOAT_BUTTON_RIGHT: return readOptionValue<bool>(io, [&](auto on){ floatButtonOnRight = on; });
+				case CFGKEY_SHOW_SYSTEM_INFO: return readOptionValue<bool>(io, [&](auto on){ showSystemInfo = on; });
+				case CFGKEY_SAVE_PATH_V2:
 					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){system().setUserSaveDirectory(path);});
 				case CFGKEY_SCREENSHOTS_PATH: return readStringOptionValue(io, userScreenshotPath);
 				case CFGKEY_SHOW_BUNDLED_GAMES: return AppMeta::hasBundledGames() ? readOptionValue(io, showsBundledGames) : false;

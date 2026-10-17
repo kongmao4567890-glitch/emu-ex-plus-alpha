@@ -125,7 +125,11 @@ void EmuSystem::updateContentSaveDirectory()
 	}
 	else
 	{
-		if(contentDirectory_.size())
+		// Saves go next to the game. A file the system picker handed over on its
+		// own (a document URI outside any granted folder tree) has no folder that
+		// can be written, so those fall back to the app's folder.
+		bool dirIsWritableUri = !isUri(contentDirectory_) || std::string_view{contentDirectory_}.find("/tree/") != std::string_view::npos;
+		if(contentDirectory_.size() && dirIsWritableUri)
 			contentSaveDirectory_ = contentDirectory_;
 		else
 			contentSaveDirectory_ = fallbackSaveDirectory(true);

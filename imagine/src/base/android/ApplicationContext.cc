@@ -245,6 +245,18 @@ static jstring permissionToJString(JNIEnv *env, Permission p)
 	}
 }
 
+ApplicationContext::BatteryInfo ApplicationContext::batteryInfo() const
+{
+	auto env = thisThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jint()> jBatteryStatus{env, baseActivity, "batteryStatus", "()I"};
+	auto status = jBatteryStatus(env, baseActivity);
+	if(status < 0)
+		return {};
+	// level * 10000 + temperature in tenths of a degree
+	return {.level = int(status / 10000), .temperatureC = float(status % 10000) / 10.f};
+}
+
 bool ApplicationContext::usesPermission(Permission p) const
 {
 	if(androidSDK() < 23)

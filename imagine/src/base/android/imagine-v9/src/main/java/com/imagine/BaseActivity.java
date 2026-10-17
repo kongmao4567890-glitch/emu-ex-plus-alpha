@@ -579,6 +579,29 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		return getApplicationInfo().nativeLibraryDir;
 	}
 	
+	// battery level * 10000 + temperature in tenths of a degree C, -1 if unknown
+	int batteryStatus()
+	{
+		try
+		{
+			Intent status = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+			if(status == null)
+				return -1;
+			int level = status.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+			int scale = status.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+			int temp = status.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+			if(level < 0 || scale <= 0)
+				return -1;
+			int percent = level * 100 / scale;
+			temp = Math.max(0, Math.min(temp, 9999));
+			return percent * 10000 + temp;
+		}
+		catch(Exception e)
+		{
+			return -1;
+		}
+	}
+
 	boolean requestPermission(String permission)
 	{
 		if(android.os.Build.VERSION.SDK_INT < 23)

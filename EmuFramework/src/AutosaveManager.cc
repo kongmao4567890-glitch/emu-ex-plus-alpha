@@ -86,6 +86,40 @@ bool AutosaveManager::load(AutosaveActionSource src, LoadAutosaveMode mode)
 	}
 }
 
+bool AutosaveManager::hasState() const
+{
+	if(autoSaveSlot == noAutosaveName)
+		return false;
+	try
+	{
+		auto io = appContext().openFileUri(statePath(), {.test = true});
+		return io && io.size() > 0;
+	}
+	catch(...)
+	{
+		return false;
+	}
+}
+
+bool AutosaveManager::clearState()
+{
+	if(autoSaveSlot == noAutosaveName)
+		return false;
+	try
+	{
+		if(stateIO)
+			stateIO.truncate(0);
+		else
+			appContext().openFileUri(statePath(), OpenFlags::newFile());
+		return true;
+	}
+	catch(std::exception &err)
+	{
+		log.error("error clearing autosave state:{}", err.what());
+		return false;
+	}
+}
+
 bool AutosaveManager::saveState()
 {
 	log.info("saving autosave state");

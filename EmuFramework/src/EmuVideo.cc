@@ -145,6 +145,7 @@ void EmuVideo::finishFrame(EmuSystemTaskContext taskCtx, Gfx::LockedTextureBuffe
 	{
 		doScreenshot(taskCtx, texBuff.pixmap());
 	}
+	captureThumbnail(texBuff.pixmap());
 	vidImg.unlock(texBuff);
 	postFrameFinished(taskCtx);
 }
@@ -155,12 +156,70 @@ void EmuVideo::finishFrame(EmuSystemTaskContext taskCtx, PixmapView pix)
 	{
 		doScreenshot(taskCtx, pix);
 	}
+	captureThumbnail(pix);
 	vidImg.write(pix, {.async = true});
 	postFrameFinished(taskCtx);
 }
 
+// Every frame keeps a nearest-neighbour copy no bigger than thumbnailMaxSize
+// (a few thousand pixels), so a state saved from the menu, with emulation
+// paused, still has the picture the player last saw.
+void EmuVideo::captureThumbnail(PixmapView pix)
+{
+	auto fmt = pix.format();
+	if(fmt != PixelFmtRGB565 && fmt != PixelFmtRGBA8888 && fmt != PixelFmtBGRA8888)
+		return;
+	if(pix.w() <= 0 || pix.h() <= 0)
+		return;
+	int tw = pix.w(), th = pix.h();
+	int largest = std::max(tw, th);
+	if(largest > thumbnailMaxSize)
+	{
+		tw = std::max(1, tw * thumbnailMaxSize / largest);
+		th = std::max(1, th * thumbnailMaxSize / largest);
+	}
+	std::scoped_lock lock{thumbMutex};
+	thumb.w = tw;
+	thumb.h = th;
+	thumb.pixels.resize(tw * th);
+	auto base = static_cast<const uint8_t*>(pix.data());
+	auto pitch = pix.pitchBytes();
+	for(int y = 0; y < th; y++)
+	{
+		auto row = base + (y * pix.h() / th) * pitch;
+		for(int x = 0; x < tw; x++)
+		{
+			int sx = x * pix.w() / tw;
+			uint16_t out;
+			if(fmt == PixelFmtRGB565)
+			{
+				out = reinterpret_cast<const uint16_t*>(row)[sx];
+			}
+			else
+			{
+				auto p = row + sx * 4;
+				unsigned r = fmt == PixelFmtRGBA8888 ? p[0] : p[2];
+				unsigned g = p[1];
+				unsigned b = fmt == PixelFmtRGBA8888 ? p[2] : p[0];
+				out = uint16_t(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+			}
+			thumb.pixels[y * tw + x] = out;
+		}
+	}
+}
+
+VideoThumbnail EmuVideo::lastFrameThumbnail() const
+{
+	std::scoped_lock lock{thumbMutex};
+	return thumb;
+}
+
 void EmuVideo::clear()
 {
+	{
+		std::scoped_lock lock{thumbMutex};
+		thumb = {};
+	}
 	if(!vidImg)
 		return;
 	vidImg.clear();
