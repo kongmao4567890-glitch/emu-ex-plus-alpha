@@ -914,13 +914,28 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 	}
 }
 
+bool EmuApp::savesInFallbackDirectory()
+{
+	return system().hasContent() && system().userSaveDirectory().empty()
+		&& (system().contentDirectory().size() || system().contentRealDirectory().size())
+		&& system().contentSaveDirectory() == system().fallbackSaveDirectory();
+}
+
 void EmuApp::onSystemCreated()
 {
 	updateVideoContentRotation();
-	if(system().userSaveDirectory().empty() && system().contentDirectory().size()
-		&& system().contentSaveDirectory() == system().fallbackSaveDirectory())
+	if(savesInFallbackDirectory())
 	{
-		postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
+		static bool askedForAccess{};
+		if(!askedForAccess && appContext().usesPermission(Permission::WRITE_EXT_STORAGE)
+			&& (askedForAccess = true, !appContext().requestPermission(Permission::WRITE_EXT_STORAGE)))
+		{
+			postMessage(6, false, "请在打开的设置页中为本应用开启「所有文件访问权限」，返回游戏后存档会自动放到游戏所在文件夹");
+		}
+		else
+		{
+			postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
+		}
 	}
 	if(!rewindManager.reset(system().stateSize()))
 	{
@@ -1584,6 +1599,13 @@ void EmuApp::configureAppForEmulation(bool running)
 
 void EmuApp::onFocusChange(bool in)
 {
+	// "all files access" granted while away: move the saves to the game's folder
+	if(in && savesInFallbackDirectory())
+	{
+		system().setUserSaveDirectory("");
+		if(!savesInFallbackDirectory())
+			postMessage(4, false, "已获得文件访问权限，之后的存档会保存在游戏所在文件夹");
+	}
 	if(viewController().isShowingEmulation())
 	{
 		if(in && system().isPaused())

@@ -119,6 +119,7 @@ public:
 	void closeSystem();
 	void closeSystemWithoutSave();
 	void reloadSystem(EmuSystemCreateParams params = {});
+	bool savesInFallbackDirectory();
 	void onSystemCreated();
 	void promptSystemReloadDueToSetOption(ViewAttachParams, const Input::Event &, EmuSystemCreateParams params = {});
 	void pushAndShowModalView(std::unique_ptr<View> v, const Input::Event &);

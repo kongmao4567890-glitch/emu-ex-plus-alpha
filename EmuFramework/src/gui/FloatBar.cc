@@ -138,7 +138,11 @@ void FloatBar::layout()
 	int bw = m.px(34), bh = m.px(48);
 	int cy = dragging ? dragPos.y : area.y + area.ySize() * settings.floatY / 1000;
 	cy = std::clamp(cy, area.y + bh / 2, area.y2 - bh / 2);
-	int x = dragging ? std::clamp(dragPos.x - bw / 2, area.x, area.x2 - bw) : (right ? area.x2 - bw : area.x);
+	int x = right ? area.x2 - bw : area.x;
+	if(dragging)
+		x = std::clamp(dragPos.x - bw / 2, area.x, area.x2 - bw);
+	else if(settings.floatX >= 0)
+		x = std::clamp(area.x + area.xSize() * settings.floatX / 1000 - bw / 2, area.x, area.x2 - bw);
 	buttonRect = {{x, cy - bh / 2}, {x + bw, cy + bh / 2}};
 	if(!expanded)
 	{
@@ -172,7 +176,7 @@ void FloatBar::layout()
 		int padX = m.px(6), padY = m.px(4);
 		int panelW = (cols + 1) * cellW + padX * 2;
 		int panelH = rows * cellH + padY * 2;
-		int px = right ? area.x2 - m.px(8) - panelW : area.x + m.px(8);
+		int px = right ? std::min(area.x2 - m.px(8), buttonRect.x2) - panelW : std::max(area.x + m.px(8), buttonRect.x);
 		px = std::clamp(px, area.x, std::max(area.x, area.x2 - panelW));
 		int py = std::clamp(cy - cellH / 2 - padY, area.y + m.px(8), std::max(area.y, area.y2 - panelH - m.px(8)));
 		panelRect = {{px, py}, {px + panelW, py + panelH}};
@@ -384,6 +388,10 @@ bool FloatBar::handlePointer(const Input::MotionEvent &m, std::optional<FloatIte
 			{
 				dragging = false;
 				app().floatButtonOnRight = pos.x > area.xCenter();
+				// let go near a side it docks there, anywhere else it stays put
+				int dock = m_.px(40);
+				app().gameMenu.floatX = pos.x - area.x < dock || area.x2 - pos.x < dock ? -1 :
+					std::clamp((pos.x - area.x) * 1000 / std::max(1, area.xSize()), 0, 1000);
 				app().gameMenu.floatY = std::clamp((pos.y - area.y) * 1000 / std::max(1, area.ySize()), 0, 1000);
 			}
 			else if(!m.canceled())

@@ -15,6 +15,7 @@
 
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuApp.hh>
+#include <unistd.h>
 import pathUtils;
 import imagine;
 
@@ -82,13 +83,50 @@ void EmuSystem::setupContentUriPaths(CStringView uri, std::string_view displayNa
 	contentName_ = withoutDotExtension(contentFileName_);
 	contentLocation_ = uri;
 	contentDirectory_ = FS::dirnameUri(uri);
+	contentRealDirectory_ = realDirectoryOfUri(uri);
 	updateContentSaveDirectory();
+}
+
+// Any app can hand over a game (file managers, "open with", the system
+// picker) with a URI that names no folder, but the file it opens is almost
+// always a real file on shared storage: the descriptor's /proc link names it
+FS::PathString EmuSystem::realDirectoryOfUri(CStringView uri) const
+{
+	try
+	{
+		auto fd = appContext().openFileUriFd(uri, {.read = true, .test = true});
+		if(int(fd) < 0)
+			return {};
+		std::array<char, 1024> buf{};
+		auto link = std::format("/proc/self/fd/{}", int(fd));
+		auto len = readlink(link.c_str(), buf.data(), buf.size() - 1);
+		if(len <= 0)
+			return {};
+		std::string_view path{buf.data(), size_t(len)};
+		if(!path.starts_with('/') || path.starts_with("/proc/") || path.find(" (deleted)") != path.npos)
+			return {};
+		// the FUSE view of shared storage is the same folder seen by other apps
+		FS::PathString dir{FS::dirname(std::string{path})};
+		if(dir.starts_with("/mnt/user/0/emulated/0"))
+			{
+			FS::PathString d{"/storage/emulated/0"};
+			d += std::string_view{dir}.substr(22);
+			dir = d;
+		}
+		log.info("real content directory:{}", dir);
+		return dir;
+	}
+	catch(...)
+	{
+		return {};
+	}
 }
 
 void EmuSystem::setupContentFilePaths(CStringView filePath, std::string_view displayName)
 {
 	contentFileName_ = displayName;
 	contentName_ = withoutDotExtension(contentFileName_);
+	contentRealDirectory_ = {};
 	// find the realpath of the dirname portion separately in case the file is a symlink
 	auto fileDir = FS::dirname(filePath);
 	if(fileDir == ".")
@@ -181,7 +219,9 @@ void EmuSystem::updateContentSaveDirectory()
 	{
 		// Saves go in the game's own folder
 		contentSaveDirectory_ = {};
-		if(contentDirectory_.size())
+		if(contentDirectory_.empty() && contentRealDirectory_.size() && hasWriteAccessToDir(contentRealDirectory_))
+			contentSaveDirectory_ = contentRealDirectory_;
+		else if(contentDirectory_.size())
 		{
 			if(!isUri(contentDirectory_))
 			{
@@ -192,6 +232,10 @@ void EmuSystem::updateContentSaveDirectory()
 			{
 				// a picked file's folder, as a plain path
 				contentSaveDirectory_ = path;
+			}
+			else if(contentRealDirectory_.size() && hasWriteAccessToDir(contentRealDirectory_))
+			{
+				contentSaveDirectory_ = contentRealDirectory_;
 			}
 			else if(std::string_view{contentDirectory_}.find("/tree/") != std::string_view::npos)
 			{
@@ -230,6 +274,7 @@ void EmuSystem::clearGamePaths()
 	contentDisplayName_ = {};
 	contentFileName_ = {};
 	contentDirectory_ = {};
+	contentRealDirectory_ = {};
 	contentLocation_ = {};
 	contentSaveDirectory_ = {};
 }

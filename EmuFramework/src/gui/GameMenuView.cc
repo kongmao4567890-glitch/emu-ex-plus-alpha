@@ -94,6 +94,7 @@ void GameMenuView::selectTab(GameMenuTab t, const Input::Event &e)
 		old->resetInputState();
 	}
 	tab = t;
+	revealTab = true;
 	auto &p = page(t, e);
 	layoutPage(p);
 	p.onShow();
@@ -233,11 +234,15 @@ void GameMenuView::buildBar()
 	}
 	if(spare <= 0)
 	{
-		auto sel = tabRects[size_t(tab)];
-		if(sel.x - tabScroll < tabsArea.x)
-			tabScroll = sel.x - tabsArea.x;
-		else if(sel.x2 - tabScroll > tabsArea.x2)
-			tabScroll = sel.x2 - tabsArea.x2;
+		// a newly picked tab scrolls into view, otherwise they stay where dragged
+		if(std::exchange(revealTab, false))
+		{
+			auto sel = tabRects[size_t(tab)];
+			if(sel.x - tabScroll < tabsArea.x)
+				tabScroll = sel.x - tabsArea.x;
+			else if(sel.x2 - tabScroll > tabsArea.x2)
+				tabScroll = sel.x2 - tabsArea.x2;
+		}
 		tabScroll = std::clamp(tabScroll, 0, std::max(0, total - tabsArea.xSize()));
 		for(auto &r : tabRects)
 			r -= WPt{tabScroll, 0};
@@ -317,7 +322,7 @@ bool GameMenuView::inputEvent(const Input::Event &e, ViewInputEventParams)
 			return true;
 		}
 	}
-	else if(auto m = e.motionEvent(); m && m->isPointer() && (barRect.overlaps(m->pos()) || pressedTab != -1))
+	else if(auto m = e.motionEvent(); m && m->isPointer() && (barRect.overlaps(m->pos()) || pressedTab != -1 || tabDragFrom != -1))
 	{
 		auto hitAt = [&](WPt pos)
 		{
@@ -337,9 +342,34 @@ bool GameMenuView::inputEvent(const Input::Event &e, ViewInputEventParams)
 		if(m->pushed())
 		{
 			pressedTab = hitAt(m->pos());
+			// the tabs scroll along with a finger dragged across them
+			tabDragging = false;
+			tabDragFrom = tabsArea.overlaps(m->pos()) ? m->pos().x : -1;
+			tabDragScroll = tabScroll;
 			buildBar();
 			postDraw();
 			return true;
+		}
+		if(tabDragFrom != -1)
+		{
+			int dx = m->pos().x - tabDragFrom;
+			if(!tabDragging && std::abs(dx) > screenMetrics(window()).px(8))
+			{
+				tabDragging = true;
+				pressedTab = -1;
+			}
+			if(tabDragging)
+			{
+				tabScroll = tabDragScroll - dx;
+				buildBar();
+				postDraw();
+			}
+			if(m->isOff())
+			{
+				tabDragFrom = -1;
+				if(std::exchange(tabDragging, false))
+					return true;
+			}
 		}
 		if(m->isOff())
 		{

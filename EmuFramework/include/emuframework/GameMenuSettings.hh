@@ -83,6 +83,7 @@ struct GameMenuSettings
 	std::vector<OrderedItem> floatItems{defaultFloatItems()};
 	std::vector<OrderedItem> sysInfoItems{defaultSysInfoItems()};
 	int floatY{400}; // floating button's height, per mille of the screen
+	int floatX{-1}; // its center across the screen per mille, -1 = against the side edge
 	float floatAlpha{.8f};
 	SysInfoPosition sysInfoPos{SysInfoPosition::topCenter};
 	// where the info strip was dragged to in game, its center in per mille of

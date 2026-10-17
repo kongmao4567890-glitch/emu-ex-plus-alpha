@@ -81,6 +81,9 @@ private:
 	std::array<WRect, gameMenuTabCount> tabRects{};
 	WRect leftRect{}, rightRect{}, tabsArea{}, barRect{}, panelRect{};
 	int tabScroll{};
+	int tabDragFrom{-1}, tabDragScroll{};
+	bool tabDragging{};
+	bool revealTab{true};
 	GameMenuTab tab;
 	int pressedTab{-1}; // tabs, then -2 = L, -3 = R
 	bool keyNavOnAdd{};

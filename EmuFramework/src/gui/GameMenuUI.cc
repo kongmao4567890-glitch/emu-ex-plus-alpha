@@ -330,6 +330,10 @@ void CanvasView::finishBuild()
 
 void CanvasView::prepareDraw()
 {
+	// the view under a dialog only gets drawn, its text may have changed
+	// meanwhile (a sheet's setting rebuilding the editor under it)
+	if(underlay)
+		const_cast<View*>(underlay)->prepareDraw();
 	labels.prepareDraw();
 }
 
