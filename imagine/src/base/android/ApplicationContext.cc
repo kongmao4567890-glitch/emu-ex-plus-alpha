@@ -25,6 +25,7 @@
 #include <imagine/logger/SystemLogger.hh>
 #include <android/asset_manager.h>
 #include <unistd.h>
+#include <mutex>
 import imagine.internal.android;
 
 namespace IG
@@ -255,6 +256,58 @@ ApplicationContext::BatteryInfo ApplicationContext::batteryInfo() const
 		return {};
 	// level * 10000 + temperature in tenths of a degree
 	return {.level = int(status / 10000), .temperatureC = float(status % 10000) / 10.f};
+}
+
+// one translation at a time: the answer comes on a Java thread and is handed
+// to the main thread from here
+static std::mutex translationMutex;
+static ApplicationContext::PictureTranslationDelegate translationDelegate;
+static ApplicationContext::PictureTranslation translationResult;
+
+bool ApplicationContext::translatePicture(std::span<const uint32_t> argbPixels, int width, int height,
+	PictureTranslationParams params, PictureTranslationDelegate del) const
+{
+	if(argbPixels.size() < size_t(width) * height || width <= 0 || height <= 0)
+		return false;
+	{
+		std::scoped_lock lock{translationMutex};
+		if(translationDelegate)
+			return false; // still waiting on the last one
+		translationDelegate = std::move(del);
+	}
+	auto env = thisThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jlong, jintArray, jint, jint, jstring, jstring, jstring, jstring)> jTranslate
+		{env, baseActivity, "translatePicture", "(J[IIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"};
+	auto jPixels = env->NewIntArray(width * height);
+	env->SetIntArrayRegion(jPixels, 0, width * height, reinterpret_cast<const jint*>(argbPixels.data()));
+	auto str = [&](std::string_view s) { return env->NewStringUTF(std::string{s}.c_str()); };
+	auto jAppId = str(params.appId), jSecret = str(params.secret), jFrom = str(params.from), jTo = str(params.to);
+	jTranslate(env, baseActivity, jlong(aNativeActivityPtr()), jPixels, width, height, jAppId, jSecret, jFrom, jTo);
+	for(auto ref : {(jobject)jPixels, (jobject)jAppId, (jobject)jSecret, (jobject)jFrom, (jobject)jTo})
+		env->DeleteLocalRef(ref);
+	return true;
+}
+
+void deliverPictureTranslation(ApplicationContext ctx, ApplicationContext::PictureTranslation result)
+{
+	{
+		std::scoped_lock lock{translationMutex};
+		translationResult = std::move(result);
+	}
+	ctx.runOnMainThread([](ApplicationContext ctx)
+	{
+		ApplicationContext::PictureTranslationDelegate del;
+		ApplicationContext::PictureTranslation res;
+		{
+			std::scoped_lock lock{translationMutex};
+			del = std::move(translationDelegate);
+			translationDelegate = {};
+			res = std::move(translationResult);
+		}
+		if(del)
+			del(ctx, std::move(res));
+	});
 }
 
 bool ApplicationContext::usesPermission(Permission p) const

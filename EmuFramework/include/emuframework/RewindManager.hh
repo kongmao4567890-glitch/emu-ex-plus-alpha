@@ -19,6 +19,9 @@
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/base/PausableTimer.hh>
 #include <imagine/util/memory/FlexArray.hh>
+#include <imagine/time/Time.hh>
+#include <emuframework/EmuVideo.hh>
+#include <vector>
 
 namespace IG
 {
@@ -52,6 +55,16 @@ public:
 		}
 		return count;
 	}
+	// saved states newest first, for the game menu's rewind list
+	struct Snapshot
+	{
+		size_t stepsBack{}; // 1 = the newest
+		WallClockTimePoint time{};
+		const VideoThumbnail *thumbnail{};
+	};
+	std::vector<Snapshot> snapshots() const;
+	// go back to the state stepsBack saves ago, dropping the newer ones
+	bool rewindTo(EmuApp &, size_t stepsBack);
 	void startTimer();
 	void pauseTimer();
 	void resetTimer();
@@ -77,7 +90,14 @@ private:
 		uint8_t data[];
 	};
 
+	struct StateMeta
+	{
+		WallClockTimePoint time{};
+		VideoThumbnail thumbnail;
+	};
+
 	FlexArray<StateEntry> stateEntries;
+	std::vector<StateMeta> stateMeta;
 	size_t stateIdx{};
 public:
 	size_t stateSize{};

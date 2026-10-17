@@ -14,6 +14,8 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/EmuView.hh>
+#include <emuframework/EmuApp.hh>
+#include "GameMenuUI.hh"
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuAudio.hh>
 #include <emuframework/EmuVideoLayer.hh>
@@ -37,7 +39,9 @@ EmuView::EmuView(ViewAttachParams attach, EmuVideoLayer *layer, EmuSystem &sys):
 	layer{layer},
 	sysPtr{&sys},
 	statsDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}},
-	sysInfoDisplay{Gfx::Text{attach.rendererTask, &defaultFace()}, Gfx::IQuads{attach.rendererTask, {.size = 1}}} {}
+	sysInfoBg{std::make_unique<GM::Painter>(attach.rendererTask)} {}
+
+EmuView::~EmuView() = default;
 
 void EmuView::prepareDraw()
 {
@@ -59,16 +63,21 @@ void EmuView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) cons
 
 void EmuView::drawStatsText(Gfx::RendererCommands &__restrict__ cmds)
 {
-	if(showSystemInfo && sysInfoDisplay.text.isVisible())
+	if(showSystemInfo && sysInfoPieceCount)
 	{
 		using namespace Gfx;
-		cmds.basicEffect().disableTexture(cmds);
-		cmds.basicEffect().setModelView(cmds, Mat4::ident());
-		cmds.set(BlendMode::ALPHA);
-		cmds.setColor({0., 0., 0., .35});
-		cmds.drawQuad(sysInfoDisplay.bgQuads, 0);
+		auto &app = appContext().applicationAs<EmuApp>();
+		sysInfoBg->draw(cmds, GM::atlas(app));
 		cmds.basicEffect().enableAlphaTexture(cmds);
-		sysInfoDisplay.text.draw(cmds, sysInfoDisplay.rect.pos(C2DO), C2DO, ColorName::WHITE);
+		// a dark outline keeps the text readable over any picture
+		int o = std::max(1, sysInfoPieces[0]->text.face()->nominalHeight() / 22);
+		for(size_t i = 0; i < sysInfoPieceCount; i++)
+		{
+			auto &p = *sysInfoPieces[i];
+			for(auto d : {WPt{-o, 0}, WPt{o, 0}, WPt{0, -o}, WPt{0, o}})
+				p.text.draw(cmds, p.pos + d, LT2DO, Color{0.f, 0.f, 0.f, .7f});
+			p.text.draw(cmds, p.pos, LT2DO, p.color);
+		}
 	}
 	if(!showStats)
 		return;
@@ -180,7 +189,7 @@ void EmuView::setShowSystemInfo(bool on)
 	sysInfoUpdates = 0;
 	sysInfoLastTime = {};
 	if(!on)
-		sysInfoDisplay.text.resetString();
+		sysInfoPieceCount = 0;
 }
 
 static long long readProcessCpuTicks()
@@ -269,19 +278,89 @@ void EmuView::updateSystemInfo()
 	std::time_t t = std::time(nullptr);
 	std::tm tm{};
 	localtime_r(&t, &tm);
-	auto str = std::format("{:02}:{:02}:{:02} | MEM {}MB | BATT {}% | FPS {} | CPU {}% {:.0f}°C",
-		tm.tm_hour, tm.tm_min, tm.tm_sec, readResidentMB(), batteryLevel, fps, cpuPercent, temp);
-	sysInfoDisplay.text.resetString(str);
-	if(sysInfoDisplay.text.compile())
+	auto &app = appContext().applicationAs<EmuApp>();
+	auto &face = app.menuSmallFace.nominalHeight() ? app.menuSmallFace : defaultFace();
+	sysInfoPieceCount = 0;
+	auto add = [&](std::string_view str, Gfx::Color color)
 	{
-		sysInfoDisplay.text.makeGlyphs();
-		auto pad = sysInfoDisplay.text.spaceWidth();
-		WRect rect = {{}, {sysInfoDisplay.text.pixelSize().x + pad * 2, sysInfoDisplay.text.fullHeight() + pad}};
-		auto top = viewRect().pos(CT2DO) + WPt{0, pad};
-		rect.setPos(top, CT2DO);
-		sysInfoDisplay.rect = rect;
-		sysInfoDisplay.bgQuads.write(0, {.bounds = rect.as<int16_t>()});
+		if(sysInfoPieceCount == sysInfoPieces.size())
+		{
+			auto p = std::make_unique<SysInfoPiece>();
+			p->text = Gfx::Text{rendererTask(), &face};
+			sysInfoPieces.emplace_back(std::move(p));
+		}
+		auto &p = *sysInfoPieces[sysInfoPieceCount++];
+		p.text.setFace(&face);
+		p.text.resetString(str);
+		p.text.compile();
+		p.text.makeGlyphs();
+		p.color = color;
+	};
+	auto white = Gfx::Color{1.f, 1.f, 1.f};
+	bool first = true;
+	for(auto item : app.gameMenu.sysInfoItems)
+	{
+		if(!item.shown)
+			continue;
+		if(!first)
+			add(" | ", white);
+		first = false;
+		switch(SysInfoId(item.id))
+		{
+			case SysInfoId::time:
+				add(std::format("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec), white);
+				break;
+			case SysInfoId::mem:
+				add("MEM", white);
+				add(std::format(" {}MB", readResidentMB()), white);
+				break;
+			case SysInfoId::battery:
+				add("BATT", white);
+				add(std::format(" {}%", batteryLevel), GM::Colors::battery);
+				break;
+			case SysInfoId::fps:
+				add("FPS", white);
+				add(std::format(" {}", fps), white);
+				break;
+			case SysInfoId::cpu:
+				add("CPU", white);
+				add(std::format(" {}%", cpuPercent), white);
+				break;
+			case SysInfoId::temperature:
+				add(std::format("{:.0f}°C", temp), white);
+				break;
+		}
 	}
+	if(!sysInfoPieceCount)
+		return;
+	auto m = GM::metrics(defaultFace());
+	int padX = m.px(10), padY = m.px(5);
+	int w = 0, h = 0;
+	for(size_t i = 0; i < sysInfoPieceCount; i++)
+	{
+		w += sysInfoPieces[i]->text.width();
+		h = std::max(h, int(sysInfoPieces[i]->text.face()->nominalHeight()));
+	}
+	auto r = viewRect();
+	int margin = m.px(8);
+	WRect box{{}, {w + padX * 2, h + padY * 2}};
+	switch(app.gameMenu.sysInfoPos)
+	{
+		case SysInfoPosition::topCenter: box.setPos({r.xCenter(), r.y + margin}, CT2DO); break;
+		case SysInfoPosition::topLeft: box.setPos({r.x + margin, r.y + margin}, LT2DO); break;
+		case SysInfoPosition::topRight: box.setPos({r.x2 - margin, r.y + margin}, RT2DO); break;
+		case SysInfoPosition::bottomCenter: box.setPos({r.xCenter(), r.y2 - margin}, CB2DO); break;
+	}
+	int x = box.x + padX;
+	for(size_t i = 0; i < sysInfoPieceCount; i++)
+	{
+		auto &p = *sysInfoPieces[i];
+		p.pos = {x, box.y + padY + (h - p.text.height()) / 2};
+		x += p.text.width();
+	}
+	sysInfoBg->clear();
+	sysInfoBg->round(box, GM::rgb(0, .2f), m.px(8));
+	sysInfoBg->upload(rendererTask());
 }
 
 void EmuView::setAudioStats(AudioStats stats)

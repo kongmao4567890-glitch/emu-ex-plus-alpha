@@ -98,7 +98,7 @@ public:
 	void showSystemActionsView(ViewAttachParams, const Input::Event &);
 	void showGameList(const Input::Event &);
 	// the tabbed in-game menu; with no tab given it opens on the one last shown
-	void showGameMenu(std::optional<GameMenuTab>, const Input::Event &);
+	void showGameMenu(std::optional<GameMenuTab>, const Input::Event &, GameMenuPage page = GameMenuPage::none);
 	void onInputDevicesChanged();
 	void onSystemCreated();
 	void onSystemClosed();

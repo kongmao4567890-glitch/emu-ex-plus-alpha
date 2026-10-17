@@ -33,7 +33,8 @@ enum class AssetFileID: size_t
 {
 	ui,
 	gamepadOverlay,
-	keyboardOverlay
+	keyboardOverlay,
+	gameMenu
 };
 
 enum class AssetID: size_t
@@ -55,7 +56,8 @@ enum class AssetID: size_t
 	openFile,
 	rewind,
 	gamepadOverlay,
-	keyboardOverlay
+	keyboardOverlay,
+	gameMenu
 };
 
 inline constexpr const char *assetFilename[enumCount<AssetFileID>]
@@ -63,6 +65,7 @@ inline constexpr const char *assetFilename[enumCount<AssetFileID>]
 	"ui.png",
 	"gpOverlay.png",
 	"kbOverlay.png",
+	"gameMenu.png",
 };
 
 struct AssetDesc

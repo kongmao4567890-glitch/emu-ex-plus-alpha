@@ -35,6 +35,8 @@ import imagine.internal.android;
 namespace IG
 {
 
+void deliverPictureTranslation(ApplicationContext, ApplicationContext::PictureTranslation);
+
 static SystemLogger log{"App"};
 static JavaVM* jVM{};
 static void *mainLibHandle{};
@@ -379,6 +381,42 @@ void AndroidApplication::initActivity(JNIEnv *env, jobject baseActivity, jclass 
 					auto name = JNI::StringChars{env, jDisplayName};
 					log.info("picked URI:{} name:{}", uri.data(), name.data());
 					app.handleDocumentIntentResult(ctx, uri, name);
+				}
+			},
+			{
+				"pictureTranslated", "(JLjava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[I)V",
+				(void*)
+				+[](JNIEnv* env, jobject, jlong nUserData, jstring jError, jobjectArray jSrc, jobjectArray jDst, jintArray jRects)
+				{
+					ApplicationContext ctx{reinterpret_cast<ANativeActivity*>(nUserData)};
+					ApplicationContext::PictureTranslation result;
+					if(jError)
+						result.error = JNI::StringChars{env, jError}.data();
+					if(jSrc && jDst && jRects)
+					{
+						auto count = env->GetArrayLength(jDst);
+						std::vector<jint> rects(count * 4);
+						if(env->GetArrayLength(jRects) >= count * 4)
+							env->GetIntArrayRegion(jRects, 0, count * 4, rects.data());
+						for(jsize i = 0; i < count; i++)
+						{
+							ApplicationContext::TranslatedText t;
+							auto src = (jstring)env->GetObjectArrayElement(jSrc, i);
+							auto dst = (jstring)env->GetObjectArrayElement(jDst, i);
+							if(src)
+								t.src = JNI::StringChars{env, src}.data();
+							if(dst)
+								t.dst = JNI::StringChars{env, dst}.data();
+							env->DeleteLocalRef(src);
+							env->DeleteLocalRef(dst);
+							t.x = rects[i * 4];
+							t.y = rects[i * 4 + 1];
+							t.w = rects[i * 4 + 2];
+							t.h = rects[i * 4 + 3];
+							result.texts.emplace_back(std::move(t));
+						}
+					}
+					deliverPictureTranslation(ctx, std::move(result));
 				}
 			},
 			{

@@ -14,6 +14,7 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/EmuApp.hh>
+#include "gui/TranslationOverlay.hh"
 #include <emuframework/MainMenuView.hh>
 #include <emuframework/LoadProgressView.hh>
 #include <emuframework/SystemActionsView.hh>
@@ -456,6 +457,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
 			viewManager.defaultFace = {renderer, fontManager.makeSystem(), fontSettings(win)};
 			viewManager.defaultBoldFace = {renderer, fontManager.makeBoldSystem(), fontSettings(win)};
+			menuSmallFace = {renderer, fontManager.makeSystem(), smallFontSettings(win)};
 			startupTimer.phase("字体");
 			ViewAttachParams viewAttach{viewManager, win, renderer.task()};
 			auto &vController = inputManager.vController;
@@ -1103,8 +1105,21 @@ static constexpr std::string_view stateThumbMagic{"EXST"};
 
 FS::PathString EmuApp::stateThumbnailPath(int slot) const
 {
-	auto path = system().statePath(slot);
+	return stateInfoPath(system().statePath(slot));
+}
+
+FS::PathString EmuApp::stateInfoPath(std::string_view statePath)
+{
+	FS::PathString path{statePath};
 	path += ".thumb";
+	return path;
+}
+
+FS::PathString EmuApp::quickStatePath() const
+{
+	// next to the autosave state, in the game's save folder
+	auto path = system().statePath(-1);
+	path += ".quick";
 	return path;
 }
 
@@ -1115,9 +1130,14 @@ std::string EmuApp::defaultStateSlotName(int slot) const
 
 EmuApp::StateSlotInfo EmuApp::stateSlotInfo(int slot) const
 {
+	return stateInfo(system().statePath(slot), defaultStateSlotName(slot));
+}
+
+EmuApp::StateSlotInfo EmuApp::stateInfo(std::string_view statePath, std::string defaultName) const
+{
 	StateSlotInfo info;
-	info.name = defaultStateSlotName(slot);
-	auto buff = FileUtils::bufferFromUri(appContext(), stateThumbnailPath(slot), {.test = true});
+	info.name = std::move(defaultName);
+	auto buff = FileUtils::bufferFromUri(appContext(), stateInfoPath(statePath), {.test = true});
 	auto data = buff.span();
 	auto u16 = [&](size_t offset) { return uint16_t(data[offset] | (data[offset + 1] << 8)); };
 	if(data.size() < 12 || std::string_view{reinterpret_cast<const char*>(data.data()), 4} != stateThumbMagic)
@@ -1141,6 +1161,11 @@ EmuApp::StateSlotInfo EmuApp::stateSlotInfo(int slot) const
 
 bool EmuApp::writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &thumb)
 {
+	return writeStateInfo(system().statePath(slot), name, thumb);
+}
+
+bool EmuApp::writeStateInfo(std::string_view statePath, std::string_view name, const VideoThumbnail &thumb)
+{
 	std::vector<uint8_t> out;
 	auto put16 = [&](unsigned v) { out.push_back(v & 0xFF); out.push_back((v >> 8) & 0xFF); };
 	out.insert(out.end(), stateThumbMagic.begin(), stateThumbMagic.end());
@@ -1158,7 +1183,7 @@ bool EmuApp::writeStateSlotInfo(int slot, std::string_view name, const VideoThum
 	}
 	try
 	{
-		auto io = appContext().openFileUri(stateThumbnailPath(slot), OpenFlags::newFile());
+		auto io = appContext().openFileUri(stateInfoPath(statePath), OpenFlags::newFile());
 		return io.write(std::span<const uint8_t>{out}).bytes == ssize_t(out.size());
 	}
 	catch(std::exception &err)
@@ -1176,9 +1201,117 @@ bool EmuApp::renameStateSlot(int slot, std::string_view name)
 
 bool EmuApp::deleteStateSlot(int slot)
 {
+	return deleteState(system().statePath(slot));
+}
+
+bool EmuApp::deleteState(CStringView statePath)
+{
 	auto ctx = appContext();
-	ctx.removeFileUri(stateThumbnailPath(slot));
-	return ctx.removeFileUri(system().statePath(slot));
+	ctx.removeFileUri(stateInfoPath(statePath));
+	return ctx.removeFileUri(statePath);
+}
+
+bool EmuApp::quickSave()
+{
+	auto path = quickStatePath();
+	if(!saveState(path, false))
+		return false;
+	writeStateInfo(path, "快速存档", video.lastFrameThumbnail());
+	postMessage("快速存档已保存");
+	return true;
+}
+
+bool EmuApp::quickLoad()
+{
+	auto path = quickStatePath();
+	if(!appContext().fileUriExists(path))
+	{
+		postMessage("暂无快速存档");
+		return false;
+	}
+	if(!loadState(path))
+		return false;
+	postMessage("已读取快速存档");
+	return true;
+}
+
+void EmuApp::translateScreen()
+{
+	if(!system().hasContent())
+		return;
+	auto &settings = gameMenu;
+	if(!settings.translateEnabled)
+	{
+		postMessage("请先启用翻译功能!（常规 → 翻译设置）");
+		return;
+	}
+	if(settings.baiduAppId.empty() || settings.baiduSecret.empty())
+	{
+		postMessage("请先输入百度图片翻译API的APP ID和密钥！");
+		return;
+	}
+	if(translationPending)
+	{
+		postMessage("正在翻译中，请稍候…");
+		return;
+	}
+	if constexpr(!Config::envIsAndroid)
+	{
+		postErrorMessage("当前平台不支持翻译");
+		return;
+	}
+	translationPending = true;
+	postMessage("正在识别翻译…");
+	viewController().inputView.translationOverlay().clear();
+	video.captureNextFrame();
+	// a paused game runs one frame to have one to send
+	if(!viewController().isShowingEmulation())
+		system().runFrame({}, &video, nullptr);
+}
+
+void EmuApp::onFrameCaptured(std::vector<uint32_t> argb, int width, int height)
+{
+	static constexpr std::string_view langCodes[]{"auto", "en", "jp", "kor", "de"};
+	auto ctx = appContext();
+	// this runs on the thread finishing frames, messages go out from the main thread
+	auto fail = [this, ctx]() mutable
+	{
+		translationPending = false;
+		ctx.runOnMainThread([](ApplicationContext ctx)
+		{
+			EmuApp::get(ctx).postErrorMessage("翻译失败：无法读取或发送游戏画面");
+		});
+	};
+	if(argb.empty())
+	{
+		fail();
+		return;
+	}
+	auto &s = gameMenu;
+	bool sent = ctx.translatePicture(argb, width, height,
+		{
+			.appId = s.baiduAppId, .secret = s.baiduSecret,
+			.from = langCodes[int(s.translateFrom)], .to = "zh",
+		},
+		[width, height](ApplicationContext ctx, ApplicationContext::PictureTranslation result)
+		{
+			auto &app = EmuApp::get(ctx);
+			app.translationPending = false;
+			if(result.error.size())
+			{
+				app.postErrorMessage(4, result.error);
+				return;
+			}
+			if(result.texts.empty())
+			{
+				app.postMessage("未识别到文字");
+				return;
+			}
+			app.unpostMessage();
+			app.viewController().inputView.translationOverlay().setResult(width, height, std::move(result.texts));
+		});
+	if(!sent)
+		fail();
 }
 
 bool EmuApp::loadState(CStringView path)

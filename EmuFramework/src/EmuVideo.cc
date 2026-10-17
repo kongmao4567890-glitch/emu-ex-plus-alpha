@@ -146,6 +146,8 @@ void EmuVideo::finishFrame(EmuSystemTaskContext taskCtx, Gfx::LockedTextureBuffe
 		doScreenshot(taskCtx, texBuff.pixmap());
 	}
 	captureThumbnail(texBuff.pixmap());
+	if(captureNextFrame_) [[unlikely]]
+		captureFrame(texBuff.pixmap());
 	vidImg.unlock(texBuff);
 	postFrameFinished(taskCtx);
 }
@@ -157,6 +159,8 @@ void EmuVideo::finishFrame(EmuSystemTaskContext taskCtx, PixmapView pix)
 		doScreenshot(taskCtx, pix);
 	}
 	captureThumbnail(pix);
+	if(captureNextFrame_) [[unlikely]]
+		captureFrame(pix);
 	vidImg.write(pix, {.async = true});
 	postFrameFinished(taskCtx);
 }
@@ -206,6 +210,44 @@ void EmuVideo::captureThumbnail(PixmapView pix)
 			thumb.pixels[y * tw + x] = out;
 		}
 	}
+}
+
+void EmuVideo::captureFrame(PixmapView pix)
+{
+	captureNextFrame_ = false;
+	auto fmt = pix.format();
+	if((fmt != PixelFmtRGB565 && fmt != PixelFmtRGBA8888 && fmt != PixelFmtBGRA8888) || pix.w() <= 0 || pix.h() <= 0)
+	{
+		app().onFrameCaptured({}, 0, 0);
+		return;
+	}
+	std::vector<uint32_t> argb(size_t(pix.w()) * pix.h());
+	auto base = reinterpret_cast<const uint8_t*>(pix.data());
+	auto pitch = pix.pitchBytes();
+	for(int y = 0; y < pix.h(); y++)
+	{
+		auto row = base + y * pitch;
+		for(int x = 0; x < pix.w(); x++)
+		{
+			unsigned r, g, b;
+			if(fmt == PixelFmtRGB565)
+			{
+				auto v = reinterpret_cast<const uint16_t*>(row)[x];
+				r = ((v >> 11) & 0x1F) * 255 / 31;
+				g = ((v >> 5) & 0x3F) * 255 / 63;
+				b = (v & 0x1F) * 255 / 31;
+			}
+			else
+			{
+				auto p = row + x * 4;
+				r = fmt == PixelFmtRGBA8888 ? p[0] : p[2];
+				g = p[1];
+				b = fmt == PixelFmtRGBA8888 ? p[2] : p[0];
+			}
+			argb[size_t(y) * pix.w() + x] = 0xFF000000u | (r << 16) | (g << 8) | b;
+		}
+	}
+	app().onFrameCaptured(std::move(argb), pix.w(), pix.h());
 }
 
 VideoThumbnail EmuVideo::lastFrameThumbnail() const

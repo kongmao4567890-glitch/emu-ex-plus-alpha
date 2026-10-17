@@ -47,6 +47,7 @@ constexpr AssetDesc assetDesc[enumCount<AssetID>]
 	{AssetFileID::ui, {{.75, .75}, {1.,  1.}}},
 	{AssetFileID::gamepadOverlay, {{}, {1.f, 1.f}}},
 	{AssetFileID::keyboardOverlay, {{}, {1.f, 1.f}}},
+	{AssetFileID::gameMenu, {{}, {1.f, 1.f}}},
 };
 
 Gfx::TextureSpan AssetManager::get(Gfx::Renderer& r, AssetID assetID) const

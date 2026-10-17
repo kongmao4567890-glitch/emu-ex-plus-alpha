@@ -23,6 +23,7 @@
 #endif
 #ifndef IG_USE_MODULE_STD
 #include <mutex>
+#include <atomic>
 #include <vector>
 #endif
 
@@ -94,6 +95,9 @@ public:
 	static MutablePixmapView takeInterlacedFields(MutablePixmapView, bool isOddField);
 	// the latest finished frame, scaled down
 	VideoThumbnail lastFrameThumbnail() const;
+	// hands a full size copy of the next frame (0xAARRGGBB) to
+	// EmuApp::onFrameCaptured(), on the thread finishing frames
+	void captureNextFrame() { captureNextFrame_ = true; }
 
 protected:
 	Gfx::RendererTask* rTask{};
@@ -101,6 +105,7 @@ protected:
 	PixelFormat renderFmt;
 	Gfx::TextureBufferMode bufferMode{};
 	bool screenshotNextFrame{};
+	std::atomic_bool captureNextFrame_{};
 	Gfx::ColorSpace colSpace{Gfx::ColorSpace::LINEAR};
 	bool useLinearFilter{true};
 
@@ -109,6 +114,7 @@ protected:
 
 	void doScreenshot(EmuSystemTaskContext, PixmapView);
 	void captureThumbnail(PixmapView);
+	void captureFrame(PixmapView);
 	void postFrameFinished(EmuSystemTaskContext);
 	Gfx::TextureSamplerConfig samplerConfig() const { return samplerConfigForLinearFilter(useLinearFilter); }
 
