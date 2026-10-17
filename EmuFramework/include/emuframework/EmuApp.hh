@@ -171,6 +171,7 @@ public:
 	bool writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &);
 	// the same for any state file: the autosave, the quick save
 	static FS::PathString stateInfoPath(std::string_view statePath);
+	static FS::PathString legacyStateInfoPath(std::string_view statePath);
 	StateSlotInfo stateInfo(std::string_view statePath, std::string defaultName) const;
 	bool writeStateInfo(std::string_view statePath, std::string_view name, const VideoThumbnail &);
 	bool deleteState(CStringView statePath);
