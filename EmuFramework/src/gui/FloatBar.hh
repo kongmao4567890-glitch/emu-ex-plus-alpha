@@ -17,6 +17,8 @@
 
 #include "GameMenuUI.hh"
 #include <emuframework/GameMenuSettings.hh>
+#include <mutex>
+#include <optional>
 
 namespace EmuEx
 {
@@ -57,8 +59,13 @@ private:
 	bool expanded{};
 	bool dragging{};
 
+	std::mutex layoutMutex; // the layout is made on the drawing thread, read by input on the main thread
+	bool dirty{true};
+
 	EmuApp &app() const;
 	void rebuild();
+	void layout();
+	bool handlePointer(const Input::MotionEvent &, std::optional<FloatItemId> &action);
 	void run(FloatItemId, const Input::Event &);
 	std::string label(FloatItemId) const;
 };

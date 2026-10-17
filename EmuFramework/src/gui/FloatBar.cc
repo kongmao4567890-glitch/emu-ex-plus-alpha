@@ -22,6 +22,7 @@
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/input/Event.hh>
 #include <algorithm>
+#include <optional>
 import imagine;
 
 namespace EmuEx
@@ -59,7 +60,8 @@ EmuApp &FloatBar::app() const { return view.appContext().applicationAs<EmuApp>()
 
 bool FloatBar::isVisible() const
 {
-	return app().showFloatButton && app().system().hasContent();
+	// only over the game being played, not its preview in the game list
+	return app().showFloatButton && app().system().hasContent() && app().viewController().isShowingEmulation();
 }
 
 void FloatBar::collapse()
@@ -88,7 +90,10 @@ std::string FloatBar::label(FloatItemId id) const
 	}
 }
 
-void FloatBar::rebuild()
+// Text layout makes glyph textures and the quads go in GPU buffers, so this
+// runs on the thread drawing the frame (the emulation thread while a game
+// runs), never on the main thread, which would wait on that thread.
+void FloatBar::layout()
 {
 	painter.clear();
 	labels.reset();
@@ -184,9 +189,23 @@ void FloatBar::rebuild()
 	labels.prepareDraw();
 }
 
+void FloatBar::rebuild()
+{
+	dirty = true;
+}
+
 void FloatBar::draw(Gfx::RendererCommands &__restrict__ cmds) const
 {
-	if(!isVisible() || !painter.size())
+	if(!isVisible())
+		return;
+	auto &self = const_cast<FloatBar&>(*this);
+	std::scoped_lock lock{self.layoutMutex};
+	if(dirty)
+	{
+		self.dirty = false;
+		self.layout();
+	}
+	if(!painter.size())
 		return;
 	painter.draw(cmds, atlas(app()));
 	labels.draw(cmds, false);
@@ -258,6 +277,20 @@ void FloatBar::run(FloatItemId id, const Input::Event &e)
 }
 
 bool FloatBar::pointerEvent(const Input::MotionEvent &m, const Input::Event &e)
+{
+	std::optional<FloatItemId> action;
+	bool handled;
+	{
+		std::scoped_lock lock{layoutMutex};
+		handled = handlePointer(m, action);
+	}
+	// actions may leave the game view, so they run last and unlocked
+	if(action)
+		run(*action, e);
+	return handled;
+}
+
+bool FloatBar::handlePointer(const Input::MotionEvent &m, std::optional<FloatItemId> &action)
 {
 	if(!isVisible())
 	{
@@ -339,7 +372,7 @@ bool FloatBar::pointerEvent(const Input::MotionEvent &m, const Input::Event &e)
 				if(item < 0)
 					collapse();
 				else
-					run(FloatItemId(item), e); // may leave the game view, nothing after it
+					action = FloatItemId(item);
 				return true;
 			}
 			rebuild();

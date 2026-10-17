@@ -33,26 +33,35 @@ TranslationOverlay::TranslationOverlay(ViewAttachParams attach, EmuInputView &vi
 
 void TranslationOverlay::setResult(int frameWidth, int frameHeight, std::vector<ApplicationContext::TranslatedText> result)
 {
-	frameSize = {frameWidth, frameHeight};
-	texts = std::move(result);
-	std::erase_if(texts, [](auto &t){ return t.dst.empty(); });
-	rebuild();
+	{
+		std::scoped_lock lock{layoutMutex};
+		frameSize = {frameWidth, frameHeight};
+		texts = std::move(result);
+		std::erase_if(texts, [](auto &t){ return t.dst.empty(); });
+		hasTexts = !texts.empty();
+		dirty = true;
+	}
 	view.postDraw();
 }
 
 void TranslationOverlay::clear()
 {
-	if(texts.empty())
-		return;
-	texts.clear();
-	rebuild();
+	{
+		std::scoped_lock lock{layoutMutex};
+		if(texts.empty())
+			return;
+		texts.clear();
+		hasTexts = false;
+		dirty = true;
+	}
 	view.postDraw();
 }
 
 void TranslationOverlay::place(WRect r)
 {
+	std::scoped_lock lock{layoutMutex};
 	gameRect = r;
-	rebuild();
+	dirty = true;
 }
 
 Gfx::GlyphTextureSet &TranslationOverlay::faceForSize(int px)
@@ -66,7 +75,8 @@ Gfx::GlyphTextureSet &TranslationOverlay::faceForSize(int px)
 	return *face;
 }
 
-void TranslationOverlay::rebuild()
+// runs on the drawing thread: making text makes glyph textures
+void TranslationOverlay::layout()
 {
 	painter.clear();
 	labels.reset();
@@ -156,6 +166,15 @@ void TranslationOverlay::rebuild()
 
 void TranslationOverlay::draw(Gfx::RendererCommands &__restrict__ cmds) const
 {
+	if(!hasTexts)
+		return;
+	auto &self = const_cast<TranslationOverlay&>(*this);
+	std::scoped_lock lock{self.layoutMutex};
+	if(dirty)
+	{
+		self.dirty = false;
+		self.layout();
+	}
 	if(texts.empty() || !painter.size())
 		return;
 	auto &app = view.appContext().applicationAs<EmuApp>();
@@ -165,11 +184,14 @@ void TranslationOverlay::draw(Gfx::RendererCommands &__restrict__ cmds) const
 
 bool TranslationOverlay::pointerEvent(const Input::MotionEvent &m)
 {
-	if(texts.empty() || !m.pushed())
+	if(!hasTexts || !m.pushed())
 		return false;
 	auto pos = m.pos();
-	if(!std::ranges::any_of(boxes, [&](auto &b){ return b.overlaps(pos); }))
-		return false;
+	{
+		std::scoped_lock lock{layoutMutex};
+		if(!std::ranges::any_of(boxes, [&](auto &b){ return b.overlaps(pos); }))
+			return false;
+	}
 	auto now = SteadyClock::now();
 	if(hasTime(lastTapTime) && now - lastTapTime < Milliseconds{400})
 	{

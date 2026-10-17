@@ -18,6 +18,8 @@
 #include "GameMenuUI.hh"
 #include <imagine/base/ApplicationContext.hh>
 #include <optional>
+#include <mutex>
+#include <atomic>
 
 namespace EmuEx
 {
@@ -34,7 +36,7 @@ public:
 	TranslationOverlay(ViewAttachParams, EmuInputView &);
 	void setResult(int frameWidth, int frameHeight, std::vector<ApplicationContext::TranslatedText>);
 	void clear();
-	bool isActive() const { return !texts.empty(); }
+	bool isActive() const { return hasTexts; }
 	void place(WRect gameRect);
 	void draw(Gfx::RendererCommands &__restrict__) const;
 	bool pointerEvent(const Input::MotionEvent &);
@@ -50,8 +52,12 @@ private:
 	std::optional<Gfx::GlyphTextureSet> face;
 	int facePx{};
 	SteadyClockTimePoint lastTapTime{};
+	// laid out on the drawing thread, set from the main thread
+	std::mutex layoutMutex;
+	std::atomic_bool hasTexts{};
+	bool dirty{};
 
-	void rebuild();
+	void layout();
 	Gfx::GlyphTextureSet &faceForSize(int px);
 };
 
