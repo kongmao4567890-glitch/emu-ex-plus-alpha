@@ -299,6 +299,8 @@ void CanvasView::finishBuild()
 		focus = targets.empty() ? -1 : int(targets.size()) - 1;
 	if(pressed >= int(targets.size()))
 		pressed = -1;
+	if(dragging >= int(targets.size()))
+		dragging = -1;
 	// outline of the item in focus (keys) or under the finger
 	int outlined = pressed >= 0 ? pressed : (keyNav ? focus : -1);
 	if(outlined >= 0 && targets[outlined].focusOutline)
@@ -545,6 +547,8 @@ bool CanvasView::inputEvent(const Input::Event &e, ViewInputEventParams)
 	auto &m = *e.motionEvent();
 	if(!m.isPointer())
 		return false;
+	if(dragging >= int(targets.size()))
+		dragging = -1;
 	if(dragging >= 0)
 	{
 		auto drag = targets[dragging].onDrag;

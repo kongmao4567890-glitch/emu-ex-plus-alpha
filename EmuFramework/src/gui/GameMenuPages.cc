@@ -1754,13 +1754,24 @@ static void apply(EmuApp &app, VController &vc, const std::vector<VCtrlElemPos> 
 {
 	if(snap.empty())
 		return;
-	auto elems = elements(vc);
-	for(size_t i = 0; i < elems.size() && i < snap.size(); i++)
+	// buttons may have been added since: the device elements match from the
+	// start, the menu groups (never added) from the end
+	auto setElem = [&](VControllerElement &e, const VCtrlElemPos &p)
 	{
-		auto &lp = elems[i]->layoutPos[o];
-		lp.origin = _2DOrigin::unpack(snap[i].origin);
-		lp.pos = {snap[i].x, snap[i].y};
-		elems[i]->state = VControllerState(snap[i].state);
+		auto &lp = e.layoutPos[o];
+		lp.origin = _2DOrigin::unpack(p.origin);
+		lp.pos = {p.x, p.y};
+		e.state = VControllerState(std::min<int>(p.state, 2));
+	};
+	auto devs = vc.deviceElements().size();
+	auto uis = vc.guiElements().size();
+	auto snapDevs = snap.size() >= uis ? snap.size() - uis : snap.size();
+	for(size_t i = 0; i < devs && i < snapDevs; i++)
+		setElem(vc.deviceElements()[i], snap[i]);
+	if(snap.size() >= uis)
+	{
+		for(size_t i = 0; i < uis; i++)
+			setElem(vc.guiElements()[i], snap[snapDevs + i]);
 	}
 	vc.place();
 	app.viewController().placeEmuViews();
@@ -1888,7 +1899,13 @@ public:
 	void onShow() override
 	{
 		CanvasView::onShow();
-		vc.applyButtonAlpha(.75f);
+		vc.applyButtonAlpha(std::max(.15f, vc.buttonAlpha() / 255.f));
+	}
+
+	void onHide() override
+	{
+		CanvasView::onHide();
+		elemDrag.reset();
 	}
 
 	void draw(Gfx::RendererCommands &__restrict__ cmds, ViewDrawParams p = {}) const override
@@ -1973,6 +1990,7 @@ protected:
 	bool changed{};
 	int toolDownX{}, toolDownScroll{};
 	bool toolDragMoved{}, toolDragActive{};
+	int addedCount{}; // buttons added this session, at the end of the device elements
 	Metrics m_{screenMetrics(window())};
 
 	static constexpr std::array<std::string_view, 11> tools
@@ -2108,7 +2126,7 @@ protected:
 					if(end)
 					{
 						toolDragActive = false;
-						if(!toolDragMoved)
+						if(!toolDragMoved && !(e.motionEvent() && e.motionEvent()->canceled()))
 						{
 							for(auto &&[i, tr] : enumerate(rects))
 							{
@@ -2180,6 +2198,7 @@ protected:
 
 	void selectionAction(int act, const Input::Event &e)
 	{
+		elemDrag.reset();
 		if(!selected)
 			return;
 		switch(act)
@@ -2195,7 +2214,8 @@ protected:
 					{
 						if(!selected)
 							return;
-						vc.remove(*selected);
+						// switched off rather than erased, so 不保存 can bring it back
+						selected->state = VControllerState::OFF;
 						selected = nullptr;
 						vc.place();
 						app().viewController().placeEmuViews();
@@ -2231,6 +2251,8 @@ protected:
 
 	void addButton(KeyInfo key, std::string_view what)
 	{
+		elemDrag.reset();
+		addedCount++;
 		std::array keys{key};
 		auto &elem = vc.add(InputComponentDesc{"", keys, InputComponent::button, RB2DO});
 		// in the middle of the screen, where it's easy to find and drag
@@ -2248,6 +2270,7 @@ protected:
 
 	void runTool(size_t i, const Input::Event &e)
 	{
+		elemDrag.reset();
 		auto &emuApp = app();
 		switch(i)
 		{
@@ -2258,6 +2281,7 @@ protected:
 					{
 						{"恢复到上次保存的配置", [this](const Input::Event &)
 						{
+							removeAdded();
 							VCtrlConfigs::apply(app(), vc, original, orientationIdx);
 							changed = false;
 							selected = nullptr;
@@ -2429,8 +2453,24 @@ protected:
 		}
 	}
 
+	void removeAdded()
+	{
+		elemDrag.reset();
+		selected = nullptr;
+		for(; addedCount > 0; addedCount--)
+		{
+			if(vc.deviceElements().empty())
+				break;
+			vc.remove(vc.deviceElements().back());
+		}
+		addedCount = 0;
+		vc.place();
+		app().viewController().placeEmuViews();
+	}
+
 	void askExit(const Input::Event &e)
 	{
+		elemDrag.reset();
 		if(!changed)
 		{
 			finish(true);
@@ -2455,6 +2495,7 @@ protected:
 		}
 		else
 		{
+			removeAdded();
 			VCtrlConfigs::apply(emuApp, vc, original, orientationIdx);
 			vc.setButtonAlpha(originalAlpha);
 		}

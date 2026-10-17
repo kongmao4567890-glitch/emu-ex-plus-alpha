@@ -632,6 +632,30 @@ const KeyCategory *InputManager::categoryOfKeyCode(KeyInfo key) const
 		if(find(cat.keys, [&](auto &k) { return k.codes == key.codes; }))
 			return &cat;
 	}
+	// combos made in the controls editor: every key of it must be a system key
+	if(key.codes[1])
+	{
+		const KeyCategory *firstCat{};
+		for(auto c : key.codes)
+		{
+			if(!c)
+				continue;
+			const KeyCategory *found{};
+			for(const auto &cat : AppMeta::keyCategories())
+			{
+				if(find(cat.keys, [&](auto &k) { return k.codes[0] == c && !k.codes[1]; }))
+				{
+					found = &cat;
+					break;
+				}
+			}
+			if(!found)
+				return {};
+			if(!firstCat)
+				firstCat = found;
+		}
+		return firstCat;
+	}
 	return {};
 }
 
