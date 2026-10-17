@@ -44,7 +44,7 @@ Metrics metrics(const Gfx::GlyphTextureSet &face)
 Metrics screenMetrics(const Window &win)
 {
 	auto size = win.size();
-	return {std::max(.5f, std::min(size.x, size.y) / 640.f)};
+	return {std::max(.5f, std::min(size.x, size.y) / 540.f)};
 }
 
 Gfx::TextureSpan atlas(EmuApp &app)
@@ -55,11 +55,12 @@ Gfx::TextureSpan atlas(EmuApp &app)
 Faces faces(EmuApp &app, ViewAttachParams attach)
 {
 	auto &mgr = attach.viewManager;
+	bool made = app.menuFace.nominalHeight();
 	return
 	{
-		.normal = &mgr.defaultFace,
-		.bold = &mgr.defaultBoldFace,
-		.small = app.menuSmallFace.nominalHeight() ? &app.menuSmallFace : &mgr.defaultFace,
+		.normal = made ? &app.menuFace : &mgr.defaultFace,
+		.bold = made ? &app.menuBoldFace : &mgr.defaultBoldFace,
+		.small = made ? &app.menuSmallFace : &mgr.defaultFace,
 	};
 }
 
@@ -159,7 +160,7 @@ void Painter::upload(Gfx::RendererTask &task)
 		return;
 	if(capacity < quads.size())
 	{
-		capacity = std::max<size_t>(64, std::bit_ceil(quads.size()));
+		capacity = std::max<size_t>(512, std::bit_ceil(quads.size()));
 		indices = {task, capacity};
 		buff = {task, {.size = capacity}, indices};
 	}
@@ -247,7 +248,7 @@ CanvasView::CanvasView(ViewAttachParams attach):
 	fixedBg{attach.rendererTask}, scrollBg{attach.rendererTask}, scrollFg{attach.rendererTask}, fixedFg{attach.rendererTask},
 	labels{attach.rendererTask},
 	imageQuads{attach.rendererTask, {.size = 1}},
-	measure{attach.rendererTask, &attach.viewManager.defaultFace} {}
+	measure{attach.rendererTask, fonts.normal} {}
 
 CanvasView::~CanvasView() = default;
 
@@ -278,7 +279,7 @@ void CanvasView::rebuild()
 {
 	if(fullRect.xSize() <= 0 || fullRect.ySize() <= 0)
 		return;
-	m = metrics(*fonts.normal);
+	m = screenMetrics(window());
 	fixedBg.clear(); scrollBg.clear(); scrollFg.clear(); fixedFg.clear();
 	labels.reset();
 	images.clear();

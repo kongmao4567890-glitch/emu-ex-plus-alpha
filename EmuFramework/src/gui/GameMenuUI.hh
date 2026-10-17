@@ -105,7 +105,7 @@ struct Metrics
 };
 
 Metrics metrics(const Gfx::GlyphTextureSet &face);
-// sizes from the screen alone, like the reference design's own (1 unit = 1/640 of the short side)
+// sizes from the screen alone, like the reference design's own (1 unit = 1/540 of the short side)
 Metrics screenMetrics(const Window &);
 Gfx::TextureSpan atlas(EmuApp &);
 

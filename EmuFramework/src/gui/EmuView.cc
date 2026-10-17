@@ -361,7 +361,7 @@ void EmuView::applySystemInfo()
 	}
 	if(!sysInfoPieceCount)
 		return;
-	auto m = GM::metrics(defaultFace());
+	auto m = GM::screenMetrics(window());
 	int padX = m.px(10), padY = m.px(5);
 	int w = 0, h = 0;
 	for(size_t i = 0; i < sysInfoPieceCount; i++)

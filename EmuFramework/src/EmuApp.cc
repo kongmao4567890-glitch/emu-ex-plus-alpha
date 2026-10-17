@@ -457,7 +457,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
 			viewManager.defaultFace = {renderer, fontManager.makeSystem(), fontSettings(win)};
 			viewManager.defaultBoldFace = {renderer, fontManager.makeBoldSystem(), fontSettings(win)};
-			menuSmallFace = {renderer, fontManager.makeSystem(), smallFontSettings(win)};
+			makeMenuFaces(win);
 			startupTimer.phase("字体");
 			ViewAttachParams viewAttach{viewManager, win, renderer.task()};
 			auto &vController = inputManager.vController;
@@ -917,6 +917,11 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 void EmuApp::onSystemCreated()
 {
 	updateVideoContentRotation();
+	if(system().userSaveDirectory().empty() && system().contentDirectory().size()
+		&& system().contentSaveDirectory() == system().fallbackSaveDirectory())
+	{
+		postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
+	}
 	if(!rewindManager.reset(system().stateSize()))
 	{
 		postErrorMessage(4, "回退（倒带）功能内存不足");

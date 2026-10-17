@@ -294,7 +294,6 @@ public:
 	bool setFontSize(int size); // size in micro-meters
 	void applyFontSize(Window &win);
 	Data::FontSettings fontSettings(Window &win) const;
-	Data::FontSettings smallFontSettings(Window &win) const;
 	void setShowsTitleBar(bool on);
 	void setLowProfileOSNavMode(InEmuTristate mode);
 	void setHideOSNavMode(InEmuTristate mode);
@@ -360,7 +359,10 @@ public:
 public:
 	Data::FontManager fontManager;
 	// captions and the in-game info strip, a bit smaller than the menus' text
-	Gfx::GlyphTextureSet menuSmallFace;
+	// the in-game menu's own text, sized from the screen like the reference
+	// design (18, 20 bold and 15 units, a unit being 1/540 of the short side)
+	Gfx::GlyphTextureSet menuFace, menuBoldFace, menuSmallFace;
+	void makeMenuFaces(Window &);
 	mutable Gfx::Renderer renderer;
 	ViewManager viewManager;
 	EmuAudio audio;

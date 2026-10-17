@@ -116,7 +116,7 @@ void TranslationOverlay::layout()
 	}
 	auto &app = view.appContext().applicationAs<EmuApp>();
 	auto &settings = app.gameMenu;
-	auto m = metrics(view.defaultFace());
+	auto m = screenMetrics(view.window());
 	float sx = float(gameRect.xSize()) / frameSize.x, sy = float(gameRect.ySize()) / frameSize.y;
 	auto toScreen = [&](const ApplicationContext::TranslatedText &t)
 	{
@@ -126,7 +126,7 @@ void TranslationOverlay::layout()
 		return r;
 	};
 	// text size: fit the original lines, or the size picked in the settings
-	int basePx = view.defaultFace().nominalHeight();
+	int basePx = (app.menuFace.nominalHeight() ? app.menuFace : view.defaultFace()).nominalHeight();
 	int px;
 	if(settings.translateTextSize == 0)
 	{

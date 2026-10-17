@@ -439,8 +439,13 @@ protected:
 			int closeSize = m.px(44);
 			int headH = std::max(lineHeight(Font::bold), closeSize);
 			WRect closeRect{{x2 - closeSize + m.px(8), y + headH / 2 - closeSize / 2}, {x2 + m.px(8), y + headH / 2 + closeSize / 2}};
-			int inset = closeSize / 4;
-			fixedBg.icon({{closeRect.x + inset, closeRect.y + inset}, {closeRect.x2 - inset, closeRect.y2 - inset}}, Icon::close, Colors::text);
+			// the reference's circled ×
+			int ring = closeSize * 3 / 4;
+			WRect ringRect{{closeRect.xCenter() - ring / 2, closeRect.yCenter() - ring / 2}, {closeRect.xCenter() + ring / 2, closeRect.yCenter() + ring / 2}};
+			fixedBg.ring(ringRect, Colors::text);
+			fixedBg.ring({{ringRect.x + 1, ringRect.y + 1}, {ringRect.x2 - 1, ringRect.y2 - 1}}, Colors::text);
+			int inset = ring / 4;
+			fixedBg.icon({{ringRect.x + inset, ringRect.y + inset}, {ringRect.x2 - inset, ringRect.y2 - inset}}, Icon::close, Colors::text);
 			addTarget({.rect = closeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { menu().closePage(); }});
 			int titleRight = closeRect.x - m.px(12);
 			if(headerSwitchValue)
@@ -1824,8 +1829,12 @@ protected:
 		int y = boxRect.y + m.px(14);
 		int closeSize = m.px(44);
 		WRect closeRect{{x2 - closeSize + m.px(8), y}, {x2 + m.px(8), y + closeSize}};
-		int inset = closeSize / 4;
-		fixedBg.icon({{closeRect.x + inset, closeRect.y + inset}, {closeRect.x2 - inset, closeRect.y2 - inset}}, Icon::close, Colors::text);
+		int ring = closeSize * 3 / 4;
+		WRect ringRect{{closeRect.xCenter() - ring / 2, closeRect.yCenter() - ring / 2}, {closeRect.xCenter() + ring / 2, closeRect.yCenter() + ring / 2}};
+		fixedBg.ring(ringRect, Colors::text);
+		fixedBg.ring({{ringRect.x + 1, ringRect.y + 1}, {ringRect.x2 - 1, ringRect.y2 - 1}}, Colors::text);
+		int inset = ring / 4;
+		fixedBg.icon({{ringRect.x + inset, ringRect.y + inset}, {ringRect.x2 - inset, ringRect.y2 - inset}}, Icon::close, Colors::text);
 		addTarget({.rect = closeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { dismiss(); }});
 		text(title, {{x, y}, {closeRect.x - m.px(8), y + headH}}, Colors::text, LC2DO, Font::bold, false);
 		y += headH + m.px(8);

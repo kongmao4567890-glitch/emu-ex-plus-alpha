@@ -174,8 +174,10 @@ void GameMenuView::place()
 {
 	auto r = viewRect();
 	auto fonts = faces(app(), attachParams());
-	auto m = metrics(*fonts.normal);
-	int mx = m.px(16), my = m.px(14);
+	auto m = screenMetrics(window());
+	// the reference's margins: a little at the sides, more above and below when upright
+	bool portrait = r.ySize() > r.xSize();
+	int mx = m.px(portrait ? 20 : 24), my = m.px(portrait ? 50 : 16);
 	int maxW = std::max(m.px(600), r.ySize() * 2);
 	int w = std::min(r.xSize() - mx * 2, maxW);
 	int x = r.xCenter() - w / 2;
@@ -197,7 +199,7 @@ void GameMenuView::buildBar()
 	if(barRect.xSize() <= 0)
 		return;
 	auto fonts = faces(app(), attachParams());
-	auto m = metrics(*fonts.normal);
+	auto m = screenMetrics(window());
 	auto &bp = *barPainter;
 	auto &tp = *tabPainter;
 	bp.clear();
@@ -206,7 +208,7 @@ void GameMenuView::buildBar()
 	panelPainter->round(panelRect, Colors::panel, m.px(15));
 	labels->reset();
 	int gap = m.px(6);
-	int lrW = std::max(barRect.ySize(), m.px(56));
+	int lrW = m.px(52);
 	leftRect = {{barRect.x, barRect.y}, {barRect.x + lrW, barRect.y2}};
 	rightRect = {{barRect.x2 - lrW, barRect.y}, {barRect.x2, barRect.y2}};
 	tabsArea = {{leftRect.x2 + gap, barRect.y}, {rightRect.x - gap, barRect.y2}};
@@ -216,19 +218,13 @@ void GameMenuView::buildBar()
 	for(int i = 0; i < gameMenuTabCount; i++)
 	{
 		auto &l = labels->add(tabNames[i], Font::normal, *fonts.normal, {{0, 0}, {10000, 1}}, Colors::tabText);
-		widths[i] = std::max(l.text.width() + m.px(34), m.px(90));
+		widths[i] = std::max(l.text.width() + m.px(30), m.px(80));
 		total += widths[i] + (i ? gap : 0);
 	}
 	labels->reset();
 	int spare = tabsArea.xSize() - total;
 	if(spare > 0)
-	{
-		// share the room out so the bar spans the panel like the reference
-		int extra = spare / gameMenuTabCount;
-		for(auto &w : widths) w += extra;
-		total = tabsArea.xSize();
 		tabScroll = 0;
-	}
 	int x = tabsArea.x;
 	for(int i = 0; i < gameMenuTabCount; i++)
 	{
