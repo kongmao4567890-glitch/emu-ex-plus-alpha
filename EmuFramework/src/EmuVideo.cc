@@ -182,7 +182,7 @@ void EmuVideo::captureThumbnail(PixmapView pix)
 	thumb.w = tw;
 	thumb.h = th;
 	thumb.pixels.resize(tw * th);
-	auto base = static_cast<const uint8_t*>(pix.data());
+	auto base = reinterpret_cast<const uint8_t*>(pix.data());
 	auto pitch = pix.pitchBytes();
 	for(int y = 0; y < th; y++)
 	{

@@ -33,7 +33,7 @@ import imagine;
 namespace EmuEx
 {
 
-constexpr SystemLogger log{"GameMenuView"};
+[[maybe_unused]] constexpr SystemLogger log{"GameMenuView"};
 
 
 static Gfx::PackedColor packedColor(float r, float g, float b, float a = 1.f)
