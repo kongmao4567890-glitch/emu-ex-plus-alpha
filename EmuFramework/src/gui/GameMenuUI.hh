@@ -105,6 +105,8 @@ struct Metrics
 };
 
 Metrics metrics(const Gfx::GlyphTextureSet &face);
+// sizes from the screen alone, like the reference design's own (1 unit = 1/640 of the short side)
+Metrics screenMetrics(const Window &);
 Gfx::TextureSpan atlas(EmuApp &);
 
 class Painter
@@ -243,6 +245,8 @@ protected:
 	int pressed{-1};
 	int dragging{-1};
 	bool keyNav{};
+	// what a dialog shows behind it: the view stack only draws its top view
+	const View *underlay{};
 
 	virtual void build() = 0;
 	virtual bool keyEvent(const Input::KeyEvent &, const Input::Event &) { return false; }
@@ -270,11 +274,12 @@ protected:
 	void scrollToShow(WRect r);
 	WPt toContent(WPt windowPos) const { return windowPos + WPt{0, scrollOffset()}; }
 
+	int targetAt(WPt pos) const;
+
 private:
 	Gfx::Text measure;
 
 	void moveFocus(int dx, int dy);
-	int targetAt(WPt pos) const;
 	void finishBuild();
 };
 

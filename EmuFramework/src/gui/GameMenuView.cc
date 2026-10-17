@@ -30,7 +30,7 @@ using namespace GM;
 
 [[maybe_unused]] constexpr SystemLogger log{"GameMenuView"};
 
-static constexpr std::array<std::string_view, gameMenuTabCount> tabNames{"常规", "金手指", "存档", "倒带", "虚拟按键"};
+static constexpr std::array<std::string_view, gameMenuTabCount> tabNames{"常规", "金手指", "存档", "倒带", "虚拟按键", "手柄映射", "翻译"};
 
 GameMenuView::GameMenuView(ViewAttachParams attach, GameMenuTab tab_):
 	View{attach},

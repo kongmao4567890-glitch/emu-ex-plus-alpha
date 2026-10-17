@@ -27,6 +27,8 @@
 #include "InputManagerView.hh"
 #include "PlaceVControlsView.hh"
 #include "PlaceVideoView.hh"
+#include "../InputDeviceData.hh"
+#include <optional>
 #include <imagine/gfx/Renderer.hh>
 #include <imagine/gfx/Texture.hh>
 #include <imagine/input/Event.hh>
@@ -131,10 +133,14 @@ void confirmExit(View &v, const Input::Event &e)
 class MenuPage : public CanvasView
 {
 public:
-	MenuPage(ViewAttachParams attach, GameMenuView &menu): CanvasView{attach}, menu{menu} {}
+	MenuPage(ViewAttachParams attach, GameMenuView &menu): CanvasView{attach}, menuPtr{&menu} {}
+	// pages outside the game menu (the controls editor's sheets)
+	MenuPage(ViewAttachParams attach): CanvasView{attach} {}
 
 protected:
-	GameMenuView &menu;
+	GameMenuView *menuPtr{};
+
+	GameMenuView &menu() const { return *menuPtr; }
 
 	void emptyState(WRect area, Icon icon, std::string_view msg)
 	{
@@ -166,24 +172,24 @@ protected:
 	std::vector<Item> items()
 	{
 		std::vector<Item> list;
-		list.push_back({Icon::settings, "基本设置", [this](const Input::Event &e) { menu.openPage(GameMenuPage::basicSettings, e); }});
+		list.push_back({Icon::settings, "基本设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::basicSettings, e); }});
 		list.push_back({Icon::crop, "截图", [this](const Input::Event &) { GameActions::screenshot(app()); }});
 		list.push_back({Icon::zap, GameActions::speedLabel(app()), [this](const Input::Event &)
 		{
 			GameActions::cycleSpeed(app());
 			rebuild();
 		}});
-		list.push_back({Icon::navigation, "快捷设置", [this](const Input::Event &e) { menu.openPage(GameMenuPage::quickSettings, e); }});
-		list.push_back({Icon::pointer, "触屏设置", [this](const Input::Event &e) { menu.openPage(GameMenuPage::touchSettings, e); }});
+		list.push_back({Icon::navigation, "快捷设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::quickSettings, e); }});
+		list.push_back({Icon::pointer, "触屏设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::touchSettings, e); }});
 		list.push_back({Icon::gamepad, "模拟器设置", [this](const Input::Event &e)
 		{
 			pushAndShow(makeOptionCategoryView(attachParams()), e);
 		}});
 		list.push_back({Icon::refresh, "重新加载", [this](const Input::Event &e) { GameActions::confirmReload(*this, e); }});
 		list.push_back({Icon::power, "退出游戏", [this](const Input::Event &e) { GameActions::confirmExit(*this, e); }});
-		list.push_back({Icon::floatButton, "悬浮标设置", [this](const Input::Event &e) { menu.openPage(GameMenuPage::floatSettings, e); }});
-		list.push_back({Icon::info, "系统信息", [this](const Input::Event &e) { menu.openPage(GameMenuPage::systemInfo, e); }});
-		list.push_back({Icon::translate, "翻译设置", [this](const Input::Event &e) { menu.openPage(GameMenuPage::translate, e); }});
+		list.push_back({Icon::floatButton, "悬浮标设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::floatSettings, e); }});
+		list.push_back({Icon::info, "系统信息", [this](const Input::Event &e) { menu().openPage(GameMenuPage::systemInfo, e); }});
+		list.push_back({Icon::translate, "翻译设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::translate, e); }});
 		list.push_back({Icon::keyboard, "按键映射", [this](const Input::Event &e)
 		{
 			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
@@ -435,7 +441,7 @@ protected:
 			WRect closeRect{{x2 - closeSize + m.px(8), y + headH / 2 - closeSize / 2}, {x2 + m.px(8), y + headH / 2 + closeSize / 2}};
 			int inset = closeSize / 4;
 			fixedBg.icon({{closeRect.x + inset, closeRect.y + inset}, {closeRect.x2 - inset, closeRect.y2 - inset}}, Icon::close, Colors::text);
-			addTarget({.rect = closeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { menu.closePage(); }});
+			addTarget({.rect = closeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { menu().closePage(); }});
 			int titleRight = closeRect.x - m.px(12);
 			if(headerSwitchValue)
 			{
@@ -829,7 +835,7 @@ protected:
 		});
 		rowValue(y, x, x2, "自定义按键位置", "拖动虚拟按键调整位置", "", [this](const Input::Event &e)
 		{
-			pushAndShowModal(makeView<PlaceVControlsView>(app().defaultVController()), e);
+			pushAndShowModal(makeVControlsEditor(attachParams()), e);
 		});
 		rowValue(y, x, x2, "调整画面位置", "", "", [this](const Input::Event &e)
 		{
@@ -1002,7 +1008,7 @@ protected:
 class TranslatePage : public SettingsPage
 {
 public:
-	TranslatePage(ViewAttachParams attach, GameMenuView &menu): SettingsPage{attach, menu, "翻译"} {}
+	TranslatePage(ViewAttachParams attach, GameMenuView &menu, bool subPage = true): SettingsPage{attach, menu, "翻译", subPage} {}
 
 protected:
 	static constexpr std::array<std::string_view, 5> languages{"自动", "英语", "日语", "韩语", "德语"};
@@ -1707,6 +1713,953 @@ protected:
 	}
 };
 
+// On-screen controls configs ("配置"): named snapshots of where each element
+// of the virtual controller sits, per screen orientation
+
+namespace VCtrlConfigs
+{
+
+static int orientation(const Window &win) { return win.isPortrait() ? 1 : 0; }
+
+static std::vector<VControllerElement*> elements(VController &vc)
+{
+	std::vector<VControllerElement*> list;
+	for(auto &e : vc.deviceElements())
+		list.push_back(&e);
+	for(auto &e : vc.guiElements())
+		list.push_back(&e);
+	return list;
+}
+
+static std::vector<VCtrlElemPos> capture(VController &vc, int o)
+{
+	std::vector<VCtrlElemPos> snap;
+	for(auto *e : elements(vc))
+	{
+		auto &lp = e->layoutPos[o];
+		snap.push_back({lp.origin.pack(), lp.pos.x, lp.pos.y, uint8_t(e->state)});
+	}
+	return snap;
+}
+
+static void apply(EmuApp &app, VController &vc, const std::vector<VCtrlElemPos> &snap, int o)
+{
+	if(snap.empty())
+		return;
+	auto elems = elements(vc);
+	for(size_t i = 0; i < elems.size() && i < snap.size(); i++)
+	{
+		auto &lp = elems[i]->layoutPos[o];
+		lp.origin = _2DOrigin::unpack(snap[i].origin);
+		lp.pos = {snap[i].x, snap[i].y};
+		elems[i]->state = VControllerState(snap[i].state);
+	}
+	vc.place();
+	app.viewController().placeEmuViews();
+}
+
+// the live layout goes into the config in use
+static void saveActive(EmuApp &app, int o)
+{
+	auto &s = app.gameMenu;
+	int idx = s.activeVCtrlConfigIdx(o);
+	s.vctrlConfigs[idx].elems = capture(app.defaultVController(), o);
+}
+
+static void use(EmuApp &app, int idx)
+{
+	auto &s = app.gameMenu;
+	if(idx < 0 || idx >= int(s.vctrlConfigs.size()))
+		return;
+	int o = s.vctrlConfigs[idx].orientation;
+	if(s.activeVCtrlConfigIdx(o) == idx)
+		return;
+	saveActive(app, o);
+	s.activeVCtrlConfig[o] = idx;
+	apply(app, app.defaultVController(), s.vctrlConfigs[idx].elems, o);
+}
+
+}
+
+// A small panel of setting rows over the current screen (the controls
+// editor's 透明度, 对齐辅助...)
+
+class SheetView : public RowsPage
+{
+public:
+	using BuildRows = std::function<void(SheetView &, int &y, int x, int x2)>;
+
+	SheetView(ViewAttachParams attach, std::string title, BuildRows buildRows):
+		RowsPage{attach}, title{std::move(title)}, buildRows{std::move(buildRows)}
+	{
+		underlay = &app().viewController().top();
+	}
+
+	using RowsPage::rowSwitch;
+	using RowsPage::rowValue;
+	using RowsPage::rowSlider;
+	using RowsPage::rowTip;
+
+protected:
+	std::string title;
+	BuildRows buildRows;
+	WRect boxRect{};
+
+	void build() override
+	{
+		auto r = fullRect;
+		fixedBg.rect(r, rgb(0, .35f));
+		addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+		{
+			if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+				return;
+			dismiss();
+		}, .focusOutline = false, .focusable = false});
+		int w = std::min(r.xSize() - m.px(24), m.px(600));
+		int h = std::min(r.ySize() * 55 / 100, m.px(560));
+		boxRect = {{r.xCenter() - w / 2, r.y2 - m.px(12) - h}, {r.xCenter() + w / 2, r.y2 - m.px(12)}};
+		fixedBg.round(boxRect, Colors::dialog, m.px(15));
+		int x = boxRect.x + m.px(24), x2 = boxRect.x2 - m.px(24);
+		int headH = std::max(lineHeight(Font::bold), m.px(44));
+		int y = boxRect.y + m.px(14);
+		int closeSize = m.px(44);
+		WRect closeRect{{x2 - closeSize + m.px(8), y}, {x2 + m.px(8), y + closeSize}};
+		int inset = closeSize / 4;
+		fixedBg.icon({{closeRect.x + inset, closeRect.y + inset}, {closeRect.x2 - inset, closeRect.y2 - inset}}, Icon::close, Colors::text);
+		addTarget({.rect = closeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { dismiss(); }});
+		text(title, {{x, y}, {closeRect.x - m.px(8), y + headH}}, Colors::text, LC2DO, Font::bold, false);
+		y += headH + m.px(8);
+		divider(y, x, x2, false);
+		scrollRect = {{boxRect.x, y + m.px(2)}, {boxRect.x2, boxRect.y2 - m.px(10)}};
+		int cy = scrollRect.y;
+		if(buildRows)
+			buildRows(*this, cy, x, x2);
+		contentHeight = cy - scrollRect.y + m.px(10);
+	}
+
+	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	{
+		if(key.pushed(Input::DefaultKey::CANCEL))
+		{
+			dismiss();
+			return true;
+		}
+		return false;
+	}
+};
+
+// The on-screen controls editor: drag the buttons, with a toolbar like the
+// reference's (返回 复位 摇杆 自定义按键 连招键 连发键 触控范围 透明度 对齐辅助
+// 按键皮肤 背景色) that folds away under its handle
+
+class VControlsEditorView : public CanvasView
+{
+public:
+	VControlsEditorView(ViewAttachParams attach, VController &vc):
+		CanvasView{attach},
+		vc{vc},
+		gridPainter{attach.rendererTask}
+	{
+		app().applyOSNavStyle(appContext(), true);
+		orientationIdx = VCtrlConfigs::orientation(window());
+		original = VCtrlConfigs::capture(vc, orientationIdx);
+		originalAlpha = vc.buttonAlpha();
+	}
+
+	~VControlsEditorView() override
+	{
+		app().applyOSNavStyle(appContext(), false);
+		showBounds(false);
+		vc.applySavedButtonAlpha();
+	}
+
+	void onShow() override
+	{
+		CanvasView::onShow();
+		vc.applyButtonAlpha(.75f);
+	}
+
+	void draw(Gfx::RendererCommands &__restrict__ cmds, ViewDrawParams p = {}) const override
+	{
+		gridPainter.draw(cmds, atlas(app()));
+		vc.draw(cmds, true);
+		CanvasView::draw(cmds, p);
+	}
+
+	bool inputEvent(const Input::Event &e, ViewInputEventParams p = {}) override
+	{
+		if(auto key = e.keyEvent())
+		{
+			if(key->pushed(Input::DefaultKey::CANCEL))
+			{
+				askExit(e);
+				return true;
+			}
+			return CanvasView::inputEvent(e, p);
+		}
+		auto &m = *e.motionEvent();
+		if(!m.isPointer())
+			return false;
+		// the toolbar, its handle and the selection bar come first
+		if(!elemDrag && (dragging >= 0 || pressed >= 0 || (m.pushed() && targetAt(m.pos()) >= 0)))
+			return CanvasView::inputEvent(e, p);
+		if(m.pushed())
+		{
+			if(auto *elem = elementAt(m.pos()))
+			{
+				elemDrag = Drag{elem, elem->bounds().pos(C2DO), m.pos()};
+				return true;
+			}
+			// a tap on nothing clears the selection
+			if(selected)
+			{
+				selected = nullptr;
+				rebuild();
+			}
+			return true;
+		}
+		if(!elemDrag)
+			return true;
+		auto &d = *elemDrag;
+		auto diff = m.pos() - d.downPos;
+		if(!d.moved && (std::abs(diff.x) > m_.px(6) || std::abs(diff.y) > m_.px(6)))
+			d.moved = true;
+		if(d.moved)
+			moveElement(*d.elem, d.startPos + diff);
+		if(m.isOff())
+		{
+			if(!d.moved)
+			{
+				selected = d.elem;
+				rebuild();
+			}
+			elemDrag.reset();
+		}
+		return true;
+	}
+
+protected:
+	struct Drag
+	{
+		VControllerElement *elem;
+		WPt startPos;
+		WPt downPos;
+		bool moved{};
+	};
+
+	VController &vc;
+	Painter gridPainter;
+	std::vector<VCtrlElemPos> original;
+	uint8_t originalAlpha{};
+	std::optional<Drag> elemDrag;
+	VControllerElement *selected{};
+	int orientationIdx{};
+	int toolScroll{};
+	int toolFocus{};
+	bool toolbarShown{true};
+	bool boundsShown{};
+	bool changed{};
+	int toolDownX{}, toolDownScroll{};
+	bool toolDragMoved{}, toolDragActive{};
+	Metrics m_{screenMetrics(window())};
+
+	static constexpr std::array<std::string_view, 11> tools
+	{
+		"返回", "复位", "摇杆", "自定义按键", "连招键", "连发键", "触控范围", "透明度", "对齐辅助", "按键皮肤", "背景色",
+	};
+
+	EmuApp::GameMenuEditorPrefs &prefs() { return app().gameMenuEditor; }
+
+	VControllerElement *elementAt(WPt pos)
+	{
+		for(auto *e : VCtrlConfigs::elements(vc))
+		{
+			if(e->state != VControllerState::OFF && e->realBounds().contains(pos))
+				return e;
+		}
+		return nullptr;
+	}
+
+	void moveElement(VControllerElement &elem, WPt newPos)
+	{
+		auto bounds = window().bounds();
+		if(prefs().snapToGrid)
+		{
+			int cell = std::max(4, bounds.xSize() / std::max(4, prefs().gridCount));
+			newPos.x = (newPos.x + cell / 2) / cell * cell;
+			newPos.y = (newPos.y + cell / 2) / cell * cell;
+		}
+		elem.setPos(newPos, bounds);
+		auto layoutPos = VControllerLayoutPosition::fromPixelPos(elem.bounds().pos(C2DO), elem.bounds().size(), bounds);
+		auto &lp = elem.layoutPos[orientationIdx];
+		lp.origin = layoutPos.origin;
+		lp.pos = layoutPos.pos;
+		changed = true;
+		app().viewController().placeEmuViews();
+		rebuild();
+	}
+
+	void showBounds(bool on)
+	{
+		boundsShown = on;
+		for(auto *e : VCtrlConfigs::elements(vc))
+			e->setShowBounds(renderer(), on);
+	}
+
+	void buildGrid()
+	{
+		gridPainter.clear();
+		auto r = fullRect;
+		switch(prefs().background)
+		{
+			case 1: gridPainter.rect(r, rgb(0x000000)); break;
+			case 2: gridPainter.rect(r, rgb(0x2A2E35)); break;
+			case 3: gridPainter.rect(r, rgb(0xE8E8E8)); break;
+			default: gridPainter.rect(r, rgb(0, .25f)); break;
+		}
+		auto lineColor = prefs().background == 3 ? rgb(0, .18f) : rgb(0xFFFFFF, .18f);
+		int cell = std::max(4, r.xSize() / std::max(4, prefs().gridCount));
+		if(prefs().snapToGrid)
+		{
+			for(int x = r.x + cell; x < r.x2; x += cell)
+				gridPainter.rect({{x, r.y}, {x + 1, r.y2}}, lineColor);
+			for(int y = r.y + cell; y < r.y2; y += cell)
+				gridPainter.rect({{r.x, y}, {r.x2, y + 1}}, lineColor);
+		}
+		else
+		{
+			gridPainter.rect({{r.xCenter(), r.y}, {r.xCenter() + 1, r.y2}}, lineColor);
+			gridPainter.rect({{r.x, r.yCenter()}, {r.x2, r.yCenter() + 1}}, lineColor);
+		}
+		gridPainter.upload(rendererTask());
+	}
+
+	void build() override
+	{
+		buildGrid();
+		auto r = fullRect;
+		m_ = screenMetrics(window());
+		auto &mm = m_;
+		int barH = mm.px(36);
+		int top = r.y + mm.px(26);
+		int handleW = mm.px(70), handleH = mm.px(14);
+		if(toolbarShown)
+		{
+			int gap = mm.px(8);
+			int x = r.x + mm.px(12) - toolScroll;
+			std::vector<WRect> rects;
+			int total = 0;
+			for(auto t : tools)
+			{
+				int w = textWidth(t, Font::small) + mm.px(28);
+				rects.push_back({{x, top}, {x + w, top + barH}});
+				x += w + gap;
+				total += w + gap;
+			}
+			int maxScroll = std::max(0, total + mm.px(24) - r.xSize());
+			if(toolScroll > maxScroll)
+			{
+				toolScroll = maxScroll;
+				rebuild();
+				return;
+			}
+			bool focused = keyNav && focus == int(targets.size());
+			for(auto &&[i, t] : enumerate(tools))
+			{
+				auto tr = rects[i];
+				bool on = (i == 6 && boundsShown) || (i == 8 && prefs().snapToGrid);
+				fixedBg.round(tr, on ? Colors::tabFill : Colors::button, mm.px(8));
+				if(focused && int(i) == toolFocus)
+					fixedBg.roundStroke(tr, Colors::text, mm.px(8));
+				text(t, tr, on ? Colors::white : Colors::text, C2DO, Font::small, false);
+			}
+			WRect strip{{r.x, top}, {r.x2, top + barH}};
+			addTarget({.rect = strip, .scroll = false, .radius = mm.px(8),
+				.onClick = [this](const Input::Event &e) { runTool(toolFocus, e); },
+				.onDrag = [this, rects](WPt p, bool end, const Input::Event &e)
+				{
+					if(!toolDragActive)
+					{
+						toolDragActive = true;
+						toolDragMoved = false;
+						toolDownX = p.x;
+						toolDownScroll = toolScroll;
+					}
+					int dx = p.x - toolDownX;
+					if(std::abs(dx) > m_.px(8))
+						toolDragMoved = true;
+					if(toolDragMoved)
+					{
+						toolScroll = std::max(0, toolDownScroll - dx);
+						rebuild();
+					}
+					if(end)
+					{
+						toolDragActive = false;
+						if(!toolDragMoved)
+						{
+							for(auto &&[i, tr] : enumerate(rects))
+							{
+								if(tr.overlaps({p.x, tr.yCenter()}))
+								{
+									runTool(i, e); // may close this view, nothing after it
+									return;
+								}
+							}
+						}
+					}
+				},
+				.onAdjust = [this](int dir)
+				{
+					toolFocus = std::clamp(toolFocus + dir, 0, int(tools.size()) - 1);
+					rebuild();
+				},
+				.focusOutline = false});
+			top += barH;
+		}
+		// the fold handle under the bar
+		WRect handle{{r.xCenter() - handleW / 2, top}, {r.xCenter() + handleW / 2, top + handleH + mm.px(6)}};
+		fixedBg.shape({{handle.x, handle.y}, {handle.x2, handle.y2 + mm.px(10)}}, Shape::roundFill, rgb(0x030811, .8f), mm.px(8));
+		int ic = mm.px(14);
+		fixedBg.icon({{handle.xCenter() - ic / 2, handle.yCenter() - ic / 2}, {handle.xCenter() + ic / 2, handle.yCenter() + ic / 2}},
+			toolbarShown ? Icon::chevronUp : Icon::chevronDown, Colors::text);
+		addTarget({.rect = {{handle.x - mm.px(10), handle.y}, {handle.x2 + mm.px(10), handle.y2 + mm.px(8)}}, .scroll = false,
+			.radius = mm.px(8), .onClick = [this](const Input::Event &)
+			{
+				toolbarShown = !toolbarShown;
+				rebuild();
+			}});
+		// the selected element: outline and its actions
+		if(selected)
+		{
+			auto b = selected->realBounds();
+			fixedFg.roundStroke({{b.x - mm.px(4), b.y - mm.px(4)}, {b.x2 + mm.px(4), b.y2 + mm.px(4)}}, Colors::accent, mm.px(8));
+			int bh = mm.px(34);
+			int by = handle.y2 + mm.px(16);
+			std::string name = selected->name(app().inputManager);
+			bool hidden = selected->state == VControllerState::HIDDEN;
+			std::array<std::pair<std::string_view, int>, 3> actions{{{hidden ? "显示" : "隐藏", 0}, {"删除", 1}, {"取消选择", 2}}};
+			int w = textWidth(name, Font::small) + mm.px(24);
+			for(auto &a : actions)
+				w += textWidth(a.first, Font::small) + mm.px(28) + mm.px(8);
+			int x = r.xCenter() - w / 2;
+			WRect bar{{x - mm.px(8), by - mm.px(6)}, {x + w + mm.px(8), by + bh + mm.px(6)}};
+			fixedBg.round(bar, rgb(0x030811, .85f), mm.px(10));
+			int nw = textWidth(name, Font::small);
+			text(name, {{x, by}, {x + nw, by + bh}}, Colors::accent, LC2DO, Font::small, false);
+			x += nw + mm.px(24);
+			for(auto &a : actions)
+			{
+				int bw = textWidth(a.first, Font::small) + mm.px(28);
+				WRect br{{x, by}, {x + bw, by + bh}};
+				fixedBg.round(br, Colors::button, mm.px(8));
+				text(a.first, br, Colors::text, C2DO, Font::small, false);
+				int act = a.second;
+				addTarget({.rect = br, .scroll = false, .radius = mm.px(8), .onClick = [this, act](const Input::Event &e)
+				{
+					selectionAction(act, e);
+				}});
+				x += bw + mm.px(8);
+			}
+		}
+		scrollRect = {{r.x, r.y2 - 1}, {r.x2, r.y2}};
+		contentHeight = 1;
+	}
+
+	void selectionAction(int act, const Input::Event &e)
+	{
+		if(!selected)
+			return;
+		switch(act)
+		{
+			case 0:
+				selected->state = selected->state == VControllerState::HIDDEN ? VControllerState::SHOWN : VControllerState::HIDDEN;
+				changed = true;
+				rebuild();
+				return;
+			case 1:
+				pushAndShowModal(DialogView::confirm(attachParams(), std::format("删除「{}」？", selected->name(app().inputManager)),
+					[this](const Input::Event &)
+					{
+						if(!selected)
+							return;
+						vc.remove(*selected);
+						selected = nullptr;
+						vc.place();
+						app().viewController().placeEmuViews();
+						changed = true;
+						rebuild();
+					}), e);
+				return;
+			default:
+				selected = nullptr;
+				rebuild();
+				return;
+		}
+	}
+
+	// keys the player can put on a new button: the system's single buttons
+	std::vector<KeyInfo> buttonKeys() const
+	{
+		std::vector<KeyInfo> keys;
+		for(const auto &c : AppMeta::inputDeviceDesc(0).components)
+		{
+			if(c.type != InputComponent::button && c.type != InputComponent::trigger)
+				continue;
+			for(auto k : c.keyCodes)
+			{
+				if(k.flags.turbo || k.isAppKey() || k.codes[1])
+					continue;
+				if(std::ranges::find(keys, k) == keys.end())
+					keys.push_back(k);
+			}
+		}
+		return keys;
+	}
+
+	void addButton(KeyInfo key, std::string_view what)
+	{
+		std::array keys{key};
+		auto &elem = vc.add(InputComponentDesc{"", keys, InputComponent::button, RB2DO});
+		// in the middle of the screen, where it's easy to find and drag
+		auto bounds = window().bounds();
+		elem.setPos(bounds.center(), bounds);
+		auto layoutPos = VControllerLayoutPosition::fromPixelPos(elem.bounds().pos(C2DO), elem.bounds().size(), bounds);
+		elem.layoutPos[0] = elem.layoutPos[1] = layoutPos;
+		vc.place();
+		app().viewController().placeEmuViews();
+		selected = &elem;
+		changed = true;
+		app().postMessage(std::format("已添加{}，拖动到想要的位置", what));
+		rebuild();
+	}
+
+	void runTool(size_t i, const Input::Event &e)
+	{
+		auto &emuApp = app();
+		switch(i)
+		{
+			case 0: askExit(e); return;
+			case 1:
+				pushAndShowModal(std::make_unique<DialogView>(attachParams(), "复位", "恢复按键位置？",
+					std::vector<DialogView::Button>
+					{
+						{"恢复到上次保存的配置", [this](const Input::Event &)
+						{
+							VCtrlConfigs::apply(app(), vc, original, orientationIdx);
+							changed = false;
+							selected = nullptr;
+							rebuild();
+						}},
+						{"恢复默认布局", [this](const Input::Event &)
+						{
+							vc.resetEmulatedDevicePositions();
+							vc.resetUIPositions();
+							vc.place();
+							app().viewController().placeEmuViews();
+							changed = true;
+							selected = nullptr;
+							rebuild();
+						}},
+						{"取消", {}, false},
+					}), e);
+				return;
+			case 2:
+			{
+				VControllerDPad *dpad{};
+				for(auto &el : vc.deviceElements())
+				{
+					if((dpad = el.dPad()))
+						break;
+				}
+				if(!dpad)
+				{
+					emuApp.postMessage("当前布局没有方向键");
+					return;
+				}
+				pushAndShowModal(std::make_unique<SheetView>(attachParams(), "摇杆（方向键）",
+					[this, dpad](SheetView &v, int &y, int x, int x2)
+					{
+						float dz = dpad->deadzone() / 100.f;
+						v.rowSlider(y, x, x2, "中心死区", std::format("{:g}mm", dz), (dz - 1.f) / 2.f, 20, [this, dpad, &v](float f, bool)
+						{
+							dpad->setDeadzone(renderer(), int(std::round((1.f + f * 2.f) * 100.f)), window());
+							changed = true;
+							v.rebuild();
+						});
+						float ds = dpad->diagonalSensitivity();
+						v.rowSlider(y, x, x2, "斜向灵敏度", std::format("{:.2f}", ds), (ds - .33f) / .67f, 20, [this, dpad, &v](float f, bool)
+						{
+							dpad->setDiagonalSensitivity(renderer(), .33f + f * .67f);
+							changed = true;
+							v.rebuild();
+						});
+						v.rowSwitch(y, x, x2, "禁用方向键对角线", "开启禁用后只有四方向，反之八方向", dpad->diagonalSensitivity() >= .99f, [this, dpad, &v]
+						{
+							bool fourWay = dpad->diagonalSensitivity() >= .99f;
+							dpad->setDiagonalSensitivity(renderer(), fourWay ? defaultDPadDiagonalSensitivity : 1.f);
+							changed = true;
+							v.rebuild();
+						});
+						v.rowTip(y, x, x2, "死区越大，轻触方向键中心越不容易误触；斜向灵敏度越低越容易按出斜方向。");
+					}), e);
+				return;
+			}
+			case 3:
+			{
+				auto keys = buttonKeys();
+				std::vector<std::string> names;
+				for(auto k : keys)
+					names.push_back(emuApp.inputManager.toString(k));
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "自定义按键：选择按键", names, -1,
+					[this, keys](int idx, const Input::Event &)
+					{
+						addButton(keys[idx], std::format("「{}」键", app().inputManager.toString(keys[idx])));
+					}), e);
+				return;
+			}
+			case 4:
+			{
+				auto keys = buttonKeys();
+				std::vector<std::string> names;
+				for(auto k : keys)
+					names.push_back(emuApp.inputManager.toString(k));
+				pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), "连招键：选择同时按下的 2～3 个键", names,
+					std::vector<bool>(names.size()),
+					[this, keys](const std::vector<bool> &checked)
+					{
+						std::vector<KeyInfo> picked;
+						for(size_t i = 0; i < checked.size(); i++)
+						{
+							if(checked[i])
+								picked.push_back(keys[i]);
+						}
+						if(picked.size() < 2)
+						{
+							app().postMessage("连招键至少需要选择两个按键");
+							return;
+						}
+						if(picked.size() > 3)
+							picked.resize(3);
+						KeyInfo combo = picked.size() == 2 ?
+							KeyInfo{std::array{picked[0].codes[0], picked[1].codes[0]}} :
+							KeyInfo{std::array{picked[0].codes[0], picked[1].codes[0], picked[2].codes[0]}};
+						addButton(combo, "连招键");
+					}, 0), e);
+				return;
+			}
+			case 5:
+			{
+				auto keys = buttonKeys();
+				std::vector<std::string> names;
+				for(auto k : keys)
+					names.push_back(emuApp.inputManager.toString(k));
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "连发键：选择按键", names, -1,
+					[this, keys](int idx, const Input::Event &)
+					{
+						auto k = keys[idx];
+						k.flags.turbo = 1;
+						addButton(k, std::format("「{}」连发键", app().inputManager.toString(keys[idx])));
+					}), e);
+				return;
+			}
+			case 6:
+				showBounds(!boundsShown);
+				emuApp.postMessage(boundsShown ? "已显示按键触控范围" : "已隐藏按键触控范围");
+				rebuild();
+				return;
+			case 7:
+				pushAndShowModal(std::make_unique<SheetView>(attachParams(), "透明度",
+					[this](SheetView &v, int &y, int x, int x2)
+					{
+						int pct = std::round(vc.buttonAlpha() * 100.f / 255.f);
+						v.rowSlider(y, x, x2, "按键透明度", std::format("{}%", pct), pct / 100.f, 20, [this, &v](float f, bool)
+						{
+							vc.setButtonAlpha(uint8_t(std::round(f * 255.f)));
+							vc.applyButtonAlpha(std::max(.15f, f));
+							changed = true;
+							v.rebuild();
+						});
+					}), e);
+				return;
+			case 8:
+				pushAndShowModal(std::make_unique<SheetView>(attachParams(), "对齐辅助",
+					[this](SheetView &v, int &y, int x, int x2)
+					{
+						v.rowSwitch(y, x, x2, "网格对齐", "拖动按键时吸附到网格", prefs().snapToGrid, [this, &v]
+						{
+							prefs().snapToGrid = !prefs().snapToGrid;
+							rebuild();
+							v.rebuild();
+						});
+						v.rowSlider(y, x, x2, "网格数量", std::format("{}", prefs().gridCount), (prefs().gridCount - 8) / 32.f, 32,
+							[this, &v](float f, bool)
+							{
+								prefs().gridCount = 8 + int(std::round(f * 32));
+								rebuild();
+								v.rebuild();
+							});
+					}), e);
+				return;
+			case 9:
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "按键皮肤", std::vector<std::string>{"默认皮肤"}, 0,
+					[](int, const Input::Event &){}), e);
+				return;
+			case 10:
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "背景色",
+					std::vector<std::string>{"显示游戏画面", "纯色背景：黑", "纯色背景：深灰", "纯色背景：白"}, prefs().background,
+					[this](int idx, const Input::Event &)
+					{
+						prefs().background = idx;
+						rebuild();
+					}), e);
+				return;
+		}
+	}
+
+	void askExit(const Input::Event &e)
+	{
+		if(!changed)
+		{
+			finish(true);
+			return;
+		}
+		pushAndShowModal(std::make_unique<DialogView>(attachParams(), "温馨提示", "是否保存配置？",
+			std::vector<DialogView::Button>
+			{
+				{"保存", [this](const Input::Event &) { finish(true); }},
+				{"不保存", [this](const Input::Event &) { finish(false); }},
+				{"取消", {}, false},
+			}), e);
+	}
+
+	void finish(bool save)
+	{
+		auto &emuApp = app();
+		if(save)
+		{
+			VCtrlConfigs::saveActive(emuApp, orientationIdx);
+			emuApp.postMessage("配置已保存");
+		}
+		else
+		{
+			VCtrlConfigs::apply(emuApp, vc, original, orientationIdx);
+			vc.setButtonAlpha(originalAlpha);
+		}
+		dismiss();
+	}
+};
+
+std::unique_ptr<View> makeVControlsEditor(ViewAttachParams attach)
+{
+	auto &app = attach.appContext().applicationAs<EmuApp>();
+	return std::make_unique<VControlsEditorView>(attach, app.defaultVController());
+}
+
+// 「虚拟按键」: the layouts ("配置") for the screen's orientation
+
+class VControlsConfigPage : public RowsPage
+{
+public:
+	using RowsPage::RowsPage;
+
+	void onShow() override
+	{
+		RowsPage::onShow();
+		rebuild();
+	}
+
+protected:
+	int renameIdx{-1};
+
+	void build() override
+	{
+		auto &emuApp = app();
+		auto &s = emuApp.gameMenu;
+		int o = VCtrlConfigs::orientation(window());
+		int active = s.activeVCtrlConfigIdx(o);
+		auto r = fullRect;
+		scrollRect = {{r.x + m.px(8), r.y + m.px(8)}, {r.x2 - m.px(8), r.y2 - m.px(8)}};
+		int x = scrollRect.x + m.px(22), x2 = scrollRect.x2 - m.px(22);
+		int y = scrollRect.y + m.px(10);
+		int count = 0;
+		for(int i = 0; i < int(s.vctrlConfigs.size()); i++)
+		{
+			auto &c = s.vctrlConfigs[i];
+			if(c.orientation != o)
+				continue;
+			count++;
+			y += m.px(20);
+			int nameH = lineHeight(Font::bold);
+			int nameW = std::min(textWidth(c.name, Font::bold), x2 - x - m.px(60));
+			WRect nameRect{{x, y}, {x + nameW, y + nameH}};
+			text(c.name, nameRect, Colors::text, LC2DO, Font::bold);
+			if(!c.isDefault)
+			{
+				int badge = m.px(26);
+				WRect badgeRect{{nameRect.x2 + m.px(14), nameRect.yCenter() - badge / 2}, {nameRect.x2 + m.px(14) + badge, nameRect.yCenter() + badge / 2}};
+				scrollBg.round(badgeRect, Colors::text, m.px(5));
+				int in = badge / 5;
+				scrollBg.icon({{badgeRect.x + in, badgeRect.y + in}, {badgeRect.x2 - in, badgeRect.y2 - in}}, Icon::pencil, Colors::panel);
+				addTarget({.rect = {{nameRect.x - m.px(6), nameRect.y - m.px(4)}, {badgeRect.x2 + m.px(6), nameRect.y2 + m.px(4)}},
+					.radius = m.px(8), .onClick = [this, i](const Input::Event &e) { rename(i, e); }});
+			}
+			y += nameH + m.px(20);
+			int gap = m.px(15);
+			int btnW = (x2 - x - gap * 3) / 4;
+			int btnH = lineHeight() + m.px(24);
+			int bx = x;
+			auto add = [&](std::string_view label, Action a, bool enabled = true)
+			{
+				button({{bx, y}, {bx + btnW, y + btnH}}, label, std::move(a), true, enabled);
+				bx += btnW + gap;
+			};
+			bool isActive = i == active;
+			add(isActive ? "使用中" : "使用", [this, i](const Input::Event &)
+			{
+				VCtrlConfigs::use(app(), i);
+				app().postMessage("已切换按键配置");
+				rebuild();
+			}, !isActive);
+			add("编辑", [this, i](const Input::Event &e)
+			{
+				VCtrlConfigs::use(app(), i);
+				pushAndShowModal(makeVControlsEditor(attachParams()), e);
+			});
+			add("复制", [this, i, o](const Input::Event &)
+			{
+				auto &s = app().gameMenu;
+				int active = s.activeVCtrlConfigIdx(o);
+				VCtrlConfig copy = s.vctrlConfigs[i];
+				if(i == active)
+					copy.elems = VCtrlConfigs::capture(app().defaultVController(), o);
+				copy.isDefault = false;
+				int n = 1 + int(std::ranges::count_if(s.vctrlConfigs, [&](auto &c){ return c.orientation == o && !c.isDefault; }));
+				copy.name = std::format("{}配置 {}", o ? "竖屏" : "横屏", n);
+				s.vctrlConfigs.push_back(std::move(copy));
+				app().postMessage("已复制配置");
+				rebuild();
+			});
+			if(!c.isDefault)
+			{
+				add("删除", [this, i, o](const Input::Event &e)
+				{
+					pushAndShowModal(DialogView::confirm(attachParams(), "是否删除配置？", [this, i, o](const Input::Event &)
+					{
+						auto &s = app().gameMenu;
+						if(s.activeVCtrlConfigIdx(o) == i)
+						{
+							// back to the default layout first
+							for(int j = 0; j < int(s.vctrlConfigs.size()); j++)
+							{
+								if(s.vctrlConfigs[j].isDefault && s.vctrlConfigs[j].orientation == o)
+								{
+									VCtrlConfigs::use(app(), j);
+									break;
+								}
+							}
+						}
+						int keep0 = s.activeVCtrlConfig[0], keep1 = s.activeVCtrlConfig[1];
+						s.vctrlConfigs.erase(s.vctrlConfigs.begin() + i);
+						auto fix = [&](int idx) { return idx > i ? idx - 1 : idx; };
+						s.activeVCtrlConfig = {fix(keep0), fix(keep1)};
+						rebuild();
+					}), e);
+				});
+			}
+			y += btnH + m.px(20);
+			divider(y, x, x2);
+			y += m.px(2);
+		}
+		y += m.px(10);
+		rowTip(y, x, x2, std::format("这里是{}的按键配置，旋转屏幕可管理另一方向的配置。「编辑」可拖动按键、添加自定义按键、连招键和连发键。", o ? "竖屏" : "横屏"));
+		rowValue(y, x, x2, "更多触屏设置", "按键大小、振动、显示方式等", "", [this](const Input::Event &e)
+		{
+			menu().openPage(GameMenuPage::touchSettings, e);
+		});
+		(void)count;
+		contentHeight = y - scrollRect.y + m.px(10);
+	}
+
+	void rename(int i, const Input::Event &e)
+	{
+		renameIdx = i;
+		pushAndShowNewCollectTextInputView(attachParams(), e, "修改配置名称", app().gameMenu.vctrlConfigs[i].name.c_str(),
+			[this](CollectTextInputView &view, const char *str)
+			{
+				if(!str)
+				{
+					view.dismiss();
+					return false;
+				}
+				if(!std::string_view{str}.size())
+				{
+					app().postMessage("配置名不能为空");
+					return true;
+				}
+				auto &s = app().gameMenu;
+				if(renameIdx >= 0 && renameIdx < int(s.vctrlConfigs.size()))
+					s.vctrlConfigs[renameIdx].name = str;
+				view.dismiss();
+				rebuild();
+				return false;
+			});
+	}
+};
+
+// 「手柄映射」
+
+class GamepadPage : public RowsPage
+{
+public:
+	using RowsPage::RowsPage;
+
+	void onShow() override
+	{
+		RowsPage::onShow();
+		rebuild();
+	}
+
+protected:
+	std::unique_ptr<InputManagerView> model;
+
+	InputManagerView &imModel()
+	{
+		if(!model)
+			model = std::make_unique<InputManagerView>(attachParams(), app().inputManager);
+		return *model;
+	}
+
+	void build() override
+	{
+		auto r = fullRect;
+		scrollRect = {{r.x + m.px(8), r.y + m.px(8)}, {r.x2 - m.px(8), r.y2 - m.px(8)}};
+		int x = scrollRect.x + m.px(22), x2 = scrollRect.x2 - m.px(22);
+		int y = scrollRect.y;
+		rowHeading(y, x, x2, "已连接的设备（点击设置按键映射）");
+		for(auto &devPtr : appContext().inputDevices())
+		{
+			auto &dev = *devPtr;
+			auto name = std::string{inputDevData(dev).displayName};
+			const Input::Device *devP = &dev;
+			rowValue(y, x, x2, name, dev.hasGamepad() ? "手柄" : "", "映射", [this, devP](const Input::Event &e)
+			{
+				pushAndShow(makeViewWithName<InputManagerDeviceView>(inputDevData(*devP).displayName, imModel(), *devP, app().inputManager), e);
+			});
+		}
+		rowHeading(y, x, x2, "设置");
+		rowValue(y, x, x2, "全部按键映射", "设备列表、按键配置方案、识别新设备", "", [this](const Input::Event &e)
+		{
+			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
+		});
+		rowValue(y, x, x2, "输入选项", "多手柄、蓝牙等", "", [this](const Input::Event &e)
+		{
+			pushAndShow(makeView<InputManagerOptionsView>(), e);
+		});
+		contentHeight = y - scrollRect.y + m.px(20);
+	}
+};
+
 // 「虚拟按键」 tab: the touch settings without the header
 
 std::unique_ptr<CanvasView> makeGameMenuTabPage(ViewAttachParams attach, GameMenuView &menu, GameMenuTab tab)
@@ -1717,7 +2670,9 @@ std::unique_ptr<CanvasView> makeGameMenuTabPage(ViewAttachParams attach, GameMen
 		case GameMenuTab::Cheats: return std::make_unique<CheatsPage>(attach, menu);
 		case GameMenuTab::Saves: return std::make_unique<SavesPage>(attach, menu);
 		case GameMenuTab::Rewind: return std::make_unique<RewindPage>(attach, menu);
-		case GameMenuTab::VControls: return std::make_unique<TouchSettingsPage>(attach, menu, false);
+		case GameMenuTab::VControls: return std::make_unique<VControlsConfigPage>(attach, menu);
+		case GameMenuTab::Gamepad: return std::make_unique<GamepadPage>(attach, menu);
+		case GameMenuTab::Translate: return std::make_unique<TranslatePage>(attach, menu, false);
 	}
 	return std::make_unique<GeneralPage>(attach, menu);
 }

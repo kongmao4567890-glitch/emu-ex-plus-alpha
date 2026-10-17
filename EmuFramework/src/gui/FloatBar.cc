@@ -129,11 +129,13 @@ void FloatBar::layout()
 	if(area.xSize() <= 0 || area.ySize() <= 0)
 		return;
 	auto fonts = faces(app(), view.attachParams());
-	auto m = metrics(*fonts.normal);
+	// sized from the screen like the reference (36 unit icons, 18 unit captions)
+	auto m = screenMetrics(view.window());
+	auto &font = *fonts.small;
 	auto &settings = app().gameMenu;
 	bool right = app().floatButtonOnRight;
 	float alpha = settings.floatAlpha;
-	int bw = m.px(48), bh = m.px(64);
+	int bw = m.px(34), bh = m.px(48);
 	int cy = dragging ? dragPos.y : area.y + area.ySize() * settings.floatY / 1000;
 	cy = std::clamp(cy, area.y + bh / 2, area.y2 - bh / 2);
 	int x = dragging ? std::clamp(dragPos.x - bw / 2, area.x, area.x2 - bw) : (right ? area.x2 - bw : area.x);
@@ -141,8 +143,8 @@ void FloatBar::layout()
 	if(!expanded)
 	{
 		bool pressed = pressedCell == -3;
-		painter.round(buttonRect, rgb(0x030811, (pressed ? .8f : .45f) * alpha), m.px(12));
-		int ic = m.px(30);
+		painter.round(buttonRect, rgb(0x030811, (pressed ? .8f : .35f) * alpha), m.px(8));
+		int ic = m.px(24);
 		WRect iconRect{{buttonRect.xCenter() - ic / 2, cy - ic / 2}, {buttonRect.xCenter() + ic / 2, cy + ic / 2}};
 		painter.icon(iconRect, right ? Icon::chevronLeft : Icon::chevronRight, rgb(0x8095AA, alpha));
 	}
@@ -157,24 +159,24 @@ void FloatBar::layout()
 		int count = items.size();
 		int cols = std::clamp(count, 1, 4);
 		int rows = std::max(1, (count + cols - 1) / cols);
-		int cellW = m.px(86);
+		int cellW = m.px(64);
 		for(auto id : items)
 		{
-			auto &l = labels.add(label(id), Font::normal, *fonts.normal, {{0, 0}, {10000, 1}}, Colors::text);
-			cellW = std::max(cellW, l.text.width() + m.px(14));
+			auto &l = labels.add(label(id), Font::small, font, {{0, 0}, {10000, 1}}, Colors::text);
+			cellW = std::max(cellW, l.text.width() + m.px(10));
 		}
 		labels.reset();
-		int circle = m.px(46);
-		int lineH = fonts.normal->nominalHeight();
-		int cellH = m.px(16) + circle + m.px(10) + lineH + m.px(14);
-		int padX = m.px(10), padY = m.px(6);
+		int circle = m.px(36);
+		int lineH = font.nominalHeight();
+		int cellH = m.px(14) + circle + m.px(8) + lineH + m.px(8);
+		int padX = m.px(6), padY = m.px(4);
 		int panelW = (cols + 1) * cellW + padX * 2;
 		int panelH = rows * cellH + padY * 2;
 		int px = right ? area.x2 - m.px(8) - panelW : area.x + m.px(8);
 		px = std::clamp(px, area.x, std::max(area.x, area.x2 - panelW));
 		int py = std::clamp(cy - cellH / 2 - padY, area.y + m.px(8), std::max(area.y, area.y2 - panelH - m.px(8)));
 		panelRect = {{px, py}, {px + panelW, py + panelH}};
-		painter.round(panelRect, Colors::floatPanel, m.px(10));
+		painter.round(panelRect, Colors::floatPanel, m.px(8));
 		int backCol = right ? cols : 0;
 		auto cellRect = [&](int col, int row)
 		{
@@ -187,13 +189,13 @@ void FloatBar::layout()
 		{
 			bool pressed = pressedCell == int(cells.size());
 			int ccx = r.xCenter();
-			WRect circleRect{{ccx - circle / 2, r.y + m.px(16)}, {ccx + circle / 2, r.y + m.px(16) + circle}};
+			WRect circleRect{{ccx - circle / 2, r.y + m.px(14)}, {ccx + circle / 2, r.y + m.px(14) + circle}};
 			painter.circle(circleRect, pressed ? Colors::accent : rgb(0x8C9DB5));
 			int ic = circle * 11 / 20;
 			painter.icon({{ccx - ic / 2, circleRect.yCenter() - ic / 2}, {ccx + ic / 2, circleRect.yCenter() + ic / 2}}, icon, rgb(0x0E1C35));
 			if(text.size())
 			{
-				labels.add(text, Font::normal, *fonts.normal, {{r.x, circleRect.y2 + m.px(10)}, {r.x2, circleRect.y2 + m.px(10) + lineH}},
+				labels.add(text, Font::small, font, {{r.x, circleRect.y2 + m.px(8)}, {r.x2, circleRect.y2 + m.px(8) + lineH}},
 					pressed ? Colors::accent : Colors::text, C2DO);
 			}
 			cells.push_back({r, item});
@@ -366,7 +368,7 @@ bool FloatBar::handlePointer(const Input::MotionEvent &m, std::optional<FloatIte
 	}
 	if(pressedCell == -3)
 	{
-		auto m_ = metrics(*faces(app(), view.attachParams()).normal);
+		auto m_ = screenMetrics(view.window());
 		if(!dragging && (std::abs(pos.x - downPos.x) > m_.px(14) || std::abs(pos.y - downPos.y) > m_.px(14)))
 			dragging = true;
 		if(dragging)

@@ -498,6 +498,13 @@ public:
 	// in-game strip with the time, memory, battery, FPS and CPU load
 	bool showSystemInfo{};
 	GameMenuSettings gameMenu;
+	// the controls editor's grid and backdrop, kept for the session
+	struct GameMenuEditorPrefs
+	{
+		bool snapToGrid{true};
+		int gridCount{16};
+		int background{};
+	} gameMenuEditor;
 	std::atomic_bool translationPending{};
 	Property<OutputFrameRateMode, CFGKEY_OUTPUT_FRAME_RATE_MODE,
 	{

@@ -50,6 +50,25 @@ inline constexpr std::array<int, 7> speedLevelValues{150, 200, 300, 400, 500, 60
 enum class TranslateLanguage : uint8_t { autoDetect, en, jp, kor, de };
 enum class TranslateLayout : uint8_t { overSource, stacked };
 
+// A saved on-screen controls layout ("配置"): where each element of the
+// virtual controller sits for one screen orientation
+struct VCtrlElemPos
+{
+	uint8_t origin{};
+	int16_t x{}, y{};
+	uint8_t state{1};
+	constexpr bool operator==(const VCtrlElemPos &) const = default;
+};
+
+struct VCtrlConfig
+{
+	std::string name;
+	uint8_t orientation{}; // the VController layoutPos index: 0 landscape, 1 portrait
+	bool isDefault{};
+	std::vector<VCtrlElemPos> elems; // empty until first saved
+	bool operator==(const VCtrlConfig &) const = default;
+};
+
 struct OrderedItem
 {
 	uint8_t id{};
@@ -75,12 +94,16 @@ struct GameMenuSettings
 	TranslateLayout translateLayout{TranslateLayout::overSource};
 	uint8_t translateTextSize{}; // 0 = fit to the source text, 1-5 = smallest to largest
 	uint8_t translateBgAlpha{85}; // percent
+	std::vector<VCtrlConfig> vctrlConfigs;
+	std::array<int, 2> activeVCtrlConfig{-1, -1}; // per orientation, -1 = its default
 
 	static std::vector<OrderedItem> defaultFloatItems();
 	static std::vector<OrderedItem> defaultSysInfoItems();
 	std::string serialize() const;
 	void parse(std::string_view);
 	std::vector<int> enabledSpeedLevels() const;
+	// makes sure both orientations' default configs exist, returns the active one's index
+	int activeVCtrlConfigIdx(int orientation);
 	bool isDefault() const { return serialize() == GameMenuSettings{}.serialize(); }
 };
 

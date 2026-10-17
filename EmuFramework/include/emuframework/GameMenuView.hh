@@ -39,10 +39,10 @@ inline constexpr std::u16string_view gameMenuViewName{u"游戏菜单"};
 
 enum class GameMenuTab : uint8_t
 {
-	General, Cheats, Saves, Rewind, VControls
+	General, Cheats, Saves, Rewind, VControls, Gamepad, Translate
 };
 
-inline constexpr int gameMenuTabCount = 5;
+inline constexpr int gameMenuTabCount = 7;
 
 // Second-level pages that open inside the panel in place of the tab's page
 enum class GameMenuPage : uint8_t

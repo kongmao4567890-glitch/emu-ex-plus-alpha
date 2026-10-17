@@ -121,12 +121,99 @@ static int toInt(std::string_view s, int def)
 	return v;
 }
 
+int GameMenuSettings::activeVCtrlConfigIdx(int orientation)
+{
+	orientation = std::clamp(orientation, 0, 1);
+	for(int o = 0; o < 2; o++)
+	{
+		bool hasDefault = std::ranges::any_of(vctrlConfigs, [&](auto &c){ return c.isDefault && c.orientation == o; });
+		if(!hasDefault)
+			vctrlConfigs.push_back(VCtrlConfig{o ? "默认竖屏配置" : "默认横屏配置", uint8_t(o), true, {}});
+	}
+	auto &idx = activeVCtrlConfig[orientation];
+	if(idx < 0 || idx >= int(vctrlConfigs.size()) || vctrlConfigs[idx].orientation != orientation)
+	{
+		for(int i = 0; i < int(vctrlConfigs.size()); i++)
+		{
+			if(vctrlConfigs[i].isDefault && vctrlConfigs[i].orientation == orientation)
+			{
+				idx = i;
+				break;
+			}
+		}
+	}
+	return idx;
+}
+
+static std::string encodeVCtrlConfigs(const std::vector<VCtrlConfig> &configs)
+{
+	std::string out;
+	for(auto &c : configs)
+	{
+		if(out.size())
+			out += '|';
+		out += std::format("{},{},{},", hexEncode(c.name), int(c.orientation), c.isDefault ? 1 : 0);
+		for(size_t i = 0; i < c.elems.size(); i++)
+		{
+			auto &e = c.elems[i];
+			if(i)
+				out += '/';
+			out += std::format("{}.{}.{}.{}", int(e.origin), e.x, e.y, int(e.state));
+		}
+	}
+	return out;
+}
+
+static std::vector<std::string_view> split(std::string_view s, char sep)
+{
+	std::vector<std::string_view> parts;
+	while(true)
+	{
+		auto end = s.find(sep);
+		parts.push_back(s.substr(0, end));
+		if(end == s.npos)
+			break;
+		s = s.substr(end + 1);
+	}
+	return parts;
+}
+
+static std::vector<VCtrlConfig> decodeVCtrlConfigs(std::string_view s)
+{
+	std::vector<VCtrlConfig> configs;
+	if(s.empty())
+		return configs;
+	for(auto entry : split(s, '|'))
+	{
+		auto fields = split(entry, ',');
+		if(fields.size() < 4)
+			continue;
+		VCtrlConfig c;
+		c.name = hexDecode(fields[0]);
+		c.orientation = std::clamp(toInt(fields[1], 0), 0, 1);
+		c.isDefault = toInt(fields[2], 0);
+		if(fields[3].size())
+		{
+			for(auto e : split(fields[3], '/'))
+			{
+				auto v = split(e, '.');
+				if(v.size() < 4)
+					continue;
+				c.elems.push_back({uint8_t(toInt(v[0], 0)), int16_t(toInt(v[1], 0)), int16_t(toInt(v[2], 0)), uint8_t(std::clamp(toInt(v[3], 1), 0, 2))});
+			}
+		}
+		configs.push_back(std::move(c));
+	}
+	return configs;
+}
+
 std::string GameMenuSettings::serialize() const
 {
 	return std::format("fi={};si={};fy={};fa={};sp={};sl={};rl={};te={};ta={};ts={};tf={};tl={};tz={};tb={}",
 		encodeItems(floatItems), encodeItems(sysInfoItems), floatY, int(floatAlpha * 100), int(sysInfoPos),
 		speedLevels, rewindLengthSecs, translateEnabled ? 1 : 0, hexEncode(baiduAppId), hexEncode(baiduSecret),
-		int(translateFrom), int(translateLayout), int(translateTextSize), int(translateBgAlpha));
+		int(translateFrom), int(translateLayout), int(translateTextSize), int(translateBgAlpha))
+		+ std::format(";vc={};va={},{}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1]);
 }
 
 void GameMenuSettings::parse(std::string_view s)
@@ -155,6 +242,13 @@ void GameMenuSettings::parse(std::string_view s)
 		else if(key == "tl") translateLayout = TranslateLayout(std::clamp(toInt(val, 0), 0, 1));
 		else if(key == "tz") translateTextSize = std::clamp(toInt(val, 0), 0, 5);
 		else if(key == "tb") translateBgAlpha = std::clamp(toInt(val, 85), 0, 100);
+		else if(key == "vc") vctrlConfigs = decodeVCtrlConfigs(val);
+		else if(key == "va")
+		{
+			auto v = split(val, ',');
+			if(v.size() == 2)
+				activeVCtrlConfig = {toInt(v[0], -1), toInt(v[1], -1)};
+		}
 	}
 	if(!speedLevels)
 		speedLevels = 0b10;

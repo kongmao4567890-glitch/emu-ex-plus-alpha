@@ -15,6 +15,7 @@
 
 #include "GameMenuUI.hh"
 #include <emuframework/EmuApp.hh>
+#include <emuframework/EmuViewController.hh>
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/gfx/Renderer.hh>
 #include <imagine/gfx/BasicEffect.hh>
@@ -38,6 +39,12 @@ Metrics metrics(const Gfx::GlyphTextureSet &face)
 {
 	// the reference design's body text is 18 units, a line of it about 21
 	return {std::max(.5f, face.nominalHeight() / 21.f)};
+}
+
+Metrics screenMetrics(const Window &win)
+{
+	auto size = win.size();
+	return {std::max(.5f, std::min(size.x, size.y) / 640.f)};
 }
 
 Gfx::TextureSpan atlas(EmuApp &app)
@@ -328,6 +335,8 @@ void CanvasView::prepareDraw()
 void CanvasView::draw(Gfx::RendererCommands &__restrict__ cmds, ViewDrawParams) const
 {
 	using namespace Gfx;
+	if(underlay)
+		underlay->draw(cmds);
 	auto tex = atlas(app());
 	fixedBg.draw(cmds, tex);
 	WPt scroll{0, -scrollOffset()};
@@ -668,7 +677,10 @@ void CanvasView::roundedImage(const Gfx::Texture &tex, WRect r, FRect uv, int ra
 
 DialogView::DialogView(ViewAttachParams attach, std::string title, std::string message, std::vector<Button> buttons):
 	CanvasView{attach},
-	title{std::move(title)}, message{std::move(message)}, buttons{std::move(buttons)} {}
+	title{std::move(title)}, message{std::move(message)}, buttons{std::move(buttons)} 
+{
+	underlay = &app().viewController().top();
+}
 
 std::unique_ptr<DialogView> DialogView::confirm(ViewAttachParams attach, std::string message, Action onYes, std::string title)
 {
@@ -746,7 +758,10 @@ bool DialogView::keyEvent(const Input::KeyEvent &key, const Input::Event &)
 
 ChoiceView::ChoiceView(ViewAttachParams attach, std::string title, std::vector<std::string> items, int selected, OnSelect onSelect):
 	CanvasView{attach},
-	title{std::move(title)}, items{std::move(items)}, selected{selected}, onSelect{std::move(onSelect)} {}
+	title{std::move(title)}, items{std::move(items)}, selected{selected}, onSelect{std::move(onSelect)} 
+{
+	underlay = &app().viewController().top();
+}
 
 void ChoiceView::build()
 {
@@ -822,6 +837,7 @@ MultiChoiceView::MultiChoiceView(ViewAttachParams attach, std::string title, std
 	title{std::move(title)}, items{std::move(items)}, checked{std::move(checked)},
 	onDone{std::move(onDone)}, minChecked{minChecked}
 {
+	underlay = &app().viewController().top();
 	this->checked.resize(this->items.size());
 }
 
