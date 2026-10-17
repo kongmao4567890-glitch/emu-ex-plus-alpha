@@ -40,6 +40,7 @@ void TranslationOverlay::setResult(int frameWidth, int frameHeight, std::vector<
 		std::erase_if(texts, [](auto &t){ return t.dst.empty(); });
 		hasTexts = !texts.empty();
 		dirty = true;
+		prepareLocked();
 	}
 	view.postDraw();
 }
@@ -53,15 +54,19 @@ void TranslationOverlay::clear()
 		texts.clear();
 		hasTexts = false;
 		dirty = true;
+		prepareLocked();
 	}
 	view.postDraw();
 }
 
 void TranslationOverlay::place(WRect r)
 {
-	std::scoped_lock lock{layoutMutex};
-	gameRect = r;
-	dirty = true;
+	{
+		std::scoped_lock lock{layoutMutex};
+		gameRect = r;
+		dirty = true;
+	}
+	requestPrepare();
 }
 
 Gfx::GlyphTextureSet &TranslationOverlay::faceForSize(int px)
@@ -75,7 +80,30 @@ Gfx::GlyphTextureSet &TranslationOverlay::faceForSize(int px)
 	return *face;
 }
 
-// runs on the drawing thread: making text makes glyph textures
+void TranslationOverlay::requestPrepare()
+{
+	if(!hasTexts || prepareRequested.exchange(true))
+		return;
+	view.appContext().runOnMainThread([](ApplicationContext ctx)
+	{
+		auto &o = EmuApp::get(ctx).viewController().inputView.translationOverlay();
+		o.prepareRequested = false;
+		std::scoped_lock lock{o.layoutMutex};
+		o.prepareLocked();
+		o.view.postDraw();
+	});
+}
+
+void TranslationOverlay::prepareLocked()
+{
+	if(!dirty)
+		return;
+	dirty = false;
+	layout();
+}
+
+// main thread only: makes glyph textures and GPU buffers, which the renderer
+// thread can't do from inside a draw
 void TranslationOverlay::layout()
 {
 	painter.clear();
@@ -169,11 +197,11 @@ void TranslationOverlay::draw(Gfx::RendererCommands &__restrict__ cmds) const
 	if(!hasTexts)
 		return;
 	auto &self = const_cast<TranslationOverlay&>(*this);
-	std::scoped_lock lock{self.layoutMutex};
-	if(dirty)
+	std::unique_lock lock{self.layoutMutex, std::try_to_lock};
+	if(!lock.owns_lock() || dirty)
 	{
-		self.dirty = false;
-		self.layout();
+		self.requestPrepare();
+		return;
 	}
 	if(texts.empty() || !painter.size())
 		return;

@@ -467,6 +467,8 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			renderer.setWindowValidOrientations(win, menuOrientation);
 			inputManager.updateInputDevices(ctx);
 			vController.configure(win, renderer, viewManager.defaultFace);
+			// the in-game menu's icons: loaded now, never from inside a draw
+			asset(AssetID::gameMenu);
 			if(AppMeta::inputHasKeyboard)
 			{
 				vController.setKeyboardImage(asset(AssetID::keyboardOverlay));

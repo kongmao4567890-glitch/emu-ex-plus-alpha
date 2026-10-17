@@ -63,7 +63,8 @@ void EmuView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) cons
 
 void EmuView::drawStatsText(Gfx::RendererCommands &__restrict__ cmds)
 {
-	if(showSystemInfo && sysInfoPieceCount)
+	std::unique_lock sysInfoLock{sysInfoMutex, std::try_to_lock};
+	if(sysInfoLock.owns_lock() && showSystemInfo && sysInfoPieceCount)
 	{
 		using namespace Gfx;
 		auto &app = appContext().applicationAs<EmuApp>();
@@ -189,7 +190,10 @@ void EmuView::setShowSystemInfo(bool on)
 	sysInfoUpdates = 0;
 	sysInfoLastTime = {};
 	if(!on)
+	{
+		std::scoped_lock lock{sysInfoMutex};
 		sysInfoPieceCount = 0;
+	}
 }
 
 static long long readProcessCpuTicks()
@@ -279,23 +283,10 @@ void EmuView::updateSystemInfo()
 	std::tm tm{};
 	localtime_r(&t, &tm);
 	auto &app = appContext().applicationAs<EmuApp>();
-	auto &face = app.menuSmallFace.nominalHeight() ? app.menuSmallFace : defaultFace();
-	sysInfoPieceCount = 0;
-	auto add = [&](std::string_view str, Gfx::Color color)
-	{
-		if(sysInfoPieceCount == sysInfoPieces.size())
-		{
-			auto p = std::make_unique<SysInfoPiece>();
-			p->text = Gfx::Text{rendererTask(), &face};
-			sysInfoPieces.emplace_back(std::move(p));
-		}
-		auto &p = *sysInfoPieces[sysInfoPieceCount++];
-		p.text.setFace(&face);
-		p.text.resetString(str);
-		p.text.compile();
-		p.text.makeGlyphs();
-		p.color = color;
-	};
+	// this is the emulation thread: only make the strings here, the text and
+	// its box (glyph textures, GPU buffers) are made on the main thread
+	std::vector<std::pair<std::string, Gfx::Color>> pieces;
+	auto add = [&](std::string str, Gfx::Color color) { pieces.emplace_back(std::move(str), color); };
 	auto white = Gfx::Color{1.f, 1.f, 1.f};
 	bool first = true;
 	for(auto item : app.gameMenu.sysInfoItems)
@@ -331,6 +322,43 @@ void EmuView::updateSystemInfo()
 				break;
 		}
 	}
+	{
+		std::scoped_lock lock{sysInfoMutex};
+		sysInfoPending = std::move(pieces);
+	}
+	appContext().runOnMainThread([](ApplicationContext ctx)
+	{
+		EmuApp::get(ctx).viewController().emuView.applySystemInfo();
+	});
+}
+
+void EmuView::applySystemInfo()
+{
+	std::scoped_lock lock{sysInfoMutex};
+	if(!showSystemInfo)
+	{
+		sysInfoPieceCount = 0;
+		return;
+	}
+	auto &app = appContext().applicationAs<EmuApp>();
+	auto &face = app.menuSmallFace.nominalHeight() ? app.menuSmallFace : defaultFace();
+	GM::atlas(app);
+	sysInfoPieceCount = 0;
+	for(auto &[str, color] : sysInfoPending)
+	{
+		if(sysInfoPieceCount == sysInfoPieces.size())
+		{
+			auto p = std::make_unique<SysInfoPiece>();
+			p->text = Gfx::Text{rendererTask(), &face};
+			sysInfoPieces.emplace_back(std::move(p));
+		}
+		auto &p = *sysInfoPieces[sysInfoPieceCount++];
+		p.text.setFace(&face);
+		p.text.resetString(str);
+		p.text.compile();
+		p.text.makeGlyphs();
+		p.color = color;
+	}
 	if(!sysInfoPieceCount)
 		return;
 	auto m = GM::metrics(defaultFace());
@@ -361,6 +389,7 @@ void EmuView::updateSystemInfo()
 	sysInfoBg->clear();
 	sysInfoBg->round(box, GM::rgb(0, .2f), m.px(8));
 	sysInfoBg->upload(rendererTask());
+	postDraw();
 }
 
 void EmuView::setAudioStats(AudioStats stats)

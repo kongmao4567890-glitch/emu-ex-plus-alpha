@@ -76,8 +76,36 @@ void FloatBar::collapse()
 
 void FloatBar::place(WRect r)
 {
-	area = r;
-	rebuild();
+	// may come from the emulation thread (window resizes during the game
+	// list's preview), so only note it, the main thread lays it out
+	{
+		std::scoped_lock lock{layoutMutex};
+		area = r;
+		dirty = true;
+	}
+	requestPrepare();
+}
+
+void FloatBar::requestPrepare()
+{
+	if(prepareRequested.exchange(true))
+		return;
+	view.appContext().runOnMainThread([](ApplicationContext ctx)
+	{
+		EmuApp::get(ctx).viewController().inputView.floatBar().prepare();
+	});
+}
+
+void FloatBar::prepare()
+{
+	prepareRequested = false;
+	std::scoped_lock lock{layoutMutex};
+	// laid out when it's about to show (entering the game), not for the preview
+	if(!dirty || !isVisible())
+		return;
+	dirty = false;
+	layout();
+	view.postDraw();
 }
 
 std::string FloatBar::label(FloatItemId id) const
@@ -90,11 +118,11 @@ std::string FloatBar::label(FloatItemId id) const
 	}
 }
 
-// Text layout makes glyph textures and the quads go in GPU buffers, so this
-// runs on the thread drawing the frame (the emulation thread while a game
-// runs), never on the main thread, which would wait on that thread.
+// Makes glyph textures, GPU buffers and loads the icon atlas: main thread
+// only. Doing it while drawing makes the renderer thread wait on itself.
 void FloatBar::layout()
 {
+	atlas(app()); // loads it here rather than in draw()
 	painter.clear();
 	labels.reset();
 	cells.clear();
@@ -191,7 +219,10 @@ void FloatBar::layout()
 
 void FloatBar::rebuild()
 {
+	// called from the main thread's input handling and actions
+	std::scoped_lock lock{layoutMutex};
 	dirty = true;
+	prepare();
 }
 
 void FloatBar::draw(Gfx::RendererCommands &__restrict__ cmds) const
@@ -199,11 +230,12 @@ void FloatBar::draw(Gfx::RendererCommands &__restrict__ cmds) const
 	if(!isVisible())
 		return;
 	auto &self = const_cast<FloatBar&>(*this);
-	std::scoped_lock lock{self.layoutMutex};
-	if(dirty)
+	// never wait here: the main thread may hold it while waiting on this thread
+	std::unique_lock lock{self.layoutMutex, std::try_to_lock};
+	if(!lock.owns_lock() || dirty)
 	{
-		self.dirty = false;
-		self.layout();
+		self.requestPrepare();
+		return;
 	}
 	if(!painter.size())
 		return;
