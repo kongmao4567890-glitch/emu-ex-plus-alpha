@@ -143,6 +143,8 @@ bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)
 				return true;
 			if(translation_ && translation_->pointerEvent(motionEv))
 				return true;
+			if(app().viewController().emuView.systemInfoPointerEvent(motionEv))
+				return true;
 			return vController->pointerInputEvent(motionEv, videoLayer->contentRect());
 		},
 		[&](const Input::KeyEvent &keyEv)

@@ -85,6 +85,10 @@ struct GameMenuSettings
 	int floatY{400}; // floating button's height, per mille of the screen
 	float floatAlpha{.8f};
 	SysInfoPosition sysInfoPos{SysInfoPosition::topCenter};
+	// where the info strip was dragged to in game, its center in per mille of
+	// the screen, -1 = placed by sysInfoPos
+	int sysInfoX{-1}, sysInfoY{-1};
+	bool sysInfoDragged() const { return sysInfoX >= 0 && sysInfoY >= 0; }
 	uint16_t speedLevels{0b0001110}; // bits of speedLevelValues: 2x, 3x, 4x
 	int rewindLengthSecs{60};
 	bool translateEnabled{};

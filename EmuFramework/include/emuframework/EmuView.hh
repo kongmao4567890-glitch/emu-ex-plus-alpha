@@ -69,6 +69,8 @@ public:
 	void setShowSystemInfo(bool);
 	void updateSystemInfo();
 	void applySystemInfo();
+	// drags the info strip around the screen, on the main thread
+	bool systemInfoPointerEvent(const Input::MotionEvent &);
 	EmuVideoLayer *videoLayer() const { return layer; }
 	auto& system(this auto&& self) { return *self.sysPtr; }
 
@@ -99,6 +101,9 @@ private:
 	std::unique_ptr<GM::Painter> sysInfoBg;
 	std::vector<std::pair<std::string, Gfx::Color>> sysInfoPending;
 	std::mutex sysInfoMutex;
+	WRect sysInfoBox{};
+	WPt sysInfoGrab{}, sysInfoDownPos{};
+	bool sysInfoPressed{}, sysInfoDragging{};
 	SteadyClockTimePoint sysInfoLastTime{};
 	long long sysInfoLastCpuTicks{};
 	int sysInfoFrames{};
@@ -120,6 +125,7 @@ private:
 		}
 	}
 
+	void placeSystemInfo();
 	void updateStatsDisplay();
 	void placeStats();
 };

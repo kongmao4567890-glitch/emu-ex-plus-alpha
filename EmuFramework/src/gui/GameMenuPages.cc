@@ -968,7 +968,8 @@ protected:
 	void buildRows(int &y, int x, int x2) override
 	{
 		auto &settings = app().gameMenu;
-		rowValue(y, x, x2, "显示位置", "", positions[int(settings.sysInfoPos)], [this](const Input::Event &e)
+		rowValue(y, x, x2, "显示位置", "游戏中按住信息栏可随意拖动",
+			settings.sysInfoDragged() ? std::string_view{"自定义（已拖动）"} : positions[int(settings.sysInfoPos)], [this](const Input::Event &e)
 		{
 			std::vector<std::string> names;
 			for(auto p : positions)
@@ -977,6 +978,8 @@ protected:
 				[this](int idx, const Input::Event &)
 				{
 					app().gameMenu.sysInfoPos = SysInfoPosition(idx);
+					app().gameMenu.sysInfoX = app().gameMenu.sysInfoY = -1;
+					app().viewController().emuView.applySystemInfo();
 					rebuild();
 				}), e);
 		});
