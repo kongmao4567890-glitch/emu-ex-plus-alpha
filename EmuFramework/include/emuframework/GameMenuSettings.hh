@@ -57,6 +57,9 @@ struct VCtrlElemPos
 	uint8_t origin{};
 	int16_t x{}, y{};
 	uint8_t state{1};
+	// the editor's 大小, 触控范围, 透明度 and 振动
+	uint8_t sizePct{100}, rangePct{100}, alphaPct{};
+	bool haptic{true};
 	constexpr bool operator==(const VCtrlElemPos &) const = default;
 };
 
@@ -67,6 +70,23 @@ struct VCtrlConfig
 	bool isDefault{};
 	std::vector<VCtrlElemPos> elems; // empty until first saved
 	bool operator==(const VCtrlConfig &) const = default;
+};
+
+// one step of a 连招键
+struct MacroOp
+{
+	enum Action : uint8_t { tap, press, release, wait };
+	Action action{tap};
+	uint16_t key{}; // a system key code
+	constexpr bool operator==(const MacroOp &) const = default;
+};
+
+struct Macro
+{
+	uint8_t interval{2}; // 1 short, 2 middle, 3 long
+	bool advanced{};
+	std::vector<MacroOp> ops;
+	bool operator==(const Macro &) const = default;
 };
 
 struct OrderedItem
@@ -101,6 +121,7 @@ struct GameMenuSettings
 	uint8_t translateBgAlpha{85}; // percent
 	std::vector<VCtrlConfig> vctrlConfigs;
 	std::array<int, 2> activeVCtrlConfig{-1, -1}; // per orientation, -1 = its default
+	std::array<Macro, 4> macros; // 连招键 C1 - C4
 
 	static std::vector<OrderedItem> defaultFloatItems();
 	static std::vector<OrderedItem> defaultSysInfoItems();

@@ -25,6 +25,9 @@
 #include <imagine/gfx/Texture.hh>
 #include <imagine/gfx/Quads.hh>
 #include <imagine/gfx/FanQuads.hh>
+#include <imagine/gfx/GfxText.hh>
+#include <memory>
+#include <string>
 #include <imagine/util/variant.hh>
 #endif
 #ifndef IG_USE_MODULE_STD
@@ -129,6 +132,9 @@ protected:
 	Gfx::Texture mapImg;
 	WRect padBaseArea, padArea;
 	int deadzonePixels{};
+public:
+	float areaScale{1.5f}; // touch area around the pad, as a multiple of its size
+protected:
 	int btnSizePixels{};
 	float alpha{};
 
@@ -380,6 +386,21 @@ public:
 
 using VControllerElementVariant = std::variant<VControllerButtonGroup, VControllerUIButtonGroup, VControllerDPad>;
 
+// what the controls editor sets per element: 大小, 触控范围, 透明度, 振动 and
+// the name shown on added buttons (F1, C1...)
+struct VControllerElementExtras
+{
+	uint8_t sizePct{100}; // 10 - 150
+	uint8_t rangePct{100}; // 100 - 200
+	uint8_t alphaPct{}; // 20 - 100, 0 = the controls' alpha
+	bool haptic{true};
+	bool rangeSet{}; // changed in the editor this run, back to 100 clears the padding too
+	std::string label;
+	std::shared_ptr<Gfx::Text> labelText{};
+
+	bool isDefault() const { return sizePct == 100 && rangePct == 100 && !alphaPct && haptic && label.empty(); }
+};
+
 class VControllerElement : public VControllerElementVariant, public AddVisit
 {
 public:
@@ -388,6 +409,7 @@ public:
 
 	std::array<VControllerLayoutPosition, 2> layoutPos;
 	VControllerState state{VControllerState::SHOWN};
+	VControllerElementExtras extras;
 
 	constexpr auto dPad(this auto&& self) { return std::get_if<VControllerDPad>(&self); }
 	constexpr auto buttonGroup(this auto&& self) { return std::get_if<VControllerButtonGroup>(&self); }
@@ -621,6 +643,7 @@ public:
 	bool updateAutoOnScreenControlVisible();
 	bool readConfig(EmuApp &, MapIO &, unsigned key);
 	void writeConfig(FileIO &) const;
+	void writeElementExtrasConfig(FileIO &) const;
 	void configure(Window &, Gfx::Renderer &, const Gfx::GlyphTextureSet &face);
 	void resetEmulatedDevicePositions();
 	void resetEmulatedDeviceGroups();
@@ -644,6 +667,11 @@ public:
 	WRect layoutBounds() const;
 	void updateSystemKeys(KeyInfo, bool isPushed);
 	void resetHighlightedKeys();
+	// the element's own alpha, or the controls' one
+	float elementAlpha(const VControllerElement &, float alpha) const;
+	bool keyVibrates(KeyInfo) const;
+	void updateLabel(VControllerElement &) const;
+	void drawLabels(Gfx::RendererCommands &__restrict__, bool showHidden) const;
 
 private:
 	ApplicationContext appCtx{};

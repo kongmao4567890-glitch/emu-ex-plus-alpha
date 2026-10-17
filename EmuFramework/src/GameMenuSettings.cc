@@ -159,6 +159,8 @@ static std::string encodeVCtrlConfigs(const std::vector<VCtrlConfig> &configs)
 			if(i)
 				out += '/';
 			out += std::format("{}.{}.{}.{}", int(e.origin), e.x, e.y, int(e.state));
+			if(e.sizePct != 100 || e.rangePct != 100 || e.alphaPct || !e.haptic)
+				out += std::format(".{}.{}.{}.{}", int(e.sizePct), int(e.rangePct), int(e.alphaPct), e.haptic ? 1 : 0);
 		}
 	}
 	return out;
@@ -199,12 +201,65 @@ static std::vector<VCtrlConfig> decodeVCtrlConfigs(std::string_view s)
 				auto v = split(e, '.');
 				if(v.size() < 4)
 					continue;
-				c.elems.push_back({uint8_t(toInt(v[0], 0)), int16_t(toInt(v[1], 0)), int16_t(toInt(v[2], 0)), uint8_t(std::clamp(toInt(v[3], 1), 0, 2))});
+				VCtrlElemPos p{uint8_t(toInt(v[0], 0)), int16_t(toInt(v[1], 0)), int16_t(toInt(v[2], 0)), uint8_t(std::clamp(toInt(v[3], 1), 0, 2))};
+				if(v.size() >= 8)
+				{
+					p.sizePct = std::clamp(toInt(v[4], 100), 10, 150);
+					p.rangePct = std::clamp(toInt(v[5], 100), 100, 200);
+					p.alphaPct = std::clamp(toInt(v[6], 0), 0, 100);
+					p.haptic = toInt(v[7], 1);
+				}
+				c.elems.push_back(p);
 			}
 		}
 		configs.push_back(std::move(c));
 	}
 	return configs;
+}
+
+// "interval,advanced,action.key/action.key..." per 连招键, joined by '|'
+static std::string encodeMacros(const std::array<Macro, 4> &macros)
+{
+	std::string out;
+	for(size_t m = 0; m < macros.size(); m++)
+	{
+		auto &mc = macros[m];
+		if(m)
+			out += '|';
+		out += std::format("{},{},", int(mc.interval), mc.advanced ? 1 : 0);
+		for(size_t i = 0; i < mc.ops.size(); i++)
+		{
+			if(i)
+				out += '/';
+			out += std::format("{}.{}", int(mc.ops[i].action), mc.ops[i].key);
+		}
+	}
+	return out;
+}
+
+static std::array<Macro, 4> decodeMacros(std::string_view s)
+{
+	std::array<Macro, 4> macros;
+	auto entries = split(s, '|');
+	for(size_t m = 0; m < macros.size() && m < entries.size(); m++)
+	{
+		auto fields = split(entries[m], ',');
+		if(fields.size() < 3)
+			continue;
+		auto &mc = macros[m];
+		mc.interval = std::clamp(toInt(fields[0], 2), 1, 3);
+		mc.advanced = toInt(fields[1], 0);
+		if(fields[2].empty())
+			continue;
+		for(auto op : split(fields[2], '/'))
+		{
+			auto v = split(op, '.');
+			if(v.size() < 2)
+				continue;
+			mc.ops.push_back({MacroOp::Action(std::clamp(toInt(v[0], 0), 0, 3)), uint16_t(toInt(v[1], 0))});
+		}
+	}
+	return macros;
 }
 
 std::string GameMenuSettings::serialize() const
@@ -213,8 +268,8 @@ std::string GameMenuSettings::serialize() const
 		encodeItems(floatItems), encodeItems(sysInfoItems), floatY, int(floatAlpha * 100), int(sysInfoPos),
 		speedLevels, rewindLengthSecs, translateEnabled ? 1 : 0, hexEncode(baiduAppId), hexEncode(baiduSecret),
 		int(translateFrom), int(translateLayout), int(translateTextSize), int(translateBgAlpha))
-		+ std::format(";vc={};va={},{};sx={};sy={};fx={}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1],
-			sysInfoX, sysInfoY, floatX);
+		+ std::format(";vc={};va={},{};sx={};sy={};fx={};mc={}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1],
+			sysInfoX, sysInfoY, floatX, encodeMacros(macros));
 }
 
 void GameMenuSettings::parse(std::string_view s)
@@ -247,6 +302,7 @@ void GameMenuSettings::parse(std::string_view s)
 		else if(key == "sx") sysInfoX = std::clamp(toInt(val, -1), -1, 1000);
 		else if(key == "sy") sysInfoY = std::clamp(toInt(val, -1), -1, 1000);
 		else if(key == "vc") vctrlConfigs = decodeVCtrlConfigs(val);
+		else if(key == "mc") macros = decodeMacros(val);
 		else if(key == "va")
 		{
 			auto v = split(val, ',');

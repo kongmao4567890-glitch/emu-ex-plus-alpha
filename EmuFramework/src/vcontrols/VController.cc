@@ -64,7 +64,8 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 		{
 			for(auto &btn : grp.buttons)
 			{
-				auto desc = AppMeta::vControllerAssetDesc(btn.key);
+				// the editor's named buttons (F1, C1...) show their name on a plain button
+				auto desc = AppMeta::vControllerAssetDesc(e.extras.label.size() ? KeyInfo{KeyCode(0xFF)} : btn.key);
 				btn.setImage(app.asset(desc), desc.aspectRatio.y);
 			}
 			grp.setTask(task);
@@ -106,19 +107,47 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 	});
 }
 
+void VController::updateLabel(VControllerElement &elem) const
+{
+	auto &ex = elem.extras;
+	if(ex.label.empty() || !facePtr || !renderer_)
+	{
+		ex.labelText.reset();
+		return;
+	}
+	if(!ex.labelText)
+		ex.labelText = std::make_shared<Gfx::Text>(renderer_->mainTask, const_cast<Gfx::GlyphTextureSet*>(facePtr));
+	ex.labelText->resetString(ex.label);
+	ex.labelText->compile();
+	ex.labelText->makeGlyphs();
+}
+
 void VController::updateTextures()
 {
-	for(auto &e : gpElements) { updateTexture(app(), e, renderer().mainTask, fanQuadIdxs); }
+	for(auto &e : gpElements) { updateTexture(app(), e, renderer().mainTask, fanQuadIdxs); updateLabel(e); }
 	for(auto &e : uiElements) { updateTexture(app(), e, renderer().mainTask, fanQuadIdxs); }
 }
 
 static void setSize(VControllerElement &elem, int sizePx, Gfx::Renderer &r)
 {
 	assume(sizePx);
+	auto &ex = elem.extras;
+	if(ex.sizePct != 100)
+		sizePx = std::max(4, sizePx * ex.sizePct / 100);
 	elem.visit(overloaded
 	{
-		[&](VControllerDPad &dpad){ dpad.setSize(r, makeEvenRoundedUp(int(sizePx * 2.5f))); },
-		[&](VControllerButtonGroup &grp){ grp.setButtonSize(sizePx); },
+		[&](VControllerDPad &dpad)
+		{
+			dpad.areaScale = 1.5f * ex.rangePct / 100.f;
+			dpad.setSize(r, makeEvenRoundedUp(int(sizePx * 2.5f)));
+		},
+		[&](VControllerButtonGroup &grp)
+		{
+			// the editor's 触控范围 is the buttons' padding
+			if(ex.rangePct != 100 || ex.rangeSet)
+				grp.layout.xPadding = grp.layout.yPadding = int8_t(std::clamp((ex.rangePct - 100) / 2, 0, 50));
+			grp.setButtonSize(sizePx);
+		},
 		[&](VControllerUIButtonGroup &grp){ grp.setButtonSize(sizePx); },
 	});
 }
@@ -306,7 +335,7 @@ bool VController::pointerInputEvent(const Input::MotionEvent &e, WindowRect game
 				{
 					//log.info("pushing {}", vBtn[0]);
 					app.handleSystemKeyInput(vBtn, Input::Action::PUSHED);
-					if(vibrateOnTouchInput())
+					if(vibrateOnTouchInput() && keyVibrates(vBtn))
 					{
 						app.vibrationManager.vibrate(Milliseconds{32});
 					}
@@ -380,6 +409,7 @@ void VController::draw(Gfx::RendererCommands &__restrict__ cmds, bool showHidden
 			{
 				e.drawButtons(cmds, showHidden);
 			}
+			drawLabels(cmds, showHidden);
 		}
 	}
 	if(uiElements.size())
@@ -495,10 +525,50 @@ void VController::applySavedButtonAlpha()
 	applyButtonAlpha(alphaF);
 }
 
+float VController::elementAlpha(const VControllerElement &e, float alpha) const
+{
+	return e.extras.alphaPct ? std::min(alpha * 4.f, e.extras.alphaPct / 100.f) : alpha;
+}
+
 void VController::applyButtonAlpha(float alpha)
 {
-	for(auto &e : gpElements) { e.setAlpha(alpha); }
-	for(auto &e : uiElements) { e.setAlpha(alpha); }
+	for(auto &e : gpElements) { e.setAlpha(elementAlpha(e, alpha)); }
+	for(auto &e : uiElements) { e.setAlpha(elementAlpha(e, alpha)); }
+}
+
+bool VController::keyVibrates(KeyInfo key) const
+{
+	for(const auto &e : gpElements)
+	{
+		if(e.extras.haptic)
+			continue;
+		bool hasKey = e.visit(overloaded
+		{
+			[&](const VControllerDPad &dpad) { return std::ranges::contains(dpad.config.keys, key); },
+			[&](const VControllerButtonGroup &grp) { return std::ranges::any_of(grp.buttons, [&](auto &b){ return b.key == key; }); },
+			[](auto &) { return false; }
+		});
+		if(hasKey)
+			return false;
+	}
+	return true;
+}
+
+void VController::drawLabels(Gfx::RendererCommands &__restrict__ cmds, bool showHidden) const
+{
+	bool drew{};
+	for(const auto &e : gpElements)
+	{
+		if(!e.extras.labelText || !VControllerElement::shouldDraw(e.state, showHidden))
+			continue;
+		if(!drew)
+			cmds.basicEffect().enableAlphaTexture(cmds);
+		auto b = e.bounds();
+		e.extras.labelText->draw(cmds, b.center(), C2DO, Gfx::Color{1.f, 1.f, 1.f, elementAlpha(e, alphaF)});
+		drew = true;
+	}
+	if(drew)
+		cmds.basicEffect().setModelView(cmds, Gfx::Mat4::ident());
 }
 
 void VController::setWindow(const Window &win_)
@@ -701,6 +771,28 @@ bool VController::readConfig(EmuApp &app, MapIO &io, unsigned key)
 			}
 			return true;
 		}
+		case CFGKEY_VCONTROLLER_ELEMENT_EXTRAS:
+		{
+			// written after both element lists, so they're in place
+			for(auto *elems : {&gpElements, &uiElements})
+			{
+				auto count = io.get<uint8_t>();
+				for(size_t i = 0; i < count; i++)
+				{
+					VControllerElementExtras ex;
+					ex.sizePct = std::clamp<int>(io.get<uint8_t>(), 10, 150);
+					ex.rangePct = std::clamp<int>(io.get<uint8_t>(), 100, 200);
+					ex.alphaPct = std::min<int>(io.get<uint8_t>(), 100);
+					ex.haptic = io.get<uint8_t>();
+					auto labelLen = io.get<uint8_t>();
+					for(size_t c = 0; c < labelLen; c++)
+						ex.label += char(io.get<uint8_t>());
+					if(i < elems->size())
+						(*elems)[i].extras = std::move(ex);
+				}
+			}
+			return true;
+		}
 		case CFGKEY_VCONTROLLER_UI_BUTTONS_V2:
 		{
 			uiElements.clear();
@@ -805,6 +897,37 @@ void VController::writeUIButtonsConfig(FileIO &io) const
 	for(const auto &e : uiElements) { writeToConfig(e, io); }
 }
 
+void VController::writeElementExtrasConfig(FileIO &io) const
+{
+	auto anyExtras = [](auto &elems) { return std::ranges::any_of(elems, [](auto &e){ return !e.extras.isDefault(); }); };
+	if(!anyExtras(gpElements) && !anyExtras(uiElements))
+		return;
+	size_t bytes = 2 + 2;
+	for(auto *elems : {&gpElements, &uiElements})
+	{
+		for(auto &e : *elems | std::views::take(255))
+			bytes += 5 + std::min<size_t>(e.extras.label.size(), 32);
+	}
+	io.put(uint16_t(bytes));
+	io.put(uint16_t(CFGKEY_VCONTROLLER_ELEMENT_EXTRAS));
+	for(auto *elems : {&gpElements, &uiElements})
+	{
+		io.put(uint8_t(std::min(elems->size(), 255zu)));
+		for(auto &e : *elems | std::views::take(255))
+		{
+			auto &ex = e.extras;
+			io.put(ex.sizePct);
+			io.put(ex.rangePct);
+			io.put(ex.alphaPct);
+			io.put(uint8_t(ex.haptic));
+			auto label = std::string_view{ex.label}.substr(0, 32);
+			io.put(uint8_t(label.size()));
+			for(auto c : label)
+				io.put(uint8_t(c));
+		}
+	}
+}
+
 void VController::writeConfig(FileIO &io) const
 {
 	if(buttonAlpha() != defaultAlpha)
@@ -822,6 +945,7 @@ void VController::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_VCONTROLLER_HIGHLIGHT_PUSHED_BUTTONS, highlightPushedButtons, true);
 	writeDeviceButtonsConfig(io);
 	writeUIButtonsConfig(io);
+	writeElementExtrasConfig(io);
 }
 
 void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::GlyphTextureSet &face)
@@ -859,6 +983,7 @@ void VController::configure(Window &win, Gfx::Renderer &renderer, const Gfx::Gly
 			if(e.dPad()) e.dPad()->updateBoundingAreaGfx(renderer);
 		};
 	}
+	applyButtonAlpha(alphaF); // per element ones from the editor
 	setInputPlayer(0);
 }
 
@@ -1057,6 +1182,7 @@ void VController::update(VControllerElement &elem) const
 	if(!hasWindow())
 		return;
 	updateTexture(app(), elem, renderer_->mainTask, fanQuadIdxs);
+	updateLabel(elem);
 	setSize(elem, elem.uiButtonGroup() ? uiButtonPixelSize() : emulatedDeviceButtonPixelSize(), *renderer_);
 	elem.updateMeasurements(window());
 	elem.visit(overloaded

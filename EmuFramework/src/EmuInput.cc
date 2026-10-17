@@ -212,12 +212,26 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 			viewController.pushAndShowModal(resetAlertView(app.attachParams(), app), srcEvent, false);
 		}
 		break;
+		case macro1:
+		case macro2:
+		case macro3:
+		case macro4:
+			if(isPushed)
+				runMacro(app, int(action.code) - int(macro1));
+			return true;
 	}
 	return false;
 }
 
 void InputManager::handleSystemKeyInput(EmuApp& app, KeyInfo keyInfo, Input::Action act, uint32_t metaState, SystemKeyInputFlags flags)
 {
+	if(keyInfo.flags.appCode) // an on-screen 连招键
+	{
+		auto code = AppKeyCode(keyInfo.codes[0]);
+		if(code >= AppKeyCode::macro1 && code <= AppKeyCode::macro4 && act == Input::Action::PUSHED)
+			runMacro(app, int(code) - int(AppKeyCode::macro1));
+		return;
+	}
 	if(flags.allowTurboModifier && turboModifierActive && std::ranges::all_of(keyInfo.codes, AppMeta::allowsTurboModifier))
 		keyInfo.flags.turbo = 1;
 	if(keyInfo.flags.toggle)
@@ -587,6 +601,81 @@ std::string InputManager::toString(KeyCode c, KeyFlags flags) const
 	return std::string{AppMeta::systemKeyCodeToString(c)};
 }
 
+// 连招键: in the simple mode each key is tapped (held for the interval's
+// press time) with the interval's gap between them, the advanced mode has
+// explicit presses, releases and waits
+void InputManager::runMacro(EmuApp &app, int slot)
+{
+	if(slot < 0 || slot >= int(app.gameMenu.macros.size()))
+		return;
+	auto &macro = app.gameMenu.macros[slot];
+	if(macro.ops.empty())
+		return;
+	stopMacro();
+	macroApp = &app;
+	static constexpr std::array<int, 3> holdMs{25, 50, 100}, gapMs{100, 300, 1000};
+	int idx = std::clamp(int(macro.interval), 1, 3) - 1;
+	Milliseconds hold{holdMs[idx]}, gap{gapMs[idx]};
+	for(size_t i = 0; i < macro.ops.size(); i++)
+	{
+		auto &op = macro.ops[i];
+		bool last = i + 1 == macro.ops.size();
+		switch(op.action)
+		{
+			case MacroOp::tap:
+				macroSteps.push_back({KeyCode(op.key), true, hold});
+				macroSteps.push_back({KeyCode(op.key), false, last ? Milliseconds{} : gap});
+				break;
+			case MacroOp::press: macroSteps.push_back({KeyCode(op.key), true, {}}); break;
+			case MacroOp::release: macroSteps.push_back({KeyCode(op.key), false, {}}); break;
+			case MacroOp::wait:
+				if(!last)
+					macroSteps.push_back({0, false, gap});
+				break;
+		}
+	}
+	stepMacro();
+}
+
+void InputManager::stopMacro()
+{
+	macroTimer.cancel();
+	if(macroApp)
+	{
+		for(auto key : macroHeld)
+			handleSystemKeyInput(*macroApp, KeyInfo{key}, Input::Action::RELEASED);
+	}
+	macroHeld.clear();
+	macroSteps.clear();
+	macroNext = 0;
+}
+
+bool InputManager::stepMacro()
+{
+	if(!macroApp)
+		return false;
+	while(macroNext < macroSteps.size())
+	{
+		auto step = macroSteps[macroNext++];
+		if(step.key)
+		{
+			handleSystemKeyInput(*macroApp, KeyInfo{step.key}, step.press ? Input::Action::PUSHED : Input::Action::RELEASED);
+			if(step.press)
+				macroHeld.push_back(step.key);
+			else
+				std::erase(macroHeld, step.key);
+		}
+		if(step.wait.count())
+		{
+			macroTimer.runIn(step.wait);
+			return false;
+		}
+	}
+	macroSteps.clear();
+	macroNext = 0;
+	return false;
+}
+
 void InputManager::updateKeyboardMapping()
 {
 	vController.updateKeyboardMapping();
@@ -695,6 +784,10 @@ std::string_view toString(AppKeyCode code)
 		case AppKeyCode::softReset: return "软重置";
 		case AppKeyCode::hardReset: return "硬重置";
 		case AppKeyCode::resetMenu: return "打开重置菜单";
+		case AppKeyCode::macro1: return "C1";
+		case AppKeyCode::macro2: return "C2";
+		case AppKeyCode::macro3: return "C3";
+		case AppKeyCode::macro4: return "C4";
 	};
 	return "";
 }
