@@ -1115,7 +1115,8 @@ std::string EmuApp::defaultStateSlotName(int slot) const
 
 EmuApp::StateSlotInfo EmuApp::stateSlotInfo(int slot) const
 {
-	StateSlotInfo info{.name = defaultStateSlotName(slot)};
+	StateSlotInfo info;
+	info.name = defaultStateSlotName(slot);
 	auto buff = FileUtils::bufferFromUri(appContext(), stateThumbnailPath(slot), {.test = true});
 	auto data = buff.span();
 	auto u16 = [&](size_t offset) { return uint16_t(data[offset] | (data[offset + 1] << 8)); };
