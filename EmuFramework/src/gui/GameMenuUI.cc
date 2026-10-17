@@ -246,7 +246,10 @@ CanvasView::~CanvasView() = default;
 
 void CanvasView::place()
 {
-	fullRect = viewRect();
+	// ScrollView's view rect is narrowed to the scrolling area after a build,
+	// so a place() without a new rect from the parent keeps the whole page
+	if(viewRect() != appliedScrollRect || fullRect.xSize() <= 0)
+		fullRect = viewRect();
 	rebuild();
 }
 
@@ -311,6 +314,7 @@ void CanvasView::finishBuild()
 	}
 	// the scroll gesture area is the view rect as far as ScrollView knows
 	View::setViewRect(scrollRect, displayRect());
+	appliedScrollRect = scrollRect;
 	setContentSize({scrollRect.xSize(), std::max(contentHeight, 1)});
 	if(scrollOffset() > std::max(0, contentHeight - scrollRect.ySize()))
 		setScrollOffset(std::max(0, contentHeight - scrollRect.ySize()));
@@ -422,7 +426,7 @@ void CanvasView::moveFocus(int dx, int dy)
 	long bestScore = std::numeric_limits<long>::max();
 	for(auto &&[i, t] : enumerate(targets))
 	{
-		if(int(i) == focus)
+		if(int(i) == focus || !t.focusable)
 			continue;
 		auto r = screenRect(t);
 		auto c = r.center();
@@ -480,7 +484,7 @@ bool CanvasView::inputEvent(const Input::Event &e, ViewInputEventParams)
 			focus = 0;
 			for(auto &&[i, t] : enumerate(targets))
 			{
-				if(!t.scroll || t.rect.y2 - scrollOffset() > scrollRect.y)
+				if(t.focusable && (!t.scroll || t.rect.y2 - scrollOffset() > scrollRect.y))
 				{
 					focus = i;
 					break;
@@ -679,6 +683,13 @@ void DialogView::build()
 {
 	auto r = fullRect;
 	fixedBg.rect(r, rgb(0, .55f));
+	// a tap outside the box closes it
+	addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+		{
+			if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+				return;
+			dismiss();
+		}, .focusOutline = false, .focusable = false});
 	int w = std::min(r.xSize() - m.px(30), m.px(520));
 	int pad = m.px(22);
 	int innerW = w - pad * 2;
@@ -717,10 +728,8 @@ void DialogView::build()
 		y += btnH + gap;
 	}
 	scrollRect = boxRect;
-	if(!keyNav)
-		return;
-	if(focus < 0)
-		focus = 0;
+	if(keyNav && focus <= 0 && targets.size() > 1)
+		focus = 1;
 }
 
 bool DialogView::keyEvent(const Input::KeyEvent &key, const Input::Event &)
@@ -743,6 +752,13 @@ void ChoiceView::build()
 {
 	auto r = fullRect;
 	fixedBg.rect(r, rgb(0, .55f));
+	// a tap outside the box closes it
+	addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+		{
+			if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+				return;
+			dismiss();
+		}, .focusOutline = false, .focusable = false});
 	int w = std::min(r.xSize() - m.px(30), m.px(520));
 	int pad = m.px(22);
 	int titleH = lineHeight(Font::bold);
@@ -784,7 +800,7 @@ void ChoiceView::build()
 		if(selTop + rowH > scrollRect.ySize())
 			setScrollOffset(std::min(selTop - scrollRect.ySize() / 2, std::max(0, listH - scrollRect.ySize())));
 		if(keyNav)
-			focus = selected;
+			focus = selected + 1; // after the backdrop
 	}
 }
 
@@ -813,6 +829,13 @@ void MultiChoiceView::build()
 {
 	auto r = fullRect;
 	fixedBg.rect(r, rgb(0, .55f));
+	// a tap outside the box closes it
+	addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+		{
+			if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+				return;
+			dismiss();
+		}, .focusOutline = false, .focusable = false});
 	int w = std::min(r.xSize() - m.px(30), m.px(520));
 	int pad = m.px(22);
 	int titleH = lineHeight(Font::bold);

@@ -199,6 +199,7 @@ struct Target
 	// left/right on a focused target (sliders, switches)
 	std::function<void(int dir)> onAdjust{};
 	bool focusOutline{true};
+	bool focusable{true}; // keys skip it (e.g. the backdrop of a dialog)
 };
 
 // Base of the menu's pages: an immediate-mode canvas rebuilt whenever its
@@ -230,6 +231,7 @@ protected:
 	Metrics m;
 	Faces fonts;
 	WRect fullRect{};
+	WRect appliedScrollRect{};
 	Painter fixedBg, scrollBg, scrollFg, fixedFg;
 	Labels labels;
 	std::vector<Image> images;

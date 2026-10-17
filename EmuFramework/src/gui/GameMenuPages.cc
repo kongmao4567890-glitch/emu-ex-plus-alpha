@@ -259,10 +259,20 @@ protected:
 	{
 		int sw = switchWidth(), sh = switchHeight();
 		int top = y + rowPadV();
-		int h = std::max(titleBlock(top, x, x2 - sw - m.px(15), title, summary), sh);
+		int h;
+		if(summary.empty())
+		{
+			// centered with the switch, long names (cheats) wrap to a second line
+			auto &l = text(title, {{x, top}, {x2 - sw - m.px(15), top + 1}}, Colors::text, LC2DO, Font::bold, true, 2);
+			h = std::max({lineHeight(Font::bold), l.text.height(), sh});
+			l.rect.y2 = top + h;
+		}
+		else
+		{
+			h = std::max(titleBlock(top, x, x2 - sw - m.px(15), title, summary), sh);
+		}
 		WRect row{{x - m.px(8), y}, {x2 + m.px(8), top + h + rowPadV()}};
 		int cy = top + h / 2;
-		// keep the title vertically centered with the switch when it's one line
 		switchWidget({{x2 - sw, cy - sh / 2}, {x2, cy + sh / 2}}, on, onText, offText);
 		y = row.y2;
 		return addTarget({.rect = row, .radius = m.px(8),
