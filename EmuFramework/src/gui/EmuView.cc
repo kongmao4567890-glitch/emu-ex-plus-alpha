@@ -16,6 +16,8 @@
 #include <emuframework/EmuView.hh>
 #include <emuframework/EmuApp.hh>
 #include "GameMenuUI.hh"
+#include <emuframework/EmuViewController.hh>
+#include <emuframework/GameMenuView.hh>
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuAudio.hh>
 #include <emuframework/EmuVideoLayer.hh>
@@ -413,7 +415,7 @@ void EmuView::placeSystemInfo()
 	postDraw();
 }
 
-bool EmuView::systemInfoPointerEvent(const Input::MotionEvent &e)
+bool EmuView::systemInfoPointerEvent(const Input::MotionEvent &e, const Input::Event &event)
 {
 	auto pos = e.pos();
 	if(e.pushed())
@@ -444,8 +446,11 @@ bool EmuView::systemInfoPointerEvent(const Input::MotionEvent &e)
 	}
 	if(e.isOff())
 	{
+		bool tapped = !sysInfoDragging && !e.canceled();
 		sysInfoPressed = false;
 		sysInfoDragging = false;
+		if(tapped)
+			appContext().applicationAs<EmuApp>().viewController().showGameMenu(GameMenuTab::General, event, GameMenuPage::systemInfo);
 	}
 	return true;
 }

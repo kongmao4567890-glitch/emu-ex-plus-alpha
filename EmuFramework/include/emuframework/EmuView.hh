@@ -69,8 +69,8 @@ public:
 	void setShowSystemInfo(bool);
 	void updateSystemInfo();
 	void applySystemInfo();
-	// drags the info strip around the screen, on the main thread
-	bool systemInfoPointerEvent(const Input::MotionEvent &);
+	// drags the info strip around the screen, a tap opens its settings, on the main thread
+	bool systemInfoPointerEvent(const Input::MotionEvent &, const Input::Event &);
 	EmuVideoLayer *videoLayer() const { return layer; }
 	auto& system(this auto&& self) { return *self.sysPtr; }
 
