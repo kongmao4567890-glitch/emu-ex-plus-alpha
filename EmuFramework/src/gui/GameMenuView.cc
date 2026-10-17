@@ -575,17 +575,17 @@ private:
 
 	void run(int entryIdx, Action action, const Input::Event &e)
 	{
-		auto &app = this->app();
+		auto &emuApp = this->app();
 		if(action == Action::NewSave)
 		{
 			int slot = freeSlot();
 			if(slot < 0)
 			{
-				app.postErrorMessage("存档位已满（最多 10 个），请覆盖或删除旧存档");
+				emuApp.postErrorMessage("存档位已满（最多 10 个），请覆盖或删除旧存档");
 				return;
 			}
-			if(app.saveStateWithSlot(slot, false))
-				app.postMessage(std::format("已保存「{}」", app.defaultStateSlotName(slot)));
+			if(emuApp.saveStateWithSlot(slot, false))
+				emuApp.postMessage(std::format("已保存「{}」", emuApp.defaultStateSlotName(slot)));
 			reload();
 			return;
 		}
@@ -597,9 +597,9 @@ private:
 		{
 			case Action::Load:
 			{
-				bool ok = slot >= 0 ? app.loadStateWithSlot(slot) : app.autosaveManager.load(AutosaveActionSource::Manual);
+				bool ok = slot >= 0 ? emuApp.loadStateWithSlot(slot) : emuApp.autosaveManager.load(AutosaveActionSource::Manual);
 				if(ok)
-					app.showEmulation();
+					emuApp.showEmulation();
 				return;
 			}
 			case Action::Overwrite:
