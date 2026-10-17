@@ -18,6 +18,8 @@
 #include <emuframework/EmuAppHelper.hh>
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/View.hh>
+#include <imagine/gfx/GfxText.hh>
+#include <imagine/gfx/Quads.hh>
 #endif
 
 namespace EmuEx
@@ -41,6 +43,10 @@ public:
 	void resetInput();
 	bool toggleAltSpeedMode(AltSpeedMode);
 	bool setAltSpeedMode(AltSpeedMode, bool on);
+	// fast forward switched on from a menu: it stays on across menu visits
+	// (resetInput() clears the ordinary toggle) until switched off
+	bool toggleFastForwardLatch();
+	bool fastForwardLatched() const { return fastForwardLatch; }
 	VController *activeVController() const { return vController; }
 	void setSystemGestureExclusion(bool on);
 	int uiElementHeight() const;
@@ -49,6 +55,15 @@ private:
 	VController *vController{};
 	EmuVideoLayer *videoLayer{};
 	bool speedToggleActive{};
+	bool fastForwardLatch{};
+	// floating button that opens the quick menu
+	Gfx::Text floatBtnText;
+	Gfx::IColQuads floatBtnQuads;
+	WRect floatBtnRect{};
+	bool floatBtnPressed{};
+
+	bool floatButtonVisible() const;
+	void placeFloatButton();
 
 	void updateRunSpeed(AltSpeedMode);
 };

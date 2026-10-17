@@ -41,6 +41,17 @@ public:
 	void clear();
 	bool reset();
 	void rewindState(EmuApp &);
+	// states that can be rewound to right now
+	size_t availableStates() const
+	{
+		size_t count{};
+		for(size_t i = 0; i < maxStates && i < stateEntries.size(); i++)
+		{
+			if(stateEntries[i].size)
+				count++;
+		}
+		return count;
+	}
 	void startTimer();
 	void pauseTimer();
 	void resetTimer();

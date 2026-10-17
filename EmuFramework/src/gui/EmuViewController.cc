@@ -239,7 +239,9 @@ void EmuViewController::placeEmuViews()
 	// The preview strip only exists under the game list. While the game itself
 	// is showing, a stale preview flag would keep laying it out in the strip --
 	// after a rotation that is the old portrait-width rect, pinned to one side.
-	if(previewMode_ && !showingEmulation && previewDisplayRect_.xSize() > 0)
+	// ...and the game menus show the paused game full size behind them
+	bool gameMenuOpen = viewStack.viewIdx(gameMenuViewName) >= 0 || viewStack.viewIdx(quickMenuViewName) >= 0;
+	if(previewMode_ && !showingEmulation && previewDisplayRect_.xSize() > 0 && !gameMenuOpen)
 	{
 		emuView.setViewRect(previewDisplayRect_, previewDisplayRect_);
 	}
@@ -435,13 +437,28 @@ void EmuViewController::setShowNavViewBackButton(bool show)
 	viewStack.setShowNavViewBackButton(show);
 }
 
-void EmuViewController::showSystemActionsView(ViewAttachParams attach, const Input::Event &e)
+void EmuViewController::showSystemActionsView(ViewAttachParams, const Input::Event &e)
 {
-	app().showUI();
-	if(!viewStack.contains(systemActionsViewName))
+	// the in-game menu is the tabbed game menu now; the system's own actions
+	// (SystemActionsView) open from its 「模拟器设置」
+	showGameMenu({}, e);
+}
+
+void EmuViewController::showGameMenu(std::optional<GameMenuTab> tab, const Input::Event &e)
+{
+	app().showUI(false);
+	if(int idx = viewStack.viewIdx(gameMenuViewName); idx >= 0)
 	{
-		viewStack.pushAndShow(app().makeView(attach, EmuApp::ViewID::SYSTEM_ACTIONS), e);
+		viewStack.popTo(idx);
 	}
+	else
+	{
+		viewStack.pushAndShow(std::make_unique<GameMenuView>(viewStack.top().attachParams(),
+			tab.value_or(GameMenuTab::General)), e, false, false);
+	}
+	if(tab)
+		static_cast<GameMenuView&>(viewStack.top()).selectTab(*tab, e);
+	placeEmuViews();
 }
 
 // Leaves the game (paused, still loaded) for the game list, which keeps
@@ -476,12 +493,16 @@ void EmuViewController::onSystemCreated()
 void EmuViewController::onSystemClosed()
 {
 	viewStack.navView()->showRightBtn(false);
-	if(int idx = viewStack.viewIdx(systemActionsViewName);
-		idx > 0)
+	// pop to the menu below the lowest game menu
+	int lowest = -1;
+	for(int idx : {viewStack.viewIdx(systemActionsViewName), viewStack.viewIdx(gameMenuViewName),
+		viewStack.viewIdx(quickMenuViewName)})
 	{
-		// pop to menu below System Actions
-		viewStack.popTo(idx - 1);
+		if(idx > 0 && (lowest < 0 || idx < lowest))
+			lowest = idx;
 	}
+	if(lowest > 0)
+		viewStack.popTo(lowest - 1);
 }
 
 MainMenuView &EmuViewController::mainMenu()

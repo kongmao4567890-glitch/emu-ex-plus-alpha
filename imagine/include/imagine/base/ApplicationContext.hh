@@ -215,6 +215,15 @@ public:
 	bool hasSustainedPerformanceMode() const;
 	void setSustainedPerformanceMode(bool on);
 
+	// Battery charge (0-100, -1 if unknown) and temperature in degrees C
+	// (0 if unknown). Callable from any thread.
+	struct BatteryInfo
+	{
+		int level{-1};
+		float temperatureC{};
+	};
+	BatteryInfo batteryInfo() const;
+
 	// Permissions
 	bool usesPermission(Permission p) const;
 	bool permissionIsRestricted(Permission p) const;

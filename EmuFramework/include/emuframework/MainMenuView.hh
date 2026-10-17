@@ -24,6 +24,7 @@
 #endif
 #ifndef IG_USE_MODULE_STD
 #include <array>
+#include <memory>
 #endif
 
 namespace EmuEx
@@ -61,5 +62,8 @@ protected:
 	TextMenuItem exitApp;
 	StaticArrayList<MenuItem*, STANDARD_ITEMS + MAX_SYSTEM_ITEMS> item;
 };
+
+// 「选项」: the option categories (video, audio, system ...)
+std::unique_ptr<View> makeOptionCategoryView(ViewAttachParams);
 
 }

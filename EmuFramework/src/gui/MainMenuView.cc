@@ -38,6 +38,11 @@ protected:
 	TextMenuItem subConfig[8];
 };
 
+std::unique_ptr<View> makeOptionCategoryView(ViewAttachParams attach)
+{
+	return std::make_unique<OptionCategoryView>(attach);
+}
+
 static void onScanStatus(EmuApp &app, BluetoothScanState status, int arg);
 
 template <class ViewT>
@@ -74,7 +79,7 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 		{
 			if(!system().hasContent())
 				return;
-			pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::SYSTEM_ACTIONS), e);
+			app().viewController().showGameMenu({}, e);
 		}
 	},
 	recentGames

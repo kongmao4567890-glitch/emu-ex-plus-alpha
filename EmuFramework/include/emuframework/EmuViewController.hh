@@ -18,6 +18,8 @@
 #include <emuframework/EmuInputView.hh>
 #include <emuframework/EmuView.hh>
 #include <emuframework/EmuAppHelper.hh>
+#include <emuframework/GameMenuView.hh>
+#include <optional>
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/ViewStack.hh>
 #include <imagine/gui/ToastView.hh>
@@ -95,6 +97,8 @@ public:
 	void setShowNavViewBackButton(bool show);
 	void showSystemActionsView(ViewAttachParams, const Input::Event &);
 	void showGameList(const Input::Event &);
+	// the tabbed in-game menu; with no tab given it opens on the one last shown
+	void showGameMenu(std::optional<GameMenuTab>, const Input::Event &);
 	void onInputDevicesChanged();
 	void onSystemCreated();
 	void onSystemClosed();

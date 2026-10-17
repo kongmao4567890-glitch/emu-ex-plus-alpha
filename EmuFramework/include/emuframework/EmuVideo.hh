@@ -21,6 +21,10 @@
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gfx/PixmapBufferTexture.hh>
 #endif
+#ifndef IG_USE_MODULE_STD
+#include <mutex>
+#include <vector>
+#endif
 
 namespace EmuEx
 {
@@ -44,9 +48,20 @@ protected:
 	Gfx::LockedTextureBuffer texBuff;
 };
 
+// A small RGB565 copy of a frame, for save state thumbnails
+struct VideoThumbnail
+{
+	int w{}, h{};
+	std::vector<uint16_t> pixels;
+
+	explicit operator bool() const { return w && h; }
+	PixmapView pixmap() const { return {{{w, h}, PixelFmtRGB565}, pixels.data()}; }
+};
+
 class EmuVideo : public EmuAppHelper
 {
 public:
+	static constexpr int thumbnailMaxSize = 160;
 	constexpr EmuVideo() = default;
 	void setRendererTask(Gfx::RendererTask&);
 	bool hasRendererTask() const;
@@ -77,6 +92,8 @@ public:
 	PixelFormat internalRenderPixelFormat() const;
 	static Gfx::TextureSamplerConfig samplerConfigForLinearFilter(bool useLinearFilter);
 	static MutablePixmapView takeInterlacedFields(MutablePixmapView, bool isOddField);
+	// the latest finished frame, scaled down
+	VideoThumbnail lastFrameThumbnail() const;
 
 protected:
 	Gfx::RendererTask* rTask{};
@@ -87,7 +104,11 @@ protected:
 	Gfx::ColorSpace colSpace{Gfx::ColorSpace::LINEAR};
 	bool useLinearFilter{true};
 
+	mutable std::mutex thumbMutex;
+	VideoThumbnail thumb;
+
 	void doScreenshot(EmuSystemTaskContext, PixmapView);
+	void captureThumbnail(PixmapView);
 	void postFrameFinished(EmuSystemTaskContext);
 	Gfx::TextureSamplerConfig samplerConfig() const { return samplerConfigForLinearFilter(useLinearFilter); }
 
