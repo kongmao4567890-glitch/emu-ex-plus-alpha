@@ -55,6 +55,12 @@ void EmuApp::applyFontSize(Window &win)
 	log.info("setting up font with pixel height:{}", settings.pixelHeight());
 	viewManager.defaultFace.setFontSettings(renderer, settings);
 	viewManager.defaultBoldFace.setFontSettings(renderer, settings);
+	menuSmallFace.setFontSettings(renderer, smallFontSettings(win));
+}
+
+Data::FontSettings EmuApp::smallFontSettings(Window &win) const
+{
+	return {std::max(1, fontSettings(win).pixelHeight() * 5 / 6)};
 }
 
 Data::FontSettings EmuApp::fontSettings(Window &win) const

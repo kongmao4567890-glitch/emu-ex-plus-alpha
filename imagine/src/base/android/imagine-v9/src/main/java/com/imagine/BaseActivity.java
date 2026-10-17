@@ -77,6 +77,7 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		int jsAxisBits, int vendorProductId, boolean isPowerButton);
 	static native void uriPicked(long nativeUserData, String uri, String name);
 	static native boolean uriFileListed(long nativeUserData, String uri, String name, boolean isDir);
+	static native void pictureTranslated(long nativeUserData, String error, String[] src, String[] dst, int[] rects);
 	private static final int commonUILayoutFlags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
 		| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
 	private Display defaultDpy;
@@ -579,6 +580,123 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		return getApplicationInfo().nativeLibraryDir;
 	}
 	
+	private static String md5Hex(byte[] data) throws java.security.NoSuchAlgorithmException
+	{
+		byte[] digest = java.security.MessageDigest.getInstance("MD5").digest(data);
+		StringBuilder sb = new StringBuilder();
+		for(byte b : digest)
+			sb.append(String.format("%02x", b & 0xff));
+		return sb.toString();
+	}
+
+	private static String baiduErrorMessage(String code, String msg)
+	{
+		switch(code)
+		{
+			case "52001": return "请求超时，请重试";
+			case "52002": return "翻译服务出错，请重试";
+			case "52003": return "APP ID 或密钥错误（未授权用户）";
+			case "54000": return "缺少必填参数，请检查 APP ID 和密钥";
+			case "54001": return "签名错误，请检查密钥";
+			case "54003": return "访问频率受限，请稍后再试";
+			case "54004": return "账户余额不足";
+			case "54005": return "请求过于频繁，请稍后再试";
+			case "58000": return "客户端 IP 非法";
+			case "58001": return "不支持该语言";
+			case "58002": return "服务已关闭，请在百度翻译开放平台开通图片翻译";
+			case "69001": return "上传的图片为空";
+			case "69002": return "图片过大";
+			case "69003": case "69004": return "未识别到文字";
+			case "69005": return "图片格式不支持";
+			case "69006": return "图片尺寸不符合要求";
+			default: return "翻译失败（错误码 " + code + (msg != null && !msg.isEmpty() ? "：" + msg : "") + "）";
+		}
+	}
+
+	// Game translator: Baidu picture translation of the given 0xAARRGGBB
+	// pixels, run on its own thread, answered through pictureTranslated()
+	void translatePicture(final long nativeUserData, final int[] pixels, final int width, final int height,
+		final String appId, final String secret, final String from, final String to)
+	{
+		new Thread(new Runnable() { public void run()
+		{
+			String error = null;
+			String[] src = null, dst = null;
+			int[] rects = null;
+			try
+			{
+				// old games draw small text: enlarge it (keeping the pixels sharp) so it reads better
+				int scale = Math.max(1, Math.min(4, 1024 / Math.max(width, height)));
+				Bitmap bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+				if(scale > 1)
+					bitmap = Bitmap.createScaledBitmap(bitmap, width * scale, height * scale, false);
+				java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+				bitmap.compress(Bitmap.CompressFormat.JPEG, 92, jpeg);
+				byte[] image = jpeg.toByteArray();
+				String salt = Long.toString(System.currentTimeMillis());
+				String cuid = "APICUID", mac = "mac";
+				String sign = md5Hex((appId + md5Hex(image) + salt + cuid + mac + secret).getBytes("UTF-8"));
+				String query = "from=" + from + "&to=" + to + "&appid=" + java.net.URLEncoder.encode(appId, "UTF-8") +
+					"&salt=" + salt + "&cuid=" + cuid + "&mac=" + mac + "&version=3&paste=0&sign=" + sign;
+				java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+					java.net.URI.create("https://fanyi-api.baidu.com/api/trans/sdk/picture?" + query).toURL().openConnection();
+				String boundary = "----EXEmuTranslate" + salt;
+				conn.setDoOutput(true);
+				conn.setRequestMethod("POST");
+				conn.setConnectTimeout(15000);
+				conn.setReadTimeout(30000);
+				conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+				java.io.OutputStream os = conn.getOutputStream();
+				os.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"image.jpg\"\r\n" +
+					"Content-Type: image/jpeg\r\n\r\n").getBytes("UTF-8"));
+				os.write(image);
+				os.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+				os.close();
+				InputStream is = conn.getResponseCode() < 400 ? conn.getInputStream() : conn.getErrorStream();
+				java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+				byte[] buff = new byte[8192];
+				int read;
+				while(is != null && (read = is.read(buff)) > 0)
+					body.write(buff, 0, read);
+				if(is != null)
+					is.close();
+				conn.disconnect();
+				org.json.JSONObject json = new org.json.JSONObject(body.toString("UTF-8"));
+				String code = json.optString("error_code", "0");
+				if(!code.isEmpty() && !code.equals("0"))
+				{
+					error = baiduErrorMessage(code, json.optString("error_msg"));
+				}
+				else
+				{
+					org.json.JSONObject data = json.optJSONObject("data");
+					org.json.JSONArray content = data != null ? data.optJSONArray("content") : null;
+					int n = content != null ? content.length() : 0;
+					src = new String[n];
+					dst = new String[n];
+					rects = new int[n * 4];
+					for(int i = 0; i < n; i++)
+					{
+						org.json.JSONObject c = content.getJSONObject(i);
+						src[i] = c.optString("src");
+						dst[i] = c.optString("dst");
+						String[] r = c.optString("rect").trim().split("\\s+");
+						for(int k = 0; k < 4 && k < r.length; k++)
+						{
+							try { rects[i * 4 + k] = Integer.parseInt(r[k]) / scale; }
+							catch(NumberFormatException e) { rects[i * 4 + k] = 0; }
+						}
+					}
+				}
+			}
+			catch(Exception e)
+			{
+				error = "网络错误：" + e.getMessage();
+			}
+			pictureTranslated(nativeUserData, error, src, dst, rects);
+		}}).start();
+	}
+
 	// battery level * 10000 + temperature in tenths of a degree C, -1 if unknown
 	int batteryStatus()
 	{

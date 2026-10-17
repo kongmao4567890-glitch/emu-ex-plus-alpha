@@ -114,6 +114,8 @@ void EmuApp::saveConfigFile(FileIO &io)
 		writeOptionValue(io, CFGKEY_FLOAT_BUTTON_RIGHT, true);
 	if(showSystemInfo)
 		writeOptionValue(io, CFGKEY_SHOW_SYSTEM_INFO, true);
+	if(!gameMenu.isDefault())
+		writeStringOptionValue(io, CFGKEY_GAME_MENU_SETTINGS, gameMenu.serialize());
 	writeStringOptionValue(io, CFGKEY_SCREENSHOTS_PATH, userScreenshotPath);
 	system().writeConfig(ConfigType::MAIN, io);
 	inputManager.writeCustomKeyConfigs(io);
@@ -237,6 +239,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_SHOW_FLOAT_BUTTON: return readOptionValue<bool>(io, [&](auto on){ showFloatButton = on; });
 				case CFGKEY_FLOAT_BUTTON_RIGHT: return readOptionValue<bool>(io, [&](auto on){ floatButtonOnRight = on; });
 				case CFGKEY_SHOW_SYSTEM_INFO: return readOptionValue<bool>(io, [&](auto on){ showSystemInfo = on; });
+				case CFGKEY_GAME_MENU_SETTINGS:
+					return readStringOptionValue<std::string>(io, [&](auto &&s){ gameMenu.parse(s); });
 				case CFGKEY_SAVE_PATH_V2:
 					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){system().setUserSaveDirectory(path);});
 				case CFGKEY_SCREENSHOTS_PATH: return readStringOptionValue(io, userScreenshotPath);

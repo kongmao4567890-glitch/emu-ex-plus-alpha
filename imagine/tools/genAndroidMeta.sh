@@ -206,6 +206,8 @@ then
 	echo '	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' >> $outPath
 fi
 
+# the in-game translator sends the picture to an online translation service
+echo '	<uses-permission android:name="android.permission.INTERNET" />' >> $outPath
 echo '	<supports-screens android:largeScreens="true" android:xlargeScreens="true" />' >> $outPath
 echo '	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />' >> $outPath
 echo '	<uses-feature android:name="android.hardware.type.pc" android:required="false" />' >> $outPath

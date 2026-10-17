@@ -16,6 +16,7 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <emuframework/EmuAppHelper.hh>
+#include <memory>
 #ifndef IG_USE_MODULE_IMAGINE
 #include <imagine/gui/View.hh>
 #include <imagine/gfx/GfxText.hh>
@@ -30,6 +31,8 @@ class VController;
 class EmuApp;
 class EmuVideoLayer;
 class EmuViewController;
+class FloatBar;
+class TranslationOverlay;
 enum class AltSpeedMode;
 
 class EmuInputView : public View, public EmuAppHelper
@@ -37,6 +40,7 @@ class EmuInputView : public View, public EmuAppHelper
 public:
 	EmuInputView();
 	EmuInputView(ViewAttachParams attach, VController &vCtrl, EmuVideoLayer &videoLayer);
+	~EmuInputView();
 	void place() final;
 	void draw(Gfx::RendererCommands &__restrict__, ViewDrawParams p = {}) const final;
 	bool inputEvent(const Input::Event&, ViewInputEventParams p = {}) final;
@@ -47,6 +51,13 @@ public:
 	// (resetInput() clears the ordinary toggle) until switched off
 	bool toggleFastForwardLatch();
 	bool fastForwardLatched() const { return fastForwardLatch; }
+	// the menus' 「加速」 steps through the enabled speed levels: -1 = off, else
+	// an index into GameMenuSettings::enabledSpeedLevels()
+	int speedLevel() const { return speedLevelIdx; }
+	int speedLevelPercent() const { return levelSpeed; }
+	void setSpeedLevel(int idx);
+	FloatBar &floatBar() { return *floatBar_; }
+	TranslationOverlay &translationOverlay() { return *translation_; }
 	VController *activeVController() const { return vController; }
 	void setSystemGestureExclusion(bool on);
 	int uiElementHeight() const;
@@ -56,14 +67,10 @@ private:
 	EmuVideoLayer *videoLayer{};
 	bool speedToggleActive{};
 	bool fastForwardLatch{};
-	// floating button that opens the quick menu
-	Gfx::Text floatBtnText;
-	Gfx::IColQuads floatBtnQuads;
-	WRect floatBtnRect{};
-	bool floatBtnPressed{};
-
-	bool floatButtonVisible() const;
-	void placeFloatButton();
+	int speedLevelIdx{-1};
+	int levelSpeed{};
+	std::unique_ptr<FloatBar> floatBar_;
+	std::unique_ptr<TranslationOverlay> translation_;
 
 	void updateRunSpeed(AltSpeedMode);
 };

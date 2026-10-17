@@ -111,6 +111,7 @@ bool AutosaveManager::clearState()
 			stateIO.truncate(0);
 		else
 			appContext().openFileUri(statePath(), OpenFlags::newFile());
+		appContext().removeFileUri(EmuApp::stateInfoPath(statePath()));
 		return true;
 	}
 	catch(std::exception &err)
@@ -130,6 +131,9 @@ bool AutosaveManager::saveState()
 		log.error("error writing autosave state");
 		return false;
 	}
+	// the picture the game menu's save list shows for it
+	if(auto thumb = app.video.lastFrameThumbnail())
+		app.writeStateInfo(statePath(), "自动存档", thumb);
 	return true;
 }
 

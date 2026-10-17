@@ -44,6 +44,7 @@ void RewindManager::clear()
 {
 	saveTimer.cancel();
 	stateEntries = {};
+	stateMeta = {};
 	stateIdx = 0;
 	stateSize = 0;
 }
@@ -57,6 +58,8 @@ bool RewindManager::reset()
 		if(maxStates)
 			log.info("allocating {} states of size:{}", maxStates, stateSize);
 		stateEntries.reset(maxStates, stateSize);
+		stateMeta.clear();
+		stateMeta.resize(maxStates);
 		stateIdx = 0;
 		return true;
 	}
@@ -72,8 +75,50 @@ void RewindManager::saveState(EmuApp &app)
 	assume(stateIdx < maxStates);
 	//log.debug("saving rewind state index:{}", stateIdx);
 	auto &entry = stateEntries[stateIdx];
+	if(stateIdx < stateMeta.size())
+		stateMeta[stateIdx] = {WallClock::now(), app.video.lastFrameThumbnail()};
 	stateIdx = stateIdx + 1 == maxStates ? 0 : stateIdx + 1;
 	entry.size = app.writeState({entry.data, stateSize}, {.uncompressed = true});
+}
+
+std::vector<RewindManager::Snapshot> RewindManager::snapshots() const
+{
+	std::vector<Snapshot> list;
+	if(!maxStates || stateEntries.size() < maxStates)
+		return list;
+	auto idx = stateIdx;
+	for(size_t step = 1; step <= maxStates; step++)
+	{
+		idx = idx ? idx - 1 : maxStates - 1;
+		if(!stateEntries[idx].size)
+			break;
+		Snapshot snap{.stepsBack = step};
+		if(idx < stateMeta.size())
+		{
+			snap.time = stateMeta[idx].time;
+			if(stateMeta[idx].thumbnail)
+				snap.thumbnail = &stateMeta[idx].thumbnail;
+		}
+		list.push_back(snap);
+	}
+	return list;
+}
+
+bool RewindManager::rewindTo(EmuApp &app, size_t stepsBack)
+{
+	if(!maxStates || !stepsBack || stepsBack > availableStates())
+		return false;
+	// drop the saves newer than the one asked for, rewindState() loads the next
+	for(size_t i = 1; i < stepsBack; i++)
+	{
+		auto prevIdx = stateIdx ? stateIdx - 1 : maxStates - 1;
+		if(!stateEntries[prevIdx].size)
+			return false;
+		stateEntries[prevIdx].size = 0;
+		stateIdx = prevIdx;
+	}
+	rewindState(app);
+	return true;
 }
 
 void RewindManager::rewindState(EmuApp &app)

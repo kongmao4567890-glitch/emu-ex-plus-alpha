@@ -23,11 +23,14 @@
 #include <imagine/gfx/GfxText.hh>
 #include <imagine/gfx/Quads.hh>
 #endif
+#include <memory>
+#include <vector>
 
 namespace EmuEx
 {
 
 using namespace IG;
+namespace GM { class Painter; }
 class EmuInputView;
 class EmuVideoLayer;
 class EmuSystem;
@@ -46,6 +49,7 @@ class EmuView : public View
 {
 public:
 	EmuView(ViewAttachParams, EmuVideoLayer *, EmuSystem &);
+	~EmuView();
 	void place() final;
 	void prepareDraw() final;
 	void draw(Gfx::RendererCommands &__restrict__, ViewDrawParams p = {}) const final;
@@ -80,7 +84,16 @@ private:
 	std::string audioStatsStr;
 	std::string statsStr;
 	StatsDisplay statsDisplay;
-	StatsDisplay sysInfoDisplay;
+	// the info strip: one text per differently colored piece, on a rounded box
+	struct SysInfoPiece
+	{
+		Gfx::Text text;
+		Gfx::Color color{};
+		WPt pos{};
+	};
+	std::vector<std::unique_ptr<SysInfoPiece>> sysInfoPieces;
+	size_t sysInfoPieceCount{};
+	std::unique_ptr<GM::Painter> sysInfoBg;
 	SteadyClockTimePoint sysInfoLastTime{};
 	long long sysInfoLastCpuTicks{};
 	int sysInfoFrames{};

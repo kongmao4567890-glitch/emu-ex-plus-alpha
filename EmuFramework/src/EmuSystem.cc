@@ -112,6 +112,27 @@ void EmuSystem::setupContentFilePaths(CStringView filePath, std::string_view dis
 	updateContentSaveDirectory();
 }
 
+bool EmuSystem::canWriteToDirectory(CStringView dir) const
+{
+	if(!isUri(dir))
+		return hasWriteAccessToDir(dir);
+	try
+	{
+		auto testPath = FS::uriString(dir, ".safe-to-delete-me");
+		{
+			auto io = appContext().openFileUri(testPath, OpenFlags::testNewFile());
+			if(!io)
+				return false;
+		}
+		appContext().removeFileUri(testPath);
+		return true;
+	}
+	catch(...)
+	{
+		return false;
+	}
+}
+
 void EmuSystem::updateContentSaveDirectory()
 {
 	if(contentName_.empty())
@@ -129,7 +150,10 @@ void EmuSystem::updateContentSaveDirectory()
 		// own (a document URI outside any granted folder tree) has no folder that
 		// can be written, so those fall back to the app's folder.
 		bool dirIsWritableUri = !isUri(contentDirectory_) || std::string_view{contentDirectory_}.find("/tree/") != std::string_view::npos;
-		if(contentDirectory_.size() && dirIsWritableUri)
+		// a game folder the app can't write to (no "all files access", a
+		// read-only card...) would fail the game's load as soon as a core opens
+		// its save file, so check by making a file there
+		if(contentDirectory_.size() && dirIsWritableUri && canWriteToDirectory(contentDirectory_))
 			contentSaveDirectory_ = contentDirectory_;
 		else
 			contentSaveDirectory_ = fallbackSaveDirectory(true);

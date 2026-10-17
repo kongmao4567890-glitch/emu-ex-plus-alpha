@@ -341,6 +341,7 @@ protected:
 
 	void setupContentUriPaths(CStringView uri, std::string_view displayName);
 	void setupContentFilePaths(CStringView filePath, std::string_view displayName);
+	bool canWriteToDirectory(CStringView dir) const;
 	void updateContentSaveDirectory();
 	void closeAndSetupNew(CStringView path, std::string_view displayName);
 

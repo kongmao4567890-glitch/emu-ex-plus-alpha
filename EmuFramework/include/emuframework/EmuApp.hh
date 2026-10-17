@@ -24,6 +24,8 @@
 #include <emuframework/EmuInput.hh>
 #include <emuframework/EmuOptions.hh>
 #include <emuframework/AutosaveManager.hh>
+#include <emuframework/GameMenuSettings.hh>
+#include <atomic>
 #include <emuframework/RecentContent.hh>
 #include <emuframework/RewindManager.hh>
 #include <emuframework/AssetManager.hh>
@@ -166,6 +168,20 @@ public:
 	bool deleteStateSlot(int slot);
 	FS::PathString stateThumbnailPath(int slot) const;
 	bool writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &);
+	// the same for any state file: the autosave, the quick save
+	static FS::PathString stateInfoPath(std::string_view statePath);
+	StateSlotInfo stateInfo(std::string_view statePath, std::string defaultName) const;
+	bool writeStateInfo(std::string_view statePath, std::string_view name, const VideoThumbnail &);
+	bool deleteState(CStringView statePath);
+	// one-tap save/load of the floating bar, a state of its own beside the slots
+	FS::PathString quickStatePath() const;
+	bool quickSave();
+	bool quickLoad();
+	// 「翻译」: sends the current frame to Baidu's picture translation and shows
+	// the translated text over the game
+	void translateScreen();
+	// EmuVideo's copy of the frame asked for by translateScreen()
+	void onFrameCaptured(std::vector<uint32_t> argb, int width, int height);
 	bool shouldOverwriteExistingState() const;
 	int stateSlot() const { return saveStateSlot; }
 	void setStateSlot(int slot)
@@ -278,6 +294,7 @@ public:
 	bool setFontSize(int size); // size in micro-meters
 	void applyFontSize(Window &win);
 	Data::FontSettings fontSettings(Window &win) const;
+	Data::FontSettings smallFontSettings(Window &win) const;
 	void setShowsTitleBar(bool on);
 	void setLowProfileOSNavMode(InEmuTristate mode);
 	void setHideOSNavMode(InEmuTristate mode);
@@ -342,6 +359,8 @@ public:
 
 public:
 	Data::FontManager fontManager;
+	// captions and the in-game info strip, a bit smaller than the menus' text
+	Gfx::GlyphTextureSet menuSmallFace;
 	mutable Gfx::Renderer renderer;
 	ViewManager viewManager;
 	EmuAudio audio;
@@ -478,6 +497,8 @@ public:
 	bool floatButtonOnRight{};
 	// in-game strip with the time, memory, battery, FPS and CPU load
 	bool showSystemInfo{};
+	GameMenuSettings gameMenu;
+	std::atomic_bool translationPending{};
 	Property<OutputFrameRateMode, CFGKEY_OUTPUT_FRAME_RATE_MODE,
 	{
 		.defaultValue = OutputFrameRateMode::Auto

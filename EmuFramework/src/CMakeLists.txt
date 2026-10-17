@@ -20,6 +20,7 @@ target_sources(
 	EmuTiming.cc
 	EmuVideo.cc
 	EmuVideoLayer.cc
+	GameMenuSettings.cc
 	InputDeviceConfig.cc
 	InputDeviceData.cc
 	KeyConfig.cc
@@ -44,6 +45,10 @@ target_sources(
 	gui/FrameTimingView.cc
 	gui/GameBrowserView.cc
 	gui/GameMenuView.cc
+	gui/GameMenuUI.cc
+	gui/GameMenuPages.cc
+	gui/FloatBar.cc
+	gui/TranslationOverlay.cc
 	gui/GUIOptionView.cc
 	gui/InputManagerView.cc
 	gui/InputOverridesView.cc

@@ -19,6 +19,8 @@
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/gfx/Mat4.hh>
 #include "../InputDeviceData.hh"
+#include "FloatBar.hh"
+#include "TranslationOverlay.hh"
 import imagine;
 
 namespace EmuEx
@@ -32,53 +34,27 @@ EmuInputView::EmuInputView(ViewAttachParams attach, VController &vCtrl, EmuVideo
 	View(attach),
 	vController{&vCtrl},
 	videoLayer{&videoLayer},
-	floatBtnText{attach.rendererTask, &attach.viewManager.defaultFace},
-	floatBtnQuads{attach.rendererTask, {.size = 1}} {}
+	floatBar_{std::make_unique<FloatBar>(attach, *this)},
+	translation_{std::make_unique<TranslationOverlay>(attach, *this)} {}
+
+EmuInputView::~EmuInputView() = default;
 
 void EmuInputView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) const
 {
+	if(translation_)
+		translation_->draw(cmds);
 	vController->draw(cmds);
-	if(!floatButtonVisible() || !floatBtnQuads)
-		return;
-	using namespace Gfx;
-	cmds.basicEffect().disableTexture(cmds);
-	cmds.basicEffect().setModelView(cmds, Mat4::ident());
-	cmds.set(BlendMode::ALPHA);
-	cmds.setColor(ColorName::WHITE);
-	cmds.setVertexArray(floatBtnQuads);
-	cmds.setVertexBuffer(floatBtnQuads);
-	cmds.drawQuads(0, 1);
-	floatBtnText.draw(cmds, floatBtnRect.pos(C2DO), C2DO, Color{.85f, .9f, 1.f});
+	if(floatBar_)
+		floatBar_->draw(cmds);
 }
 
 void EmuInputView::place()
 {
 	vController->place();
-	placeFloatButton();
-}
-
-bool EmuInputView::floatButtonVisible() const
-{
-	return app().showFloatButton && system().hasContent();
-}
-
-void EmuInputView::placeFloatButton()
-{
-	auto r = viewRect();
-	if(r.xSize() <= 0)
-		return;
-	int h = std::max(16, View::navBarHeight(defaultFace()));
-	int w = h * 3 / 4;
-	int margin = h / 4;
-	int y = r.y + r.ySize() * 2 / 5 - h / 2;
-	bool right = app().floatButtonOnRight;
-	int x = right ? r.x2 - margin - w : r.x + margin;
-	floatBtnRect = {{x, y}, {x + w, y + h}};
-	floatBtnQuads.write(0, {.bounds = floatBtnRect.as<int16_t>(),
-		.color = Gfx::PackedColor::format.build(.15, .2, .3, .55)});
-	floatBtnText.resetString(right ? "<" : ">");
-	floatBtnText.compile();
-	floatBtnText.makeGlyphs();
+	if(floatBar_)
+		floatBar_->place(viewRect());
+	if(translation_)
+		translation_->place(videoLayer->contentRect());
 }
 
 void EmuInputView::resetInput()
@@ -88,13 +64,40 @@ void EmuInputView::resetInput()
 	speedToggleActive = false;
 	if(fastForwardLatch)
 		setAltSpeedMode(AltSpeedMode::fast, true);
-	floatBtnPressed = false;
-	// the side or visibility may have changed in the menu
-	placeFloatButton();
+	if(floatBar_)
+	{
+		// the side, items or visibility may have changed in the menu
+		floatBar_->collapse();
+		floatBar_->place(viewRect());
+	}
+}
+
+void EmuInputView::setSpeedLevel(int idx)
+{
+	auto levels = app().gameMenu.enabledSpeedLevels();
+	if(idx >= int(levels.size()))
+		idx = -1;
+	speedLevelIdx = idx;
+	if(idx < 0)
+	{
+		levelSpeed = 0;
+		fastForwardLatch = false;
+		setAltSpeedMode(AltSpeedMode::fast, false);
+		return;
+	}
+	levelSpeed = levels[idx];
+	fastForwardLatch = true;
+	if(speedToggleActive)
+		updateRunSpeed(AltSpeedMode::fast);
+	else
+		setAltSpeedMode(AltSpeedMode::fast, true);
 }
 
 bool EmuInputView::toggleAltSpeedMode(AltSpeedMode mode)
 {
+	// a key toggling speed takes over from the menus' speed level
+	speedLevelIdx = -1;
+	levelSpeed = 0;
 	auto on = setAltSpeedMode(mode, speedToggleActive ^ true);
 	if(mode == AltSpeedMode::fast)
 		fastForwardLatch = on;
@@ -103,6 +106,8 @@ bool EmuInputView::toggleAltSpeedMode(AltSpeedMode mode)
 
 bool EmuInputView::toggleFastForwardLatch()
 {
+	speedLevelIdx = -1;
+	levelSpeed = 0;
 	fastForwardLatch = !fastForwardLatch;
 	setAltSpeedMode(AltSpeedMode::fast, fastForwardLatch);
 	return fastForwardLatch;
@@ -120,7 +125,10 @@ bool EmuInputView::setAltSpeedMode(AltSpeedMode mode, bool on)
 
 void EmuInputView::updateRunSpeed(AltSpeedMode mode)
 {
-	app().setRunSpeed(speedToggleActive ? app().altSpeedAsDouble(mode) : 1.);
+	double speed = 1.;
+	if(speedToggleActive)
+		speed = mode == AltSpeedMode::fast && levelSpeed ? levelSpeed / 100. : app().altSpeedAsDouble(mode);
+	app().setRunSpeed(speed);
 }
 
 bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)
@@ -131,27 +139,10 @@ bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)
 		{
 			if(!motionEv.isPointer())
 				return false;
-			if(floatButtonVisible())
-			{
-				if(motionEv.pushed() && floatBtnRect.overlaps(motionEv.pos()))
-				{
-					floatBtnPressed = true;
-					return true;
-				}
-				if(floatBtnPressed)
-				{
-					if(motionEv.isOff())
-					{
-						floatBtnPressed = false;
-						if(!motionEv.canceled() && floatBtnRect.overlaps(motionEv.pos()))
-						{
-							auto &emuApp = app();
-							emuApp.viewController().pushAndShow(std::make_unique<QuickMenuView>(emuApp.attachParams()), e, false, true);
-						}
-					}
-					return true;
-				}
-			}
+			if(floatBar_ && floatBar_->pointerEvent(motionEv, e))
+				return true;
+			if(translation_ && translation_->pointerEvent(motionEv))
+				return true;
 			return vController->pointerInputEvent(motionEv, videoLayer->contentRect());
 		},
 		[&](const Input::KeyEvent &keyEv)

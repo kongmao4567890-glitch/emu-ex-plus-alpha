@@ -36,6 +36,8 @@
 #include <imagine/util/memory/UniqueFileDescriptor.hh>
 #ifndef IG_USE_MODULE_STD
 #include <vector>
+#include <functional>
+#include <span>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -223,6 +225,28 @@ public:
 		float temperatureC{};
 	};
 	BatteryInfo batteryInfo() const;
+
+	// Picture translation through Baidu's online picture translation API
+	// (Android only). The picture is 0xAARRGGBB pixels, row after row; the
+	// text found in it comes back with its place in the picture's pixels, to
+	// the delegate on the main thread. Returns false if it couldn't be sent.
+	struct TranslatedText
+	{
+		std::string src, dst;
+		int x{}, y{}, w{}, h{};
+	};
+	struct PictureTranslation
+	{
+		std::string error;
+		std::vector<TranslatedText> texts;
+	};
+	using PictureTranslationDelegate = std::function<void(ApplicationContext, PictureTranslation)>;
+	struct PictureTranslationParams
+	{
+		std::string_view appId, secret, from, to;
+	};
+	bool translatePicture(std::span<const uint32_t> argbPixels, int width, int height,
+		PictureTranslationParams, PictureTranslationDelegate) const;
 
 	// Permissions
 	bool usesPermission(Permission p) const;

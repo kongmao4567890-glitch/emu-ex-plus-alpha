@@ -240,7 +240,7 @@ void EmuViewController::placeEmuViews()
 	// is showing, a stale preview flag would keep laying it out in the strip --
 	// after a rotation that is the old portrait-width rect, pinned to one side.
 	// ...and the game menus show the paused game full size behind them
-	bool gameMenuOpen = viewStack.viewIdx(gameMenuViewName) >= 0 || viewStack.viewIdx(quickMenuViewName) >= 0;
+	bool gameMenuOpen = viewStack.viewIdx(gameMenuViewName) >= 0;
 	if(previewMode_ && !showingEmulation && previewDisplayRect_.xSize() > 0 && !gameMenuOpen)
 	{
 		emuView.setViewRect(previewDisplayRect_, previewDisplayRect_);
@@ -444,7 +444,7 @@ void EmuViewController::showSystemActionsView(ViewAttachParams, const Input::Eve
 	showGameMenu({}, e);
 }
 
-void EmuViewController::showGameMenu(std::optional<GameMenuTab> tab, const Input::Event &e)
+void EmuViewController::showGameMenu(std::optional<GameMenuTab> tab, const Input::Event &e, GameMenuPage page)
 {
 	app().showUI(false);
 	if(int idx = viewStack.viewIdx(gameMenuViewName); idx >= 0)
@@ -456,8 +456,11 @@ void EmuViewController::showGameMenu(std::optional<GameMenuTab> tab, const Input
 		viewStack.pushAndShow(std::make_unique<GameMenuView>(viewStack.top().attachParams(),
 			tab.value_or(GameMenuTab::General)), e, false, false);
 	}
+	auto &menu = static_cast<GameMenuView&>(viewStack.top());
 	if(tab)
-		static_cast<GameMenuView&>(viewStack.top()).selectTab(*tab, e);
+		menu.selectTab(*tab, e);
+	if(page != GameMenuPage::none)
+		menu.openPage(page, e);
 	placeEmuViews();
 }
 
@@ -495,8 +498,7 @@ void EmuViewController::onSystemClosed()
 	viewStack.navView()->showRightBtn(false);
 	// pop to the menu below the lowest game menu
 	int lowest = -1;
-	for(int idx : {viewStack.viewIdx(systemActionsViewName), viewStack.viewIdx(gameMenuViewName),
-		viewStack.viewIdx(quickMenuViewName)})
+	for(int idx : {viewStack.viewIdx(systemActionsViewName), viewStack.viewIdx(gameMenuViewName)})
 	{
 		if(idx > 0 && (lowest < 0 || idx < lowest))
 			lowest = idx;
