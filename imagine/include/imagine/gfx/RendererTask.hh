@@ -83,20 +83,26 @@ public:
 	// buffers
 	void write(auto &buff, auto &&data, ssize_t offset)
 	{
-		if constexpr(sizeof(&buff) + sizeof(offset) + sizeof(data) <= FuncDelegateStorageSize)
+		// The command runs later on the renderer thread, by then the buffer's
+		// owner (e.g. a dismissed view) may be gone: only take its GL name and
+		// the byte offset. Its deletion is queued after this, so the name stays valid.
+		using BaseBuffer = typename std::remove_cvref_t<decltype(buff)>::BaseBuffer;
+		auto name = buff.name();
+		ssize_t byteOffset = offset * ssize_t(buff.elemSize);
+		if constexpr(sizeof(name) + sizeof(byteOffset) + sizeof(data) <= FuncDelegateStorageSize)
 		{
-			RendererTaskImpl::run([&buff, offset, data]()
+			RendererTaskImpl::run([name, byteOffset, data]()
 			{
-				buff.writeSubData(offset * buff.elemSize, sizeof(data), &data);
+				BaseBuffer::writeSubData(name, byteOffset, sizeof(data), &data);
 			});
 		}
 		else
 		{
-			RendererTaskImpl::run([&buff, offset](TaskContext ctx)
+			RendererTaskImpl::run([name, byteOffset](TaskContext ctx)
 			{
 				std::remove_cvref_t<decltype(data)> data;
 				ctx.msgsPtr->readExtraData(std::span{&data, 1});
-				buff.writeSubData(offset * buff.elemSize, sizeof(data), &data);
+				BaseBuffer::writeSubData(name, byteOffset, sizeof(data), &data);
 			}, IG_forward(data));
 		}
 	}
