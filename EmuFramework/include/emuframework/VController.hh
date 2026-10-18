@@ -603,6 +603,8 @@ public:
 	void updateEnabledUIButtons();
 	void updateKeyboardMapping();
 	void updateTextures();
+	// after the controls' picture changed (a new skin)
+	void reloadGamepadTexture();
 	void resetInput();
 	void updateAltSpeedModeInput(AltSpeedMode, bool on);
 	void place();

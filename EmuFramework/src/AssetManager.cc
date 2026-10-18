@@ -61,16 +61,48 @@ Gfx::TextureSpan AssetManager::get(Gfx::Renderer& r, AssetDesc desc) const
 	auto &res = assetBuffImg[desc.fileIdx()];
 	if(!res)
 	{
+		bool skinned = desc.fileID == AssetFileID::gamepadOverlay && gamepadSkin.size();
 		try
 		{
-			res = r.makeTexture(pixmapReader.loadAsset(desc.filename()), View::imageSamplerConfig);
+			res = r.makeTexture(pixmapReader.loadAsset(skinned ? gamepadSkin.c_str() : desc.filename()), View::imageSamplerConfig);
 		}
 		catch(...)
 		{
-			log.error("error loading asset:{}", desc.filename());
+			log.error("error loading asset:{}", skinned ? gamepadSkin.c_str() : desc.filename());
+			if(skinned) // a skin the system doesn't ship: its own picture
+			{
+				try { res = r.makeTexture(pixmapReader.loadAsset(desc.filename()), View::imageSamplerConfig); }
+				catch(...) {}
+			}
 		}
 	}
 	return {&res, desc.texBounds};
+}
+
+void AssetManager::setGamepadSkin(Gfx::Renderer &r, std::string_view file)
+{
+	if(file == gamepadSkin)
+		return;
+	gamepadSkin = file;
+	// reloaded in place, so texture spans pointing at it stay valid
+	auto &res = assetBuffImg[to_underlying(AssetFileID::gamepadOverlay)];
+	if(res)
+	{
+		res = {};
+		get(r, AssetDesc{AssetFileID::gamepadOverlay, {{}, {1.f, 1.f}}});
+	}
+}
+
+bool AssetManager::hasAsset(const char *name) const
+{
+	try
+	{
+		return bool(appCtx.openAsset(name, {.test = true}));
+	}
+	catch(...)
+	{
+		return false;
+	}
 }
 
 Gfx::TextureSpan AssetManager::collectTextCloseAsset(Gfx::Renderer& r) const

@@ -3177,8 +3177,30 @@ protected:
 				return;
 			case grid: gridPopover(e); return;
 			case skin:
-				listPopover(skin, {"默认皮肤"}, 0, {}, e);
+			{
+				// the skins this system ships
+				std::vector<std::string> names;
+				std::vector<int> ids;
+				for(auto &&[i, s] : enumerate(gamepadSkins))
+				{
+					if(i == 0 || app().assetManager.hasAsset(s.second))
+					{
+						names.emplace_back(s.first);
+						ids.push_back(i);
+					}
+				}
+				int current = std::ranges::find(ids, int(app().gameMenu.vctrlSkin)) - ids.begin();
+				listPopover(skin, names, current < int(ids.size()) ? current : 0, [this, ids](int idx)
+				{
+					auto &emuApp = app();
+					emuApp.gameMenu.vctrlSkin = ids[idx];
+					emuApp.assetManager.setGamepadSkin(renderer(), gamepadSkins[ids[idx]].second);
+					vc.reloadGamepadTexture();
+					app().viewController().placeEmuViews();
+					rebuild();
+				}, e);
 				return;
+			}
 			case bgColor:
 				listPopover(bgColor, {"显示游戏画面", "纯色背景：黑", "纯色背景：深灰", "纯色背景：白"}, prefs().background,
 					[this](int idx)

@@ -467,6 +467,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			win.setAcceptDnd(true);
 			renderer.setWindowValidOrientations(win, menuOrientation);
 			inputManager.updateInputDevices(ctx);
+			assetManager.setGamepadSkin(renderer, gamepadSkins[std::min<size_t>(gameMenu.vctrlSkin, gamepadSkins.size() - 1)].second);
 			vController.configure(win, renderer, viewManager.defaultFace);
 			// the in-game menu's icons: loaded now, never from inside a draw
 			asset(AssetID::gameMenu);

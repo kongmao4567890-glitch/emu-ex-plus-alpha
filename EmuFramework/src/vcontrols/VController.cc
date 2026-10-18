@@ -126,6 +126,14 @@ void VController::updateLabel(VControllerElement &elem) const
 	ex.labelText->makeGlyphs();
 }
 
+void VController::reloadGamepadTexture()
+{
+	gamepadTex = app().asset(AssetID::gamepadOverlay);
+	updateTextures();
+	place();
+	applyButtonAlpha(alphaF);
+}
+
 void VController::updateTextures()
 {
 	for(auto &e : gpElements) { updateTexture(app(), e, renderer().mainTask, fanQuadIdxs); updateLabel(e); }

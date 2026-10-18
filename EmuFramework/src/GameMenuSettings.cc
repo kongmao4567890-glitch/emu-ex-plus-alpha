@@ -268,8 +268,8 @@ std::string GameMenuSettings::serialize() const
 		encodeItems(floatItems), encodeItems(sysInfoItems), floatY, int(floatAlpha * 100), int(sysInfoPos),
 		speedLevels, rewindLengthSecs, translateEnabled ? 1 : 0, hexEncode(baiduAppId), hexEncode(baiduSecret),
 		int(translateFrom), int(translateLayout), int(translateTextSize), int(translateBgAlpha))
-		+ std::format(";vc={};va={},{};sx={};sy={};fx={};mc={}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1],
-			sysInfoX, sysInfoY, floatX, encodeMacros(macros));
+		+ std::format(";vc={};va={},{};sx={};sy={};fx={};mc={};ks={}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1],
+			sysInfoX, sysInfoY, floatX, encodeMacros(macros), int(vctrlSkin));
 }
 
 void GameMenuSettings::parse(std::string_view s)
@@ -303,6 +303,7 @@ void GameMenuSettings::parse(std::string_view s)
 		else if(key == "sy") sysInfoY = std::clamp(toInt(val, -1), -1, 1000);
 		else if(key == "vc") vctrlConfigs = decodeVCtrlConfigs(val);
 		else if(key == "mc") macros = decodeMacros(val);
+		else if(key == "ks") vctrlSkin = std::clamp(toInt(val, 0), 0, int(gamepadSkins.size()) - 1);
 		else if(key == "va")
 		{
 			auto v = split(val, ',');

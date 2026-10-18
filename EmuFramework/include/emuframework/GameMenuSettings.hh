@@ -72,6 +72,19 @@ struct VCtrlConfig
 	bool operator==(const VCtrlConfig &) const = default;
 };
 
+// the on-screen controls' skins: name and picture file (same layout as gpOverlay.png)
+inline constexpr std::array<std::pair<std::string_view, const char*>, 8> gamepadSkins
+{{
+	{"默认皮肤", ""},
+	{"经典红白机", "gpOverlay-classic.png"},
+	{"透明线框", "gpOverlay-outline.png"},
+	{"霓虹", "gpOverlay-neon.png"},
+	{"糖果", "gpOverlay-candy.png"},
+	{"磨砂玻璃", "gpOverlay-glass.png"},
+	{"金属", "gpOverlay-metal.png"},
+	{"超任彩色", "gpOverlay-super.png"},
+}};
+
 // one step of a 连招键
 struct MacroOp
 {
@@ -122,6 +135,7 @@ struct GameMenuSettings
 	std::vector<VCtrlConfig> vctrlConfigs;
 	std::array<int, 2> activeVCtrlConfig{-1, -1}; // per orientation, -1 = its default
 	std::array<Macro, 4> macros; // 连招键 C1 - C4
+	uint8_t vctrlSkin{}; // index of gamepadSkins
 
 	static std::vector<OrderedItem> defaultFloatItems();
 	static std::vector<OrderedItem> defaultSysInfoItems();
