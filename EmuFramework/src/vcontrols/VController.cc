@@ -98,6 +98,10 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 						case softReset:
 						case hardReset:
 						case resetMenu: return app.asset(AssetID::arrow);
+						case macro1:
+						case macro2:
+						case macro3:
+						case macro4: break;
 					}
 					return app.asset(AssetID::more);
 				}());
