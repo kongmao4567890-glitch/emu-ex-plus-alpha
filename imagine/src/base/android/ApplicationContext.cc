@@ -289,6 +289,50 @@ bool ApplicationContext::translatePicture(std::span<const uint32_t> argbPixels, 
 	return true;
 }
 
+static std::mutex textInputMutex;
+static ApplicationContext::TextInputDelegate textInputDelegate;
+static std::optional<std::string> textInputResult;
+
+bool ApplicationContext::inputText(std::string_view title, std::string_view hint, std::string_view initialText,
+	bool multiline, TextInputDelegate del) const
+{
+	{
+		std::scoped_lock lock{textInputMutex};
+		textInputDelegate = std::move(del);
+	}
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jlong, jstring, jstring, jstring, jboolean)> jInputText
+		{env, baseActivity, "inputText", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"};
+	auto str = [&](std::string_view s) { return env->NewStringUTF(std::string{s}.c_str()); };
+	auto jTitle = str(title), jHint = str(hint), jInitial = str(initialText);
+	jInputText(env, baseActivity, jlong(aNativeActivityPtr()), jTitle, jHint, jInitial, multiline);
+	for(auto ref : {jTitle, jHint, jInitial})
+		env->DeleteLocalRef(ref);
+	return true;
+}
+
+void deliverTextInput(ApplicationContext ctx, std::optional<std::string> text)
+{
+	{
+		std::scoped_lock lock{textInputMutex};
+		textInputResult = std::move(text);
+	}
+	ctx.runOnMainThread([](ApplicationContext ctx)
+	{
+		ApplicationContext::TextInputDelegate del;
+		std::optional<std::string> res;
+		{
+			std::scoped_lock lock{textInputMutex};
+			del = std::move(textInputDelegate);
+			textInputDelegate = {};
+			res = std::move(textInputResult);
+		}
+		if(del)
+			del(ctx, std::move(res));
+	});
+}
+
 void deliverPictureTranslation(ApplicationContext ctx, ApplicationContext::PictureTranslation result)
 {
 	{

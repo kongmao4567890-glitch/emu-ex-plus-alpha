@@ -96,6 +96,19 @@ bool EmuSystem::usesBackupMemory() const
 	return &MainSystem::loadBackupMemory != &EmuSystem::loadBackupMemory;
 }
 
+int EmuSystem::batchAddCheats(EmuApp &app, const char *text)
+{
+	if constexpr(requires(MainSystem &sys){ sys.batchAddCheats(app, text); })
+		return static_cast<MainSystem*>(this)->batchAddCheats(app, text);
+	else
+		return -1;
+}
+
+bool EmuSystem::canBatchAddCheats() const
+{
+	return requires(MainSystem &sys, EmuApp &app){ sys.batchAddCheats(app, ""); };
+}
+
 void EmuSystem::savePathChanged()
 {
 	if(&MainSystem::savePathChanged != &EmuSystem::savePathChanged)

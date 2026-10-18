@@ -247,6 +247,11 @@ public:
 	};
 	bool translatePicture(std::span<const uint32_t> argbPixels, int width, int height,
 		PictureTranslationParams, PictureTranslationDelegate) const;
+	// a system dialog with an edit box (several lines when multiline), the
+	// delegate gets the text or nothing when canceled, on the main thread
+	using TextInputDelegate = std::function<void(ApplicationContext, std::optional<std::string>)>;
+	bool inputText(std::string_view title, std::string_view hint, std::string_view initialText,
+		bool multiline, TextInputDelegate) const;
 
 	// Permissions
 	bool usesPermission(Permission p) const;

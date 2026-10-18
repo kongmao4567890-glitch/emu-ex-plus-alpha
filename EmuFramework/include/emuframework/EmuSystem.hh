@@ -193,6 +193,9 @@ public:
 	bool removeCheat(Cheat&);
 	void forEachCheat(DelegateFunc<bool(Cheat&, std::string_view)>);
 	void forEachCheatCode(Cheat&, DelegateFunc<bool(CheatCode&, std::string_view)>);
+	// adds the cheats in a pasted list, returns how many or -1 if the system has no parser
+	int batchAddCheats(EmuApp&, const char* text);
+	bool canBatchAddCheats() const;
 
 	ApplicationContext appContext() const { return appCtx; }
 	bool isActive() const { return state == State::ACTIVE; }
