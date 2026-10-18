@@ -274,7 +274,10 @@ void ViewStack::pop()
 	if(!view.size())
 		return;
 	view.back().ptr->onDismiss();
+	// out of the list before it's destroyed: its destructor may look the stack over
+	auto ptr = std::move(view.back().ptr);
 	view.pop_back();
+	ptr.reset();
 	log.info("pop view, {} in stack", view.size());
 	if(nav)
 	{
@@ -377,7 +380,7 @@ int ViewStack::viewIdx(std::u16string_view name) const
 {
 	for(int i = 0; auto &viewEntry : view)
 	{
-		if(viewEntry.ptr->name() == name)
+		if(viewEntry.ptr && viewEntry.ptr->name() == name)
 			return i;
 		i++;
 	}
@@ -444,7 +447,9 @@ void ViewStack::dismissView(int idx, bool refreshLayout)
 	{
 		log.info("dismissing view at index:{}", idx);
 		view[idx].ptr->onDismiss();
+		auto ptr = std::move(view[idx].ptr);
 		view.erase(view.begin() + idx);
+		ptr.reset();
 	}
 }
 
