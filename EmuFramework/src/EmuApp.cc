@@ -724,6 +724,7 @@ void EmuApp::onSelectFileFromPicker(IO io, CStringView path, std::string_view di
 		[this](const Input::Event &e)
 		{
 			recentContent.add(system());
+			saveConfigFile(appContext()); // the list survives a crash
 			launchSystem(e);
 		});
 }
@@ -864,6 +865,7 @@ void EmuApp::enterGameFromPreview(const Input::Event &e)
 	// 「最近游戏」 like one opened with the file picker (onSelectFileFromPicker()).
 	// Only previewing a game doesn't.
 	recentContent.add(system());
+	saveConfigFile(appContext());
 	launchSystem(e);
 }
 

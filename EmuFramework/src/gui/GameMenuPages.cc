@@ -195,6 +195,19 @@ protected:
 			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
 		}});
 		list.push_back({Icon::grid, "游戏列表", [this](const Input::Event &e) { app().viewController().showGameList(e); }});
+		// the original menus, with every system's own options and actions
+		list.push_back({Icon::listChecks, "系统操作", [this](const Input::Event &e)
+		{
+			pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::SYSTEM_ACTIONS), e);
+		}});
+		list.push_back({Icon::inbox, "主菜单", [this](const Input::Event &)
+		{
+			// after this tap is handled: it takes this page's menu off the stack
+			appContext().runOnMainThread([](ApplicationContext ctx)
+			{
+				EmuApp::get(ctx).viewController().showMainMenu();
+			});
+		}});
 		return list;
 	}
 
@@ -489,7 +502,7 @@ protected:
 
 	static constexpr std::array<int, 7> autosaveMinutes{0, 1, 5, 10, 15, 30, 60};
 
-	static std::string minutesName(int m) { return m ? std::format("{}分钟", m) : std::string{"关闭"}; }
+	static std::string minutesName(int m) { return m ? std::format("每 {} 分钟", m) : std::string{"不定时保存"}; }
 
 	std::string speedLevelsText()
 	{
@@ -572,7 +585,7 @@ protected:
 		});
 		{
 			int minutes = std::chrono::duration_cast<Minutes>(emuApp.autosaveManager.saveTimer.frequency).count();
-			rowValue(y, x, x2, "自动存档间隔", "游戏运行时定时写入自动存档", minutesName(minutes), [this, minutes](const Input::Event &e)
+			rowValue(y, x, x2, "游戏中定时保存", "游戏运行时每隔一段时间自动保存一次进度", minutesName(minutes), [this, minutes](const Input::Event &e)
 			{
 				std::vector<std::string> names;
 				int cur = -1;
@@ -582,12 +595,48 @@ protected:
 					if(mins == minutes)
 						cur = i;
 				}
-				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "自动存档间隔", names, cur,
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "游戏中定时保存", names, cur,
 					[this](int idx, const Input::Event &)
 					{
 						app().autosaveManager.saveTimer.frequency = Minutes{autosaveMinutes[idx]};
 						rebuild();
 					}), e);
+			});
+		}
+		{
+			static constexpr std::array<std::pair<AutosaveLaunchMode, std::string_view>, 4> launchModes
+			{{
+				{AutosaveLaunchMode::Load, "继续上次进度"},
+				{AutosaveLaunchMode::LoadNoState, "重新开始（保留游戏内存档）"},
+				{AutosaveLaunchMode::NoSave, "不使用自动存档"},
+				{AutosaveLaunchMode::Ask, "每次询问用哪份自动存档"},
+			}};
+			auto mode = emuApp.autosaveManager.autosaveLaunchMode;
+			auto it = std::ranges::find(launchModes, mode, &std::pair<AutosaveLaunchMode, std::string_view>::first);
+			rowValue(y, x, x2, "打开游戏时", "退出游戏时会自动保存进度，下次打开从哪里开始",
+				it != launchModes.end() ? it->second : launchModes[0].second, [this](const Input::Event &e)
+			{
+				std::vector<std::string> names;
+				int cur = -1;
+				for(auto &&[i, m] : enumerate(launchModes))
+				{
+					names.emplace_back(m.second);
+					if(m.first == app().autosaveManager.autosaveLaunchMode)
+						cur = i;
+				}
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "打开游戏时", names, cur,
+					[this](int idx, const Input::Event &)
+					{
+						app().autosaveManager.autosaveLaunchMode = launchModes[idx].first;
+						rebuild();
+					}), e);
+			});
+			rowSwitch(y, x, x2, "自动存档保存游戏画面进度", "关闭后只保存游戏内存档，下次打开会从头开机",
+				!emuApp.autosaveManager.saveOnlyBackupMemory, [this]
+			{
+				auto &m = app().autosaveManager;
+				m.saveOnlyBackupMemory = !m.saveOnlyBackupMemory;
+				rebuild();
 			});
 		}
 		rowSwitch(y, x, x2, "覆盖存档前确认", "", emuApp.confirmOverwriteState.value(), [this]

@@ -26,13 +26,13 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	TableView{"系统选项", attach, item},
 	autosaveTimerItem
 	{
-		{"关",    attach, {.id = 0}},
-		{"5 分钟",  attach, {.id = 5}},
-		{"10 分钟", attach, {.id = 10}},
-		{"15 分钟", attach, {.id = 15}},
+		{"不定时保存",    attach, {.id = 0}},
+		{"每 5 分钟",  attach, {.id = 5}},
+		{"每 10 分钟", attach, {.id = 10}},
+		{"每 15 分钟", attach, {.id = 15}},
 		{"自定义", attach, [this](const Input::Event &e)
 			{
-				pushAndShowNewCollectValueRangeInputView<int, 0, maxAutosaveSaveFreq.count()>(attachParams(), e, "输入 0 到 720", "",
+				pushAndShowNewCollectValueRangeInputView<int, 0, maxAutosaveSaveFreq.count()>(attachParams(), e, "每隔几分钟保存一次（0 到 720，0 为不定时保存）", "",
 					[this](CollectTextInputView &, auto val)
 					{
 						app().autosaveManager.saveTimer.frequency = Minutes{val};
@@ -46,7 +46,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	autosaveTimer
 	{
-		"计时器", attach,
+		"游戏中定时保存", attach,
 		MenuId{app().autosaveManager.saveTimer.frequency.count()},
 		autosaveTimerItem,
 		{
@@ -54,7 +54,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 			{
 				if(!idx)
 					return false;
-				t.resetString(std::format("{}", app().autosaveManager.saveTimer.frequency));
+				t.resetString(std::format("每 {} 分钟", app().autosaveManager.saveTimer.frequency.count()));
 				return true;
 			},
 			.defaultItemOnSelect = [this](TextMenuItem &item) { app().autosaveManager.saveTimer.frequency = Minutes{item.id}; }
@@ -62,14 +62,14 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	autosaveLaunchItem
 	{
-		{"主槽",            attach, {.id = AutosaveLaunchMode::Load}},
-		{"主槽（无状态）", attach, {.id = AutosaveLaunchMode::LoadNoState}},
-		{"无存档槽",         attach, {.id = AutosaveLaunchMode::NoSave}},
-		{"选择槽位",          attach, {.id = AutosaveLaunchMode::Ask}},
+		{"继续上次进度",            attach, {.id = AutosaveLaunchMode::Load}},
+		{"重新开始（保留游戏内存档）", attach, {.id = AutosaveLaunchMode::LoadNoState}},
+		{"不使用自动存档",         attach, {.id = AutosaveLaunchMode::NoSave}},
+		{"每次询问用哪份自动存档",          attach, {.id = AutosaveLaunchMode::Ask}},
 	},
 	autosaveLaunch
 	{
-		"启动模式", attach,
+		"打开游戏时", attach,
 		MenuId{app().autosaveManager.autosaveLaunchMode},
 		autosaveLaunchItem,
 		{
@@ -78,9 +78,9 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 	},
 	autosaveContent
 	{
-		"自动存档内容", attach,
+		"自动存档保存", attach,
 		app().autosaveManager.saveOnlyBackupMemory,
-		"即时存档和游戏内存档", "仅游戏内存档",
+		"游戏画面进度和游戏内存档", "仅游戏内存档",
 		[this](BoolMenuItem &item)
 		{
 			app().autosaveManager.saveOnlyBackupMemory = item.flipBoolValue(*this);
@@ -253,7 +253,7 @@ SystemOptionView::SystemOptionView(ViewAttachParams attach, bool customMenu):
 			pushAndShow(makeView<CPUAffinityView>(appContext().cpuCount()), e);
 		}
 	},
-	autosaveHeading{"自动存档选项", attach},
+	autosaveHeading{"自动存档（退出游戏时自动保存进度）", attach},
 	rewindHeading{"回退（倒带）选项", attach},
 	otherHeading{"其他选项", attach}
 {

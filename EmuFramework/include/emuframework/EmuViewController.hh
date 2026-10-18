@@ -93,6 +93,8 @@ public:
 	void popModalViews();
 	void prepareDraw();
 	void popToRoot();
+	// back to the app's main menu with the game kept loaded
+	void showMainMenu();
 	void showNavView(bool show);
 	void setShowNavViewBackButton(bool show);
 	void showSystemActionsView(ViewAttachParams, const Input::Event &);

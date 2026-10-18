@@ -427,6 +427,16 @@ void EmuViewController::popToRoot()
 	viewStack.popToRoot();
 }
 
+void EmuViewController::showMainMenu()
+{
+	app().showUI(false);
+	if(int idx = viewStack.viewIdx(AppMeta::mainViewName); idx >= 0)
+		viewStack.popTo(idx);
+	else
+		viewStack.popToRoot();
+	placeEmuViews();
+}
+
 void EmuViewController::showNavView(bool show)
 {
 	viewStack.showNavView(show);

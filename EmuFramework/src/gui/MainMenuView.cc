@@ -82,6 +82,16 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 			app().viewController().showGameMenu({}, e);
 		}
 	},
+	nativeSystemActions
+	{
+		"系统操作", attach,
+		[this](const Input::Event &e)
+		{
+			if(!system().hasContent())
+				return;
+			pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::SYSTEM_ACTIONS), e);
+		}
+	},
 	recentGames
 	{
 		"最近游戏", attach,
@@ -299,6 +309,7 @@ void MainMenuView::onShow()
 	log.info("refreshing main menu state");
 	recentGames.setActive(app().recentContent.size());
 	systemActions.setActive(system().hasContent());
+	nativeSystemActions.setActive(system().hasContent());
 	bluetoothDisconnect.setActive(Bluetooth::devsConnected(appContext()));
 }
 
@@ -315,6 +326,7 @@ void MainMenuView::loadFileBrowserItems()
 void MainMenuView::loadStandardItems()
 {
 	item.emplace_back(&systemActions);
+	item.emplace_back(&nativeSystemActions);
 	item.emplace_back(&onScreenInputManager);
 	item.emplace_back(&inputManager);
 	item.emplace_back(&options);
