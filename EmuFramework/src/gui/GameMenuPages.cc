@@ -202,7 +202,11 @@ protected:
 		}});
 		list.push_back({Icon::inbox, "主菜单", [this](const Input::Event &)
 		{
-			app().viewController().popToRoot();
+			// after this tap is handled: it takes this page's menu off the stack
+			appContext().runOnMainThread([](ApplicationContext ctx)
+			{
+				EmuApp::get(ctx).viewController().showMainMenu();
+			});
 		}});
 		return list;
 	}

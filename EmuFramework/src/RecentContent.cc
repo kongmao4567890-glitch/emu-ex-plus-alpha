@@ -89,8 +89,31 @@ bool RecentContent::readContent(MapIO& io, const EmuSystem& system)
 	auto displayName = system.contentDisplayNameForPath(path);
 	if(displayName.empty())
 	{
-		log.info("skipping missing recent content:{}", path);
-		return true;
+		// a URI another app shared without lasting access: still list it by its file name
+		std::string_view p{path};
+		auto slash = p.find_last_of("/:");
+		std::string name;
+		auto rest = slash == p.npos ? p : p.substr(slash + 1);
+		for(size_t i = 0; i < rest.size(); i++)
+		{
+			if(rest[i] == '%' && i + 2 < rest.size())
+			{
+				name += char(std::stoi(std::string{rest.substr(i + 1, 2)}, nullptr, 16));
+				i += 2;
+			}
+			else
+				name += rest[i];
+		}
+		if(auto s = name.find_last_of("/:"); s != name.npos)
+			name = name.substr(s + 1);
+		if(auto dot = name.rfind('.'); dot != name.npos && dot)
+			name.resize(dot);
+		if(name.empty())
+		{
+			log.info("skipping missing recent content:{}", path);
+			return true;
+		}
+		displayName = FS::FileString{name};
 	}
 	RecentContentInfo info{path, displayName};
 	const auto &added = recentContentList.emplace_back(info);
