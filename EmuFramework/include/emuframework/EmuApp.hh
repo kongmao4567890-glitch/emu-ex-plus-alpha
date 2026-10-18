@@ -119,6 +119,7 @@ public:
 	void closeSystem();
 	void closeSystemWithoutSave();
 	void reloadSystem(EmuSystemCreateParams params = {});
+	bool savesInFallbackDirectory();
 	void onSystemCreated();
 	void promptSystemReloadDueToSetOption(ViewAttachParams, const Input::Event &, EmuSystemCreateParams params = {});
 	void pushAndShowModalView(std::unique_ptr<View> v, const Input::Event &);
@@ -170,6 +171,7 @@ public:
 	bool writeStateSlotInfo(int slot, std::string_view name, const VideoThumbnail &);
 	// the same for any state file: the autosave, the quick save
 	static FS::PathString stateInfoPath(std::string_view statePath);
+	static FS::PathString legacyStateInfoPath(std::string_view statePath);
 	StateSlotInfo stateInfo(std::string_view statePath, std::string defaultName) const;
 	bool writeStateInfo(std::string_view statePath, std::string_view name, const VideoThumbnail &);
 	bool deleteState(CStringView statePath);
@@ -294,7 +296,6 @@ public:
 	bool setFontSize(int size); // size in micro-meters
 	void applyFontSize(Window &win);
 	Data::FontSettings fontSettings(Window &win) const;
-	Data::FontSettings smallFontSettings(Window &win) const;
 	void setShowsTitleBar(bool on);
 	void setLowProfileOSNavMode(InEmuTristate mode);
 	void setHideOSNavMode(InEmuTristate mode);
@@ -360,7 +361,10 @@ public:
 public:
 	Data::FontManager fontManager;
 	// captions and the in-game info strip, a bit smaller than the menus' text
-	Gfx::GlyphTextureSet menuSmallFace;
+	// the in-game menu's own text, sized from the screen like the reference
+	// design (18, 20 bold and 15 units, a unit being 1/540 of the short side)
+	Gfx::GlyphTextureSet menuFace, menuBoldFace, menuSmallFace;
+	void makeMenuFaces(Window &);
 	mutable Gfx::Renderer renderer;
 	ViewManager viewManager;
 	EmuAudio audio;
@@ -498,6 +502,13 @@ public:
 	// in-game strip with the time, memory, battery, FPS and CPU load
 	bool showSystemInfo{};
 	GameMenuSettings gameMenu;
+	// the controls editor's grid and backdrop, kept for the session
+	struct GameMenuEditorPrefs
+	{
+		bool snapToGrid{true};
+		int gridCount{16};
+		int background{};
+	} gameMenuEditor;
 	std::atomic_bool translationPending{};
 	Property<OutputFrameRateMode, CFGKEY_OUTPUT_FRAME_RATE_MODE,
 	{

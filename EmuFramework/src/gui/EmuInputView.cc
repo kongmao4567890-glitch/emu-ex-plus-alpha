@@ -143,6 +143,8 @@ bool EmuInputView::inputEvent(const Input::Event& e, ViewInputEventParams)
 				return true;
 			if(translation_ && translation_->pointerEvent(motionEv))
 				return true;
+			if(app().viewController().emuView.systemInfoPointerEvent(motionEv, e))
+				return true;
 			return vController->pointerInputEvent(motionEv, videoLayer->contentRect());
 		},
 		[&](const Input::KeyEvent &keyEv)
@@ -207,13 +209,10 @@ void EmuInputView::setSystemGestureExclusion(bool on)
 {
 	if(on)
 	{
-		auto rectsSize = vController->deviceElements().size();
-		WRect rects[rectsSize];
-		for(auto &&[i, e] : enumerate(vController->deviceElements()))
-		{
-			rects[i] = e.realBounds();
-		}
-		window().setSystemGestureExclusionRects({rects, rectsSize});
+		std::vector<WRect> rects;
+		for(auto &e : vController->deviceElements())
+			rects.push_back(e.realBounds());
+		window().setSystemGestureExclusionRects({rects.data(), rects.size()});
 	}
 	else
 		window().setSystemGestureExclusionRects({});

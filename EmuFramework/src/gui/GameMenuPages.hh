@@ -23,6 +23,8 @@ namespace EmuEx
 
 std::unique_ptr<GM::CanvasView> makeGameMenuTabPage(ViewAttachParams, GameMenuView &, GameMenuTab);
 std::unique_ptr<GM::CanvasView> makeGameMenuSubPage(ViewAttachParams, GameMenuView &, GameMenuPage);
+// the on-screen controls editor, saving into the config in use
+std::unique_ptr<View> makeVControlsEditor(ViewAttachParams);
 
 // actions shared by the menu's pages and the in-game floating bar
 namespace GameActions

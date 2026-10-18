@@ -18,6 +18,7 @@
 #include "GameMenuUI.hh"
 #include <emuframework/GameMenuSettings.hh>
 #include <mutex>
+#include <atomic>
 #include <optional>
 
 namespace EmuEx
@@ -40,6 +41,8 @@ public:
 	void collapse();
 	bool isExpanded() const { return expanded; }
 	bool isVisible() const;
+	// lays out a pending change; main thread only
+	void prepare();
 
 private:
 	struct Cell
@@ -59,12 +62,15 @@ private:
 	bool expanded{};
 	bool dragging{};
 
-	std::mutex layoutMutex; // the layout is made on the drawing thread, read by input on the main thread
+	// laid out on the main thread, drawn on the renderer thread
+	std::recursive_mutex layoutMutex;
 	bool dirty{true};
+	std::atomic_bool prepareRequested{};
 
 	EmuApp &app() const;
 	void rebuild();
 	void layout();
+	void requestPrepare();
 	bool handlePointer(const Input::MotionEvent &, std::optional<FloatItemId> &action);
 	void run(FloatItemId, const Input::Event &);
 	std::string label(FloatItemId) const;

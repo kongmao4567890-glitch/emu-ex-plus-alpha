@@ -30,7 +30,7 @@ using namespace GM;
 
 [[maybe_unused]] constexpr SystemLogger log{"GameMenuView"};
 
-static constexpr std::array<std::string_view, gameMenuTabCount> tabNames{"常规", "金手指", "存档", "倒带", "虚拟按键"};
+static constexpr std::array<std::string_view, gameMenuTabCount> tabNames{"常规", "金手指", "存档", "倒带", "虚拟按键", "手柄映射", "翻译"};
 
 GameMenuView::GameMenuView(ViewAttachParams attach, GameMenuTab tab_):
 	View{attach},
@@ -94,6 +94,7 @@ void GameMenuView::selectTab(GameMenuTab t, const Input::Event &e)
 		old->resetInputState();
 	}
 	tab = t;
+	revealTab = true;
 	auto &p = page(t, e);
 	layoutPage(p);
 	p.onShow();
@@ -174,8 +175,10 @@ void GameMenuView::place()
 {
 	auto r = viewRect();
 	auto fonts = faces(app(), attachParams());
-	auto m = metrics(*fonts.normal);
-	int mx = m.px(16), my = m.px(14);
+	auto m = screenMetrics(window());
+	// the reference's margins: a little at the sides, more above and below when upright
+	bool portrait = r.ySize() > r.xSize();
+	int mx = m.px(portrait ? 20 : 24), my = m.px(portrait ? 50 : 16);
 	int maxW = std::max(m.px(600), r.ySize() * 2);
 	int w = std::min(r.xSize() - mx * 2, maxW);
 	int x = r.xCenter() - w / 2;
@@ -197,7 +200,7 @@ void GameMenuView::buildBar()
 	if(barRect.xSize() <= 0)
 		return;
 	auto fonts = faces(app(), attachParams());
-	auto m = metrics(*fonts.normal);
+	auto m = screenMetrics(window());
 	auto &bp = *barPainter;
 	auto &tp = *tabPainter;
 	bp.clear();
@@ -206,7 +209,7 @@ void GameMenuView::buildBar()
 	panelPainter->round(panelRect, Colors::panel, m.px(15));
 	labels->reset();
 	int gap = m.px(6);
-	int lrW = std::max(barRect.ySize(), m.px(56));
+	int lrW = m.px(52);
 	leftRect = {{barRect.x, barRect.y}, {barRect.x + lrW, barRect.y2}};
 	rightRect = {{barRect.x2 - lrW, barRect.y}, {barRect.x2, barRect.y2}};
 	tabsArea = {{leftRect.x2 + gap, barRect.y}, {rightRect.x - gap, barRect.y2}};
@@ -216,19 +219,13 @@ void GameMenuView::buildBar()
 	for(int i = 0; i < gameMenuTabCount; i++)
 	{
 		auto &l = labels->add(tabNames[i], Font::normal, *fonts.normal, {{0, 0}, {10000, 1}}, Colors::tabText);
-		widths[i] = std::max(l.text.width() + m.px(34), m.px(90));
+		widths[i] = std::max(l.text.width() + m.px(30), m.px(80));
 		total += widths[i] + (i ? gap : 0);
 	}
 	labels->reset();
 	int spare = tabsArea.xSize() - total;
 	if(spare > 0)
-	{
-		// share the room out so the bar spans the panel like the reference
-		int extra = spare / gameMenuTabCount;
-		for(auto &w : widths) w += extra;
-		total = tabsArea.xSize();
 		tabScroll = 0;
-	}
 	int x = tabsArea.x;
 	for(int i = 0; i < gameMenuTabCount; i++)
 	{
@@ -237,11 +234,15 @@ void GameMenuView::buildBar()
 	}
 	if(spare <= 0)
 	{
-		auto sel = tabRects[size_t(tab)];
-		if(sel.x - tabScroll < tabsArea.x)
-			tabScroll = sel.x - tabsArea.x;
-		else if(sel.x2 - tabScroll > tabsArea.x2)
-			tabScroll = sel.x2 - tabsArea.x2;
+		// a newly picked tab scrolls into view, otherwise they stay where dragged
+		if(std::exchange(revealTab, false))
+		{
+			auto sel = tabRects[size_t(tab)];
+			if(sel.x - tabScroll < tabsArea.x)
+				tabScroll = sel.x - tabsArea.x;
+			else if(sel.x2 - tabScroll > tabsArea.x2)
+				tabScroll = sel.x2 - tabsArea.x2;
+		}
 		tabScroll = std::clamp(tabScroll, 0, std::max(0, total - tabsArea.xSize()));
 		for(auto &r : tabRects)
 			r -= WPt{tabScroll, 0};
@@ -321,7 +322,7 @@ bool GameMenuView::inputEvent(const Input::Event &e, ViewInputEventParams)
 			return true;
 		}
 	}
-	else if(auto m = e.motionEvent(); m && m->isPointer() && (barRect.overlaps(m->pos()) || pressedTab != -1))
+	else if(auto m = e.motionEvent(); m && m->isPointer() && (barRect.overlaps(m->pos()) || pressedTab != -1 || tabDragFrom != -1))
 	{
 		auto hitAt = [&](WPt pos)
 		{
@@ -341,9 +342,34 @@ bool GameMenuView::inputEvent(const Input::Event &e, ViewInputEventParams)
 		if(m->pushed())
 		{
 			pressedTab = hitAt(m->pos());
+			// the tabs scroll along with a finger dragged across them
+			tabDragging = false;
+			tabDragFrom = tabsArea.overlaps(m->pos()) ? m->pos().x : -1;
+			tabDragScroll = tabScroll;
 			buildBar();
 			postDraw();
 			return true;
+		}
+		if(tabDragFrom != -1)
+		{
+			int dx = m->pos().x - tabDragFrom;
+			if(!tabDragging && std::abs(dx) > screenMetrics(window()).px(8))
+			{
+				tabDragging = true;
+				pressedTab = -1;
+			}
+			if(tabDragging)
+			{
+				tabScroll = tabDragScroll - dx;
+				buildBar();
+				postDraw();
+			}
+			if(m->isOff())
+			{
+				tabDragFrom = -1;
+				if(std::exchange(tabDragging, false))
+					return true;
+			}
 		}
 		if(m->isOff())
 		{

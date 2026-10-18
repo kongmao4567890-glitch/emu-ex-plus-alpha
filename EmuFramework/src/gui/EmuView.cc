@@ -16,6 +16,8 @@
 #include <emuframework/EmuView.hh>
 #include <emuframework/EmuApp.hh>
 #include "GameMenuUI.hh"
+#include <emuframework/EmuViewController.hh>
+#include <emuframework/GameMenuView.hh>
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuAudio.hh>
 #include <emuframework/EmuVideoLayer.hh>
@@ -63,7 +65,8 @@ void EmuView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams) cons
 
 void EmuView::drawStatsText(Gfx::RendererCommands &__restrict__ cmds)
 {
-	if(showSystemInfo && sysInfoPieceCount)
+	std::unique_lock sysInfoLock{sysInfoMutex, std::try_to_lock};
+	if(sysInfoLock.owns_lock() && showSystemInfo && sysInfoPieceCount)
 	{
 		using namespace Gfx;
 		auto &app = appContext().applicationAs<EmuApp>();
@@ -189,7 +192,10 @@ void EmuView::setShowSystemInfo(bool on)
 	sysInfoUpdates = 0;
 	sysInfoLastTime = {};
 	if(!on)
+	{
+		std::scoped_lock lock{sysInfoMutex};
 		sysInfoPieceCount = 0;
+	}
 }
 
 static long long readProcessCpuTicks()
@@ -279,23 +285,10 @@ void EmuView::updateSystemInfo()
 	std::tm tm{};
 	localtime_r(&t, &tm);
 	auto &app = appContext().applicationAs<EmuApp>();
-	auto &face = app.menuSmallFace.nominalHeight() ? app.menuSmallFace : defaultFace();
-	sysInfoPieceCount = 0;
-	auto add = [&](std::string_view str, Gfx::Color color)
-	{
-		if(sysInfoPieceCount == sysInfoPieces.size())
-		{
-			auto p = std::make_unique<SysInfoPiece>();
-			p->text = Gfx::Text{rendererTask(), &face};
-			sysInfoPieces.emplace_back(std::move(p));
-		}
-		auto &p = *sysInfoPieces[sysInfoPieceCount++];
-		p.text.setFace(&face);
-		p.text.resetString(str);
-		p.text.compile();
-		p.text.makeGlyphs();
-		p.color = color;
-	};
+	// this is the emulation thread: only make the strings here, the text and
+	// its box (glyph textures, GPU buffers) are made on the main thread
+	std::vector<std::pair<std::string, Gfx::Color>> pieces;
+	auto add = [&](std::string str, Gfx::Color color) { pieces.emplace_back(std::move(str), color); };
 	auto white = Gfx::Color{1.f, 1.f, 1.f};
 	bool first = true;
 	for(auto item : app.gameMenu.sysInfoItems)
@@ -331,9 +324,55 @@ void EmuView::updateSystemInfo()
 				break;
 		}
 	}
-	if(!sysInfoPieceCount)
+	{
+		std::scoped_lock lock{sysInfoMutex};
+		sysInfoPending = std::move(pieces);
+	}
+	appContext().runOnMainThread([](ApplicationContext ctx)
+	{
+		EmuApp::get(ctx).viewController().emuView.applySystemInfo();
+	});
+}
+
+void EmuView::applySystemInfo()
+{
+	std::scoped_lock lock{sysInfoMutex};
+	if(!showSystemInfo)
+	{
+		sysInfoPieceCount = 0;
 		return;
-	auto m = GM::metrics(defaultFace());
+	}
+	auto &app = appContext().applicationAs<EmuApp>();
+	auto &face = app.menuSmallFace.nominalHeight() ? app.menuSmallFace : defaultFace();
+	GM::atlas(app);
+	sysInfoPieceCount = 0;
+	for(auto &[str, color] : sysInfoPending)
+	{
+		if(sysInfoPieceCount == sysInfoPieces.size())
+		{
+			auto p = std::make_unique<SysInfoPiece>();
+			p->text = Gfx::Text{rendererTask(), &face};
+			sysInfoPieces.emplace_back(std::move(p));
+		}
+		auto &p = *sysInfoPieces[sysInfoPieceCount++];
+		p.text.setFace(&face);
+		p.text.resetString(str);
+		p.text.compile();
+		p.text.makeGlyphs();
+		p.color = color;
+	}
+	placeSystemInfo();
+}
+
+void EmuView::placeSystemInfo()
+{
+	if(!sysInfoPieceCount)
+	{
+		sysInfoBox = {};
+		return;
+	}
+	auto &app = appContext().applicationAs<EmuApp>();
+	auto m = GM::screenMetrics(window());
 	int padX = m.px(10), padY = m.px(5);
 	int w = 0, h = 0;
 	for(size_t i = 0; i < sysInfoPieceCount; i++)
@@ -344,13 +383,25 @@ void EmuView::updateSystemInfo()
 	auto r = viewRect();
 	int margin = m.px(8);
 	WRect box{{}, {w + padX * 2, h + padY * 2}};
-	switch(app.gameMenu.sysInfoPos)
+	if(app.gameMenu.sysInfoDragged())
 	{
-		case SysInfoPosition::topCenter: box.setPos({r.xCenter(), r.y + margin}, CT2DO); break;
-		case SysInfoPosition::topLeft: box.setPos({r.x + margin, r.y + margin}, LT2DO); break;
-		case SysInfoPosition::topRight: box.setPos({r.x2 - margin, r.y + margin}, RT2DO); break;
-		case SysInfoPosition::bottomCenter: box.setPos({r.xCenter(), r.y2 - margin}, CB2DO); break;
+		box.setPos({r.x + r.xSize() * app.gameMenu.sysInfoX / 1000, r.y + r.ySize() * app.gameMenu.sysInfoY / 1000}, C2DO);
+		// keep it whole on screen
+		auto dx = std::max(0, r.x - box.x) - std::max(0, box.x2 - r.x2);
+		auto dy = std::max(0, r.y - box.y) - std::max(0, box.y2 - r.y2);
+		box.setPos({box.x + dx, box.y + dy}, LT2DO);
 	}
+	else
+	{
+		switch(app.gameMenu.sysInfoPos)
+		{
+			case SysInfoPosition::topCenter: box.setPos({r.xCenter(), r.y + margin}, CT2DO); break;
+			case SysInfoPosition::topLeft: box.setPos({r.x + margin, r.y + margin}, LT2DO); break;
+			case SysInfoPosition::topRight: box.setPos({r.x2 - margin, r.y + margin}, RT2DO); break;
+			case SysInfoPosition::bottomCenter: box.setPos({r.xCenter(), r.y2 - margin}, CB2DO); break;
+		}
+	}
+	sysInfoBox = box;
 	int x = box.x + padX;
 	for(size_t i = 0; i < sysInfoPieceCount; i++)
 	{
@@ -361,6 +412,47 @@ void EmuView::updateSystemInfo()
 	sysInfoBg->clear();
 	sysInfoBg->round(box, GM::rgb(0, .2f), m.px(8));
 	sysInfoBg->upload(rendererTask());
+	postDraw();
+}
+
+bool EmuView::systemInfoPointerEvent(const Input::MotionEvent &e, const Input::Event &event)
+{
+	auto pos = e.pos();
+	if(e.pushed())
+	{
+		std::scoped_lock lock{sysInfoMutex};
+		if(!showSystemInfo || !sysInfoPieceCount || !sysInfoBox.overlaps(pos))
+			return false;
+		sysInfoPressed = true;
+		sysInfoDragging = false;
+		sysInfoDownPos = pos;
+		sysInfoGrab = pos - sysInfoBox.center();
+		return true;
+	}
+	if(!sysInfoPressed)
+		return false;
+	auto m = GM::screenMetrics(window());
+	if(!sysInfoDragging && (std::abs(pos.x - sysInfoDownPos.x) > m.px(6) || std::abs(pos.y - sysInfoDownPos.y) > m.px(6)))
+		sysInfoDragging = true;
+	if(sysInfoDragging)
+	{
+		auto &app = appContext().applicationAs<EmuApp>();
+		auto r = viewRect();
+		auto c = pos - sysInfoGrab;
+		app.gameMenu.sysInfoX = std::clamp((c.x - r.x) * 1000 / std::max(1, r.xSize()), 0, 1000);
+		app.gameMenu.sysInfoY = std::clamp((c.y - r.y) * 1000 / std::max(1, r.ySize()), 0, 1000);
+		std::scoped_lock lock{sysInfoMutex};
+		placeSystemInfo();
+	}
+	if(e.isOff())
+	{
+		bool tapped = !sysInfoDragging && !e.canceled();
+		sysInfoPressed = false;
+		sysInfoDragging = false;
+		if(tapped)
+			appContext().applicationAs<EmuApp>().viewController().showGameMenu(GameMenuTab::General, event, GameMenuPage::systemInfo);
+	}
+	return true;
 }
 
 void EmuView::setAudioStats(AudioStats stats)

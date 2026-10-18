@@ -15,6 +15,7 @@
 
 #include "GameMenuUI.hh"
 #include <emuframework/EmuApp.hh>
+#include <emuframework/EmuViewController.hh>
 #include <imagine/gfx/RendererCommands.hh>
 #include <imagine/gfx/Renderer.hh>
 #include <imagine/gfx/BasicEffect.hh>
@@ -40,6 +41,12 @@ Metrics metrics(const Gfx::GlyphTextureSet &face)
 	return {std::max(.5f, face.nominalHeight() / 21.f)};
 }
 
+Metrics screenMetrics(const Window &win)
+{
+	auto size = win.size();
+	return {std::max(.5f, std::min(size.x, size.y) / 540.f)};
+}
+
 Gfx::TextureSpan atlas(EmuApp &app)
 {
 	return app.asset(AssetID::gameMenu);
@@ -48,11 +55,12 @@ Gfx::TextureSpan atlas(EmuApp &app)
 Faces faces(EmuApp &app, ViewAttachParams attach)
 {
 	auto &mgr = attach.viewManager;
+	bool made = app.menuFace.nominalHeight();
 	return
 	{
-		.normal = &mgr.defaultFace,
-		.bold = &mgr.defaultBoldFace,
-		.small = app.menuSmallFace.nominalHeight() ? &app.menuSmallFace : &mgr.defaultFace,
+		.normal = made ? &app.menuFace : &mgr.defaultFace,
+		.bold = made ? &app.menuBoldFace : &mgr.defaultBoldFace,
+		.small = made ? &app.menuSmallFace : &mgr.defaultFace,
 	};
 }
 
@@ -152,7 +160,7 @@ void Painter::upload(Gfx::RendererTask &task)
 		return;
 	if(capacity < quads.size())
 	{
-		capacity = std::max<size_t>(64, std::bit_ceil(quads.size()));
+		capacity = std::max<size_t>(512, std::bit_ceil(quads.size()));
 		indices = {task, capacity};
 		buff = {task, {.size = capacity}, indices};
 	}
@@ -240,7 +248,7 @@ CanvasView::CanvasView(ViewAttachParams attach):
 	fixedBg{attach.rendererTask}, scrollBg{attach.rendererTask}, scrollFg{attach.rendererTask}, fixedFg{attach.rendererTask},
 	labels{attach.rendererTask},
 	imageQuads{attach.rendererTask, {.size = 1}},
-	measure{attach.rendererTask, &attach.viewManager.defaultFace} {}
+	measure{attach.rendererTask, fonts.normal} {}
 
 CanvasView::~CanvasView() = default;
 
@@ -271,7 +279,7 @@ void CanvasView::rebuild()
 {
 	if(fullRect.xSize() <= 0 || fullRect.ySize() <= 0)
 		return;
-	m = metrics(*fonts.normal);
+	m = screenMetrics(window());
 	fixedBg.clear(); scrollBg.clear(); scrollFg.clear(); fixedFg.clear();
 	labels.reset();
 	images.clear();
@@ -291,6 +299,8 @@ void CanvasView::finishBuild()
 		focus = targets.empty() ? -1 : int(targets.size()) - 1;
 	if(pressed >= int(targets.size()))
 		pressed = -1;
+	if(dragging >= int(targets.size()))
+		dragging = -1;
 	// outline of the item in focus (keys) or under the finger
 	int outlined = pressed >= 0 ? pressed : (keyNav ? focus : -1);
 	if(outlined >= 0 && targets[outlined].focusOutline)
@@ -322,12 +332,18 @@ void CanvasView::finishBuild()
 
 void CanvasView::prepareDraw()
 {
+	// the view under a dialog only gets drawn, its text may have changed
+	// meanwhile (a sheet's setting rebuilding the editor under it)
+	if(underlay)
+		const_cast<View*>(underlay)->prepareDraw();
 	labels.prepareDraw();
 }
 
 void CanvasView::draw(Gfx::RendererCommands &__restrict__ cmds, ViewDrawParams) const
 {
 	using namespace Gfx;
+	if(underlay)
+		underlay->draw(cmds);
 	auto tex = atlas(app());
 	fixedBg.draw(cmds, tex);
 	WPt scroll{0, -scrollOffset()};
@@ -531,6 +547,8 @@ bool CanvasView::inputEvent(const Input::Event &e, ViewInputEventParams)
 	auto &m = *e.motionEvent();
 	if(!m.isPointer())
 		return false;
+	if(dragging >= int(targets.size()))
+		dragging = -1;
 	if(dragging >= 0)
 	{
 		auto drag = targets[dragging].onDrag;
@@ -668,7 +686,10 @@ void CanvasView::roundedImage(const Gfx::Texture &tex, WRect r, FRect uv, int ra
 
 DialogView::DialogView(ViewAttachParams attach, std::string title, std::string message, std::vector<Button> buttons):
 	CanvasView{attach},
-	title{std::move(title)}, message{std::move(message)}, buttons{std::move(buttons)} {}
+	title{std::move(title)}, message{std::move(message)}, buttons{std::move(buttons)} 
+{
+	underlay = &app().viewController().top();
+}
 
 std::unique_ptr<DialogView> DialogView::confirm(ViewAttachParams attach, std::string message, Action onYes, std::string title)
 {
@@ -746,7 +767,10 @@ bool DialogView::keyEvent(const Input::KeyEvent &key, const Input::Event &)
 
 ChoiceView::ChoiceView(ViewAttachParams attach, std::string title, std::vector<std::string> items, int selected, OnSelect onSelect):
 	CanvasView{attach},
-	title{std::move(title)}, items{std::move(items)}, selected{selected}, onSelect{std::move(onSelect)} {}
+	title{std::move(title)}, items{std::move(items)}, selected{selected}, onSelect{std::move(onSelect)} 
+{
+	underlay = &app().viewController().top();
+}
 
 void ChoiceView::build()
 {
@@ -822,6 +846,7 @@ MultiChoiceView::MultiChoiceView(ViewAttachParams attach, std::string title, std
 	title{std::move(title)}, items{std::move(items)}, checked{std::move(checked)},
 	onDone{std::move(onDone)}, minChecked{minChecked}
 {
+	underlay = &app().viewController().top();
 	this->checked.resize(this->items.size());
 }
 

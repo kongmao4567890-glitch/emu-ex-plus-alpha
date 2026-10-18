@@ -50,6 +50,11 @@ enum class AppKeyCode : KeyCode
 	hardReset,
 	resetMenu,
 	closeContent,
+	// the controls editor's 连招键 C1 - C4
+	macro1,
+	macro2,
+	macro3,
+	macro4,
 };
 
 inline constexpr struct AppKeys

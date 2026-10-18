@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <unistd.h>
+#include <zlib.h>
 import imagine;
 import configFile;
 import pathUtils;
@@ -457,7 +458,7 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			textureBufferMode = renderer.validateTextureBufferMode(textureBufferMode);
 			viewManager.defaultFace = {renderer, fontManager.makeSystem(), fontSettings(win)};
 			viewManager.defaultBoldFace = {renderer, fontManager.makeBoldSystem(), fontSettings(win)};
-			menuSmallFace = {renderer, fontManager.makeSystem(), smallFontSettings(win)};
+			makeMenuFaces(win);
 			startupTimer.phase("字体");
 			ViewAttachParams viewAttach{viewManager, win, renderer.task()};
 			auto &vController = inputManager.vController;
@@ -466,7 +467,10 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			win.setAcceptDnd(true);
 			renderer.setWindowValidOrientations(win, menuOrientation);
 			inputManager.updateInputDevices(ctx);
+			assetManager.setGamepadSkin(renderer, gamepadSkins[std::min<size_t>(gameMenu.vctrlSkin, gamepadSkins.size() - 1)].second);
 			vController.configure(win, renderer, viewManager.defaultFace);
+			// the in-game menu's icons: loaded now, never from inside a draw
+			asset(AssetID::gameMenu);
 			if(AppMeta::inputHasKeyboard)
 			{
 				vController.setKeyboardImage(asset(AssetID::keyboardOverlay));
@@ -912,9 +916,29 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 	}
 }
 
+bool EmuApp::savesInFallbackDirectory()
+{
+	return system().hasContent() && system().userSaveDirectory().empty()
+		&& (system().contentDirectory().size() || system().contentRealDirectory().size())
+		&& system().contentSaveDirectory() == system().fallbackSaveDirectory();
+}
+
 void EmuApp::onSystemCreated()
 {
 	updateVideoContentRotation();
+	if(savesInFallbackDirectory())
+	{
+		static bool askedForAccess{};
+		if(!askedForAccess && appContext().usesPermission(Permission::WRITE_EXT_STORAGE)
+			&& (askedForAccess = true, !appContext().requestPermission(Permission::WRITE_EXT_STORAGE)))
+		{
+			postMessage(6, false, "请在打开的设置页中为本应用开启「所有文件访问权限」，返回游戏后存档会自动放到游戏所在文件夹");
+		}
+		else
+		{
+			postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
+		}
+	}
 	if(!rewindManager.reset(system().stateSize()))
 	{
 		postErrorMessage(4, "回退（倒带）功能内存不足");
@@ -1099,9 +1123,168 @@ bool EmuApp::saveStateWithSlot(int slot, bool notify)
 	return true;
 }
 
-// .thumb layout: "EXST", version (1), 0, width, height, name length (uint16
-// each, little endian), the name in UTF-8, then width * height RGB565 pixels
+// A save's picture and name: "<state>.png", the picture as a plain PNG
+// with the name in an iTXt "Title" chunk. Older builds wrote "<state>.thumb"
+// ("EXST", version, 0, width, height, name length as little endian uint16,
+// the UTF-8 name, then RGB565 pixels), still read when there's no PNG.
 static constexpr std::string_view stateThumbMagic{"EXST"};
+static constexpr std::array<uint8_t, 8> pngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+static constexpr std::string_view pngTitleKey{"Title"};
+
+static uint32_t readBE32(const uint8_t *p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]; }
+
+static void putBE32(std::vector<uint8_t> &out, uint32_t v)
+{
+	for(int s = 24; s >= 0; s -= 8)
+		out.push_back((v >> s) & 0xFF);
+}
+
+static void putPngChunk(std::vector<uint8_t> &out, std::string_view type, std::span<const uint8_t> data)
+{
+	putBE32(out, data.size());
+	auto start = out.size();
+	out.insert(out.end(), type.begin(), type.end());
+	out.insert(out.end(), data.begin(), data.end());
+	auto crc = crc32(0, out.data() + start, out.size() - start);
+	putBE32(out, crc);
+}
+
+static std::vector<uint8_t> encodePng(const VideoThumbnail &thumb, std::string_view title)
+{
+	std::vector<uint8_t> out{pngSignature.begin(), pngSignature.end()};
+	int w = thumb ? thumb.w : 1, h = thumb ? thumb.h : 1;
+	std::vector<uint8_t> ihdr;
+	putBE32(ihdr, w);
+	putBE32(ihdr, h);
+	ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0}); // 8-bit RGB
+	putPngChunk(out, "IHDR", ihdr);
+	if(title.size())
+	{
+		std::vector<uint8_t> text{pngTitleKey.begin(), pngTitleKey.end()};
+		text.insert(text.end(), {0, 0, 0, 0, 0}); // uncompressed, no language or translated key
+		text.insert(text.end(), title.begin(), title.end());
+		putPngChunk(out, "iTXt", text);
+	}
+	std::vector<uint8_t> raw;
+	raw.reserve(size_t(h) * (1 + w * 3));
+	for(int y = 0; y < h; y++)
+	{
+		raw.push_back(0); // no filter
+		for(int x = 0; x < w; x++)
+		{
+			uint16_t p = thumb ? thumb.pixels[y * w + x] : 0;
+			int r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
+			raw.push_back((r << 3) | (r >> 2));
+			raw.push_back((g << 2) | (g >> 4));
+			raw.push_back((b << 3) | (b >> 2));
+		}
+	}
+	uLongf zSize = compressBound(raw.size());
+	std::vector<uint8_t> z(zSize);
+	if(compress2(z.data(), &zSize, raw.data(), raw.size(), 9) != Z_OK)
+		return {};
+	z.resize(zSize);
+	putPngChunk(out, "IDAT", z);
+	putPngChunk(out, "IEND", {});
+	return out;
+}
+
+// reads 8-bit RGB/RGBA PNGs (what encodePng() writes, or a picture the player
+// put there), returns false for anything else
+static bool decodePng(std::span<const uint8_t> data, VideoThumbnail &thumb, std::string &title)
+{
+	if(data.size() < 8 || !std::equal(pngSignature.begin(), pngSignature.end(), data.begin()))
+		return false;
+	int w{}, h{}, channels{};
+	std::vector<uint8_t> z;
+	for(size_t pos = 8; pos + 12 <= data.size();)
+	{
+		auto len = readBE32(&data[pos]);
+		if(pos + 12 + len > data.size())
+			return false;
+		std::string_view type{reinterpret_cast<const char*>(&data[pos + 4]), 4};
+		auto body = data.subspan(pos + 8, len);
+		if(type == "IHDR" && len >= 13)
+		{
+			w = readBE32(&body[0]);
+			h = readBE32(&body[4]);
+			if(body[8] != 8 || body[12] != 0 || (body[9] != 2 && body[9] != 6))
+				return false;
+			channels = body[9] == 2 ? 3 : 4;
+		}
+		else if(type == "iTXt" || type == "tEXt")
+		{
+			std::string_view s{reinterpret_cast<const char*>(body.data()), body.size()};
+			auto keyEnd = s.find('\0');
+			if(keyEnd != s.npos && s.substr(0, keyEnd) == pngTitleKey)
+			{
+				if(type == "tEXt")
+					title = s.substr(keyEnd + 1);
+				else if(keyEnd + 2 < s.size() && s[keyEnd + 1] == 0) // uncompressed only
+				{
+					auto langEnd = s.find('\0', keyEnd + 3);
+					auto transEnd = langEnd == s.npos ? s.npos : s.find('\0', langEnd + 1);
+					if(transEnd != s.npos)
+						title = s.substr(transEnd + 1);
+				}
+			}
+		}
+		else if(type == "IDAT")
+		{
+			z.insert(z.end(), body.begin(), body.end());
+		}
+		else if(type == "IEND")
+		{
+			break;
+		}
+		pos += 12 + len;
+	}
+	if(w <= 0 || h <= 0 || w > 1024 || h > 1024 || z.empty())
+		return false;
+	size_t stride = size_t(w) * channels;
+	std::vector<uint8_t> raw(size_t(h) * (1 + stride));
+	uLongf rawSize = raw.size();
+	if(uncompress(raw.data(), &rawSize, z.data(), z.size()) != Z_OK || rawSize != raw.size())
+		return false;
+	// undo the per-row filters in place
+	auto paeth = [](int a, int b, int c)
+	{
+		int p = a + b - c, pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
+		return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+	};
+	for(int y = 0; y < h; y++)
+	{
+		auto *row = &raw[y * (1 + stride)];
+		auto filter = row[0];
+		auto *cur = row + 1;
+		const uint8_t *prev = y ? &raw[(y - 1) * (1 + stride) + 1] : nullptr;
+		for(size_t i = 0; i < stride; i++)
+		{
+			int a = i >= size_t(channels) ? cur[i - channels] : 0;
+			int b = prev ? prev[i] : 0;
+			int c = prev && i >= size_t(channels) ? prev[i - channels] : 0;
+			switch(filter)
+			{
+				case 0: break;
+				case 1: cur[i] += a; break;
+				case 2: cur[i] += b; break;
+				case 3: cur[i] += (a + b) / 2; break;
+				case 4: cur[i] += paeth(a, b, c); break;
+				default: return false;
+			}
+		}
+	}
+	thumb.w = w;
+	thumb.h = h;
+	thumb.pixels.resize(size_t(w) * h);
+	for(int y = 0; y < h; y++)
+	{
+		auto *px = &raw[y * (1 + stride) + 1];
+		for(int x = 0; x < w; x++, px += channels)
+			thumb.pixels[y * w + x] = uint16_t(((px[0] >> 3) << 11) | ((px[1] >> 2) << 5) | (px[2] >> 3));
+	}
+	return true;
+}
 
 FS::PathString EmuApp::stateThumbnailPath(int slot) const
 {
@@ -1109,6 +1292,13 @@ FS::PathString EmuApp::stateThumbnailPath(int slot) const
 }
 
 FS::PathString EmuApp::stateInfoPath(std::string_view statePath)
+{
+	FS::PathString path{statePath};
+	path += ".png";
+	return path;
+}
+
+FS::PathString EmuApp::legacyStateInfoPath(std::string_view statePath)
 {
 	FS::PathString path{statePath};
 	path += ".thumb";
@@ -1137,7 +1327,17 @@ EmuApp::StateSlotInfo EmuApp::stateInfo(std::string_view statePath, std::string 
 {
 	StateSlotInfo info;
 	info.name = std::move(defaultName);
-	auto buff = FileUtils::bufferFromUri(appContext(), stateInfoPath(statePath), {.test = true});
+	{
+		auto png = FileUtils::bufferFromUri(appContext(), stateInfoPath(statePath), {.test = true});
+		std::string title;
+		if(png.size() && decodePng(png.span(), info.thumbnail, title))
+		{
+			if(title.size())
+				info.name = std::move(title);
+			return info;
+		}
+	}
+	auto buff = FileUtils::bufferFromUri(appContext(), legacyStateInfoPath(statePath), {.test = true});
 	auto data = buff.span();
 	auto u16 = [&](size_t offset) { return uint16_t(data[offset] | (data[offset + 1] << 8)); };
 	if(data.size() < 12 || std::string_view{reinterpret_cast<const char*>(data.data()), 4} != stateThumbMagic)
@@ -1166,29 +1366,22 @@ bool EmuApp::writeStateSlotInfo(int slot, std::string_view name, const VideoThum
 
 bool EmuApp::writeStateInfo(std::string_view statePath, std::string_view name, const VideoThumbnail &thumb)
 {
-	std::vector<uint8_t> out;
-	auto put16 = [&](unsigned v) { out.push_back(v & 0xFF); out.push_back((v >> 8) & 0xFF); };
-	out.insert(out.end(), stateThumbMagic.begin(), stateThumbMagic.end());
-	out.push_back(1);
-	out.push_back(0);
-	put16(thumb ? thumb.w : 0);
-	put16(thumb ? thumb.h : 0);
 	name = name.substr(0, std::min<size_t>(name.size(), 255));
-	put16(name.size());
-	out.insert(out.end(), name.begin(), name.end());
-	if(thumb)
-	{
-		auto bytes = reinterpret_cast<const uint8_t*>(thumb.pixels.data());
-		out.insert(out.end(), bytes, bytes + thumb.pixels.size() * 2);
-	}
+	auto out = encodePng(thumb, name);
+	if(out.empty())
+		return false;
 	try
 	{
 		auto io = appContext().openFileUri(stateInfoPath(statePath), OpenFlags::newFile());
-		return io.write(std::span<const uint8_t>{out}).bytes == ssize_t(out.size());
+		bool ok = io.write(std::span<const uint8_t>{out}).bytes == ssize_t(out.size());
+		// the old format would otherwise go stale next to it
+		if(ok)
+			appContext().removeFileUri(legacyStateInfoPath(statePath));
+		return ok;
 	}
 	catch(std::exception &err)
 	{
-		log.error("error writing state thumbnail:{}", err.what());
+		log.error("error writing state picture:{}", err.what());
 		return false;
 	}
 }
@@ -1208,6 +1401,7 @@ bool EmuApp::deleteState(CStringView statePath)
 {
 	auto ctx = appContext();
 	ctx.removeFileUri(stateInfoPath(statePath));
+	ctx.removeFileUri(legacyStateInfoPath(statePath));
 	return ctx.removeFileUri(statePath);
 }
 
@@ -1577,6 +1771,13 @@ void EmuApp::configureAppForEmulation(bool running)
 
 void EmuApp::onFocusChange(bool in)
 {
+	// "all files access" granted while away: move the saves to the game's folder
+	if(in && savesInFallbackDirectory())
+	{
+		system().setUserSaveDirectory("");
+		if(!savesInFallbackDirectory())
+			postMessage(4, false, "已获得文件访问权限，之后的存档会保存在游戏所在文件夹");
+	}
 	if(viewController().isShowingEmulation())
 	{
 		if(in && system().isPaused())

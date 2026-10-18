@@ -193,6 +193,9 @@ public:
 	bool removeCheat(Cheat&);
 	void forEachCheat(DelegateFunc<bool(Cheat&, std::string_view)>);
 	void forEachCheatCode(Cheat&, DelegateFunc<bool(CheatCode&, std::string_view)>);
+	// adds the cheats in a pasted list, returns how many or -1 if the system has no parser
+	int batchAddCheats(EmuApp&, const char* text);
+	bool canBatchAddCheats() const;
 
 	ApplicationContext appContext() const { return appCtx; }
 	bool isActive() const { return state == State::ACTIVE; }
@@ -207,6 +210,7 @@ public:
 	std::string_view systemName() const;
 	std::string_view shortSystemName() const;
 	const auto &contentDirectory() const { return contentDirectory_; }
+	const auto &contentRealDirectory() const { return contentRealDirectory_; }
 	FS::PathString contentDirectory(std::string_view name) const;
 	FS::PathString contentFilePath(std::string_view ext) const;
 	const auto &contentLocation() const { return contentLocation_; }
@@ -338,11 +342,12 @@ protected:
 	std::string contentDisplayName_; // more descriptive content name set by system
 	FS::PathString contentSaveDirectory_;
 	FS::PathString userSaveDirectory_;
+	FS::PathString contentRealDirectory_; // folder of a URI's file on shared storage, if found
 
 	void setupContentUriPaths(CStringView uri, std::string_view displayName);
 	void setupContentFilePaths(CStringView filePath, std::string_view displayName);
-	bool canWriteToDirectory(CStringView dir) const;
 	void updateContentSaveDirectory();
+	FS::PathString realDirectoryOfUri(CStringView uri) const;
 	void closeAndSetupNew(CStringView path, std::string_view displayName);
 
 public:

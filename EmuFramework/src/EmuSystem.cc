@@ -15,6 +15,7 @@
 
 #include <emuframework/EmuSystem.hh>
 #include <emuframework/EmuApp.hh>
+#include <unistd.h>
 import pathUtils;
 import imagine;
 
@@ -82,13 +83,50 @@ void EmuSystem::setupContentUriPaths(CStringView uri, std::string_view displayNa
 	contentName_ = withoutDotExtension(contentFileName_);
 	contentLocation_ = uri;
 	contentDirectory_ = FS::dirnameUri(uri);
+	contentRealDirectory_ = realDirectoryOfUri(uri);
 	updateContentSaveDirectory();
+}
+
+// Any app can hand over a game (file managers, "open with", the system
+// picker) with a URI that names no folder, but the file it opens is almost
+// always a real file on shared storage: the descriptor's /proc link names it
+FS::PathString EmuSystem::realDirectoryOfUri(CStringView uri) const
+{
+	try
+	{
+		auto fd = appContext().openFileUriFd(uri, {.read = true, .test = true});
+		if(int(fd) < 0)
+			return {};
+		std::array<char, 1024> buf{};
+		auto link = std::format("/proc/self/fd/{}", int(fd));
+		auto len = readlink(link.c_str(), buf.data(), buf.size() - 1);
+		if(len <= 0)
+			return {};
+		std::string_view path{buf.data(), size_t(len)};
+		if(!path.starts_with('/') || path.starts_with("/proc/") || path.find(" (deleted)") != path.npos)
+			return {};
+		// the FUSE view of shared storage is the same folder seen by other apps
+		FS::PathString dir{FS::dirname(std::string{path})};
+		if(dir.starts_with("/mnt/user/0/emulated/0"))
+			{
+			FS::PathString d{"/storage/emulated/0"};
+			d += std::string_view{dir}.substr(22);
+			dir = d;
+		}
+		log.info("real content directory:{}", dir);
+		return dir;
+	}
+	catch(...)
+	{
+		return {};
+	}
 }
 
 void EmuSystem::setupContentFilePaths(CStringView filePath, std::string_view displayName)
 {
 	contentFileName_ = displayName;
 	contentName_ = withoutDotExtension(contentFileName_);
+	contentRealDirectory_ = {};
 	// find the realpath of the dirname portion separately in case the file is a symlink
 	auto fileDir = FS::dirname(filePath);
 	if(fileDir == ".")
@@ -112,25 +150,58 @@ void EmuSystem::setupContentFilePaths(CStringView filePath, std::string_view dis
 	updateContentSaveDirectory();
 }
 
-bool EmuSystem::canWriteToDirectory(CStringView dir) const
+// The system file picker hands over "content://com.android.externalstorage.documents/..."
+// URIs. Their document id ("primary:ROMs/NES") names a real folder on shared
+// storage, which the app can write to directly with "all files access".
+static FS::PathString externalStoragePath(std::string_view uri)
 {
-	if(!isUri(dir))
-		return hasWriteAccessToDir(dir);
-	try
+	constexpr std::string_view provider{"content://com.android.externalstorage.documents/"};
+	if(!uri.starts_with(provider))
+		return {};
+	auto idPos = uri.rfind("/document/");
+	if(idPos == uri.npos)
 	{
-		auto testPath = FS::uriString(dir, ".safe-to-delete-me");
+		idPos = uri.rfind("/tree/");
+		if(idPos == uri.npos)
+			return {};
+		idPos += 6;
+	}
+	else
+	{
+		idPos += 10;
+	}
+	std::string id;
+	auto enc = uri.substr(idPos);
+	for(size_t i = 0; i < enc.size(); i++)
+	{
+		if(enc[i] == '%' && i + 2 < enc.size())
 		{
-			auto io = appContext().openFileUri(testPath, OpenFlags::testNewFile());
-			if(!io)
-				return false;
+			id += char(std::stoi(std::string{enc.substr(i + 1, 2)}, nullptr, 16));
+			i += 2;
 		}
-		appContext().removeFileUri(testPath);
-		return true;
+		else
+		{
+			id += enc[i];
+		}
 	}
-	catch(...)
+	auto colon = id.find(':');
+	if(colon == id.npos)
+		return {};
+	auto volume = std::string_view{id}.substr(0, colon);
+	auto rel = std::string_view{id}.substr(colon + 1);
+	FS::PathString path{"/storage/"};
+	if(volume == "primary")
+		path = "/storage/emulated/0";
+	else
+		path += volume;
+	if(rel.size())
 	{
-		return false;
+		path += '/';
+		path += rel;
 	}
+	while(path.size() > 1 && path.back() == '/')
+		path.pop_back();
+	return path;
 }
 
 void EmuSystem::updateContentSaveDirectory()
@@ -146,16 +217,36 @@ void EmuSystem::updateContentSaveDirectory()
 	}
 	else
 	{
-		// Saves go next to the game. A file the system picker handed over on its
-		// own (a document URI outside any granted folder tree) has no folder that
-		// can be written, so those fall back to the app's folder.
-		bool dirIsWritableUri = !isUri(contentDirectory_) || std::string_view{contentDirectory_}.find("/tree/") != std::string_view::npos;
-		// a game folder the app can't write to (no "all files access", a
-		// read-only card...) would fail the game's load as soon as a core opens
-		// its save file, so check by making a file there
-		if(contentDirectory_.size() && dirIsWritableUri && canWriteToDirectory(contentDirectory_))
-			contentSaveDirectory_ = contentDirectory_;
-		else
+		// Saves go in the game's own folder
+		contentSaveDirectory_ = {};
+		if(contentDirectory_.empty() && contentRealDirectory_.size() && hasWriteAccessToDir(contentRealDirectory_))
+			contentSaveDirectory_ = contentRealDirectory_;
+		else if(contentDirectory_.size())
+		{
+			if(!isUri(contentDirectory_))
+			{
+				if(hasWriteAccessToDir(contentDirectory_))
+					contentSaveDirectory_ = contentDirectory_;
+			}
+			else if(auto path = externalStoragePath(contentDirectory_); path.size() && hasWriteAccessToDir(path))
+			{
+				// a picked file's folder, as a plain path
+				contentSaveDirectory_ = path;
+			}
+			else if(contentRealDirectory_.size() && hasWriteAccessToDir(contentRealDirectory_))
+			{
+				contentSaveDirectory_ = contentRealDirectory_;
+			}
+			else if(std::string_view{contentDirectory_}.find("/tree/") != std::string_view::npos)
+			{
+				// a folder the player granted access to
+				contentSaveDirectory_ = contentDirectory_;
+			}
+		}
+		// a game folder that can't be written (no "all files access", a
+		// read-only card) would fail the game's load as soon as a core opens
+		// its save file
+		if(contentSaveDirectory_.empty())
 			contentSaveDirectory_ = fallbackSaveDirectory(true);
 	}
 	log.info("updated content save path:{}", contentSaveDirectory_);
@@ -183,6 +274,7 @@ void EmuSystem::clearGamePaths()
 	contentDisplayName_ = {};
 	contentFileName_ = {};
 	contentDirectory_ = {};
+	contentRealDirectory_ = {};
 	contentLocation_ = {};
 	contentSaveDirectory_ = {};
 }

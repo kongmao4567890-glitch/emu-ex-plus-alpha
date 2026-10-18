@@ -55,13 +55,19 @@ void EmuApp::applyFontSize(Window &win)
 	log.info("setting up font with pixel height:{}", settings.pixelHeight());
 	viewManager.defaultFace.setFontSettings(renderer, settings);
 	viewManager.defaultBoldFace.setFontSettings(renderer, settings);
-	menuSmallFace.setFontSettings(renderer, smallFontSettings(win));
 }
 
-Data::FontSettings EmuApp::smallFontSettings(Window &win) const
+void EmuApp::makeMenuFaces(Window &win)
 {
-	return {std::max(1, fontSettings(win).pixelHeight() * 5 / 6)};
+	auto size = win.size();
+	float unit = std::max(.5f, std::min(size.x, size.y) / 540.f);
+	auto px = [&](float u) { return Data::FontSettings{std::max(8, int(std::round(u * unit)))}; };
+	menuFace = {renderer, fontManager.makeSystem(), px(18)};
+	menuBoldFace = {renderer, fontManager.makeBoldSystem(), px(20)};
+	menuSmallFace = {renderer, fontManager.makeSystem(), px(15)};
 }
+
+
 
 Data::FontSettings EmuApp::fontSettings(Window &win) const
 {

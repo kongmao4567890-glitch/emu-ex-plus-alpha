@@ -39,10 +39,10 @@ inline constexpr std::u16string_view gameMenuViewName{u"游戏菜单"};
 
 enum class GameMenuTab : uint8_t
 {
-	General, Cheats, Saves, Rewind, VControls
+	General, Cheats, Saves, Rewind, VControls, Gamepad, Translate
 };
 
-inline constexpr int gameMenuTabCount = 5;
+inline constexpr int gameMenuTabCount = 7;
 
 // Second-level pages that open inside the panel in place of the tab's page
 enum class GameMenuPage : uint8_t
@@ -81,6 +81,9 @@ private:
 	std::array<WRect, gameMenuTabCount> tabRects{};
 	WRect leftRect{}, rightRect{}, tabsArea{}, barRect{}, panelRect{};
 	int tabScroll{};
+	int tabDragFrom{-1}, tabDragScroll{};
+	bool tabDragging{};
+	bool revealTab{true};
 	GameMenuTab tab;
 	int pressedTab{-1}; // tabs, then -2 = L, -3 = R
 	bool keyNavOnAdd{};

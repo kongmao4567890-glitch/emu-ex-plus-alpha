@@ -36,6 +36,7 @@ namespace IG
 {
 
 void deliverPictureTranslation(ApplicationContext, ApplicationContext::PictureTranslation);
+void deliverTextInput(ApplicationContext, std::optional<std::string>);
 
 static SystemLogger log{"App"};
 static JavaVM* jVM{};
@@ -381,6 +382,18 @@ void AndroidApplication::initActivity(JNIEnv *env, jobject baseActivity, jclass 
 					auto name = JNI::StringChars{env, jDisplayName};
 					log.info("picked URI:{} name:{}", uri.data(), name.data());
 					app.handleDocumentIntentResult(ctx, uri, name);
+				}
+			},
+			{
+				"textEntered", "(JLjava/lang/String;)V",
+				(void*)
+				+[](JNIEnv* env, jobject, jlong nUserData, jstring jText)
+				{
+					ApplicationContext ctx{reinterpret_cast<ANativeActivity*>(nUserData)};
+					std::optional<std::string> text;
+					if(jText)
+						text = std::string{JNI::StringChars{env, jText}.data()};
+					deliverTextInput(ctx, std::move(text));
 				}
 			},
 			{

@@ -78,6 +78,7 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 	static native void uriPicked(long nativeUserData, String uri, String name);
 	static native boolean uriFileListed(long nativeUserData, String uri, String name, boolean isDir);
 	static native void pictureTranslated(long nativeUserData, String error, String[] src, String[] dst, int[] rects);
+	static native void textEntered(long nativeUserData, String text);
 	private static final int commonUILayoutFlags = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
 		| View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
 	private Display defaultDpy;
@@ -611,6 +612,67 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 			case "69006": return "图片尺寸不符合要求";
 			default: return "翻译失败（错误码 " + code + (msg != null && !msg.isEmpty() ? "：" + msg : "") + "）";
 		}
+	}
+
+	// A dialog with an edit box that takes several lines (pasted cheat lists),
+	// answered through textEntered(), with null when canceled
+	void inputText(final long nativeUserData, final String title, final String hint,
+		final String initialText, final boolean multiline)
+	{
+		runOnUiThread(new Runnable() { public void run()
+		{
+			final android.widget.EditText edit = new android.widget.EditText(BaseActivity.this);
+			edit.setText(initialText);
+			edit.setHint(hint);
+			if(multiline)
+			{
+				edit.setSingleLine(false);
+				edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE |
+					android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+				edit.setMinLines(5);
+				edit.setMaxLines(12);
+				edit.setGravity(Gravity.TOP | Gravity.LEFT);
+				edit.setHorizontallyScrolling(false);
+			}
+			else
+			{
+				edit.setSingleLine(true);
+			}
+			edit.setSelection(edit.getText().length());
+			android.widget.FrameLayout frame = new android.widget.FrameLayout(BaseActivity.this);
+			int pad = (int)(20 * getResources().getDisplayMetrics().density);
+			frame.setPadding(pad, pad / 2, pad, 0);
+			frame.addView(edit);
+			final boolean[] answered = {false};
+			android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(BaseActivity.this,
+					android.R.style.Theme_DeviceDefault_Dialog_Alert)
+				.setTitle(title)
+				.setView(frame)
+				.setPositiveButton("确定", new android.content.DialogInterface.OnClickListener()
+				{
+					public void onClick(android.content.DialogInterface d, int which)
+					{
+						answered[0] = true;
+						textEntered(nativeUserData, edit.getText().toString());
+					}
+				})
+				.setNegativeButton("取消", null)
+				.create();
+			dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener()
+			{
+				public void onDismiss(android.content.DialogInterface d)
+				{
+					if(!answered[0])
+					{
+						answered[0] = true;
+						textEntered(nativeUserData, null);
+					}
+				}
+			});
+			dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+			dialog.show();
+			edit.requestFocus();
+		}});
 	}
 
 	// Game translator: Baidu picture translation of the given 0xAARRGGBB

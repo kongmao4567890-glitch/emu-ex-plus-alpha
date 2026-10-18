@@ -377,6 +377,9 @@ void ApplicationContext::setSwappedConfirmKeys(std::optional<bool> opt)
 [[gnu::weak]] bool ApplicationContext::translatePicture(std::span<const uint32_t>, int, int,
 	PictureTranslationParams, PictureTranslationDelegate) const { return false; }
 
+[[gnu::weak]] bool ApplicationContext::inputText(std::string_view, std::string_view, std::string_view,
+	bool, TextInputDelegate) const { return false; }
+
 [[gnu::weak]] bool ApplicationContext::usesPermission(Permission) const { return false; }
 
 [[gnu::weak]] bool ApplicationContext::permissionIsRestricted(Permission) const { return false; }

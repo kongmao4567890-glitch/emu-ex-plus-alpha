@@ -87,7 +87,7 @@ void VControllerDPad::setSize(Gfx::Renderer &r, int sizeInPixels)
 	auto rect = makeWindowRectRel({0, 0}, {btnSizePixels, btnSizePixels});
 	bool changedSize = rect.xSize() != padBaseArea.xSize();
 	padBaseArea = rect;
-	padArea = {{}, {int(padBaseArea.xSize() * 1.5f), int(padBaseArea.xSize() * 1.5f)}};
+	padArea = {{}, {int(padBaseArea.xSize() * areaScale), int(padBaseArea.xSize() * areaScale)}};
 	if(changedSize)
 		updateBoundingAreaGfx(r);
 }

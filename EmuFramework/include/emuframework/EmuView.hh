@@ -25,6 +25,8 @@
 #endif
 #include <memory>
 #include <vector>
+#include <mutex>
+#include <string>
 
 namespace EmuEx
 {
@@ -66,6 +68,9 @@ public:
 	// refreshed once a second by updateSystemInfo() on the thread drawing frames
 	void setShowSystemInfo(bool);
 	void updateSystemInfo();
+	void applySystemInfo();
+	// drags the info strip around the screen, a tap opens its settings, on the main thread
+	bool systemInfoPointerEvent(const Input::MotionEvent &, const Input::Event &);
 	EmuVideoLayer *videoLayer() const { return layer; }
 	auto& system(this auto&& self) { return *self.sysPtr; }
 
@@ -94,6 +99,11 @@ private:
 	std::vector<std::unique_ptr<SysInfoPiece>> sysInfoPieces;
 	size_t sysInfoPieceCount{};
 	std::unique_ptr<GM::Painter> sysInfoBg;
+	std::vector<std::pair<std::string, Gfx::Color>> sysInfoPending;
+	std::mutex sysInfoMutex;
+	WRect sysInfoBox{};
+	WPt sysInfoGrab{}, sysInfoDownPos{};
+	bool sysInfoPressed{}, sysInfoDragging{};
 	SteadyClockTimePoint sysInfoLastTime{};
 	long long sysInfoLastCpuTicks{};
 	int sysInfoFrames{};
@@ -115,6 +125,7 @@ private:
 		}
 	}
 
+	void placeSystemInfo();
 	void updateStatsDisplay();
 	void placeStats();
 };

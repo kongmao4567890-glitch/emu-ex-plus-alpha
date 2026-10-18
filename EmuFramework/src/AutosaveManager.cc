@@ -112,6 +112,7 @@ bool AutosaveManager::clearState()
 		else
 			appContext().openFileUri(statePath(), OpenFlags::newFile());
 		appContext().removeFileUri(EmuApp::stateInfoPath(statePath()));
+		appContext().removeFileUri(EmuApp::legacyStateInfoPath(statePath()));
 		return true;
 	}
 	catch(std::exception &err)

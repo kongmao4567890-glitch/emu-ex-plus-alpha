@@ -55,9 +55,12 @@ private:
 	// laid out on the drawing thread, set from the main thread
 	std::mutex layoutMutex;
 	std::atomic_bool hasTexts{};
+	std::atomic_bool prepareRequested{};
 	bool dirty{};
 
 	void layout();
+	void prepareLocked();
+	void requestPrepare();
 	Gfx::GlyphTextureSet &faceForSize(int px);
 };
 

@@ -27,7 +27,10 @@ import imagine;
 import std;
 #else
 #include <imagine/input/inputDefs.hh>
+#include <imagine/base/Timer.hh>
+#include <imagine/time/Time.hh>
 #include <string>
+#include <vector>
 #include <string_view>
 #include <memory>
 #include <algorithm>
@@ -51,7 +54,8 @@ public:
 	bool turboModifierActive{};
 
 	InputManager(ApplicationContext ctx):
-		vController{ctx} {}
+		vController{ctx},
+		macroTimer{{.debugLabel = "InputManager::macroTimer"}, [this]{ return stepMacro(); }} {}
 	bool handleKeyInput(EmuApp&, KeyInfo, const Input::Event& srcEvent);
 	bool handleAppActionKeyInput(EmuApp&, InputAction, const Input::Event& srcEvent);
 	void handleSystemKeyInput(EmuApp&, KeyInfo, Input::Action, uint32_t metaState = 0, SystemKeyInputFlags = {});
@@ -78,8 +82,24 @@ public:
 	KeyInfo validateSystemKey(KeyInfo, bool isUIKey) const;
 	void updateKeyboardMapping();
 	void toggleKeyboard();
+	void runMacro(EmuApp &, int slot);
+	void stopMacro();
 
 private:
+	struct MacroStep
+	{
+		KeyCode key{}; // 0 = only waits
+		bool press{};
+		Milliseconds wait{};
+	};
+	Timer macroTimer;
+	std::vector<MacroStep> macroSteps;
+	size_t macroNext{};
+	std::vector<KeyCode> macroHeld;
+	EmuApp *macroApp{};
+
+	bool stepMacro();
+
 	static constexpr SystemLogger log{"InputManager"};
 };
 

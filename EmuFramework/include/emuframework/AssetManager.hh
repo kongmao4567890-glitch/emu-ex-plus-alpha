@@ -23,6 +23,8 @@ import imagine;
 #include <imagine/util/enum.hh>
 #include <imagine/util/rectangle2.h>
 #endif
+#include <string>
+#include <string_view>
 
 namespace EmuEx
 {
@@ -81,12 +83,18 @@ struct AssetDesc
 class AssetManager
 {
 public:
-	AssetManager(ApplicationContext ctx): pixmapReader{ctx} {}
+	AssetManager(ApplicationContext ctx): appCtx{ctx}, pixmapReader{ctx} {}
 	Gfx::TextureSpan get(Gfx::Renderer&, AssetID) const;
 	Gfx::TextureSpan get(Gfx::Renderer&, AssetDesc) const;
 	Gfx::TextureSpan collectTextCloseAsset(Gfx::Renderer&) const;
+	// the on-screen controls' picture from another file (a skin), empty = the default
+	void setGamepadSkin(Gfx::Renderer&, std::string_view file);
+	bool hasAsset(const char *name) const;
 
 private:
+	std::string gamepadSkin;
+	ApplicationContext appCtx;
+
 	mutable Gfx::Texture assetBuffImg[enumCount<AssetFileID>];
 public:
 	[[no_unique_address]] Data::PixmapReader pixmapReader;

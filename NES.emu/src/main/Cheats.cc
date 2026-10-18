@@ -192,75 +192,110 @@ void NesSystem::forEachCheatCode(Cheat& cheat, DelegateFunc<bool(CheatCode&, std
 	}
 }
 
+// Cheat lists as the reference app takes them, plus the older "name|code":
+//   #描述            starts a cheat, its code lines follow
+//   D#组 / F#组 ... E  a group: each #子描述 inside becomes "组-子描述"
+//   codes: XXXXXX / XXXXXXXX (Game Genie), XXXX-XX or XXXX-XX-XX (RAM
+//   address-value-compare, ':' also accepted)
 int NesSystem::batchAddCheats(EmuApp& app, const char* text)
 {
-	int count = 0;
-	std::string_view input{text};
-	std::string pendingName;
-	Cheat* currentCheat = nullptr;
-	auto lines = std::views::split(input, '\n');
-	for(auto line: lines)
+	if(!text || !*text)
+		return 0;
+	auto trim = [](std::string_view s)
 	{
-		std::string_view lineStr{line};
-		while(!lineStr.empty() && ::isspace(static_cast<unsigned char>(lineStr.front())))
-			lineStr.remove_prefix(1);
-		while(!lineStr.empty() && ::isspace(static_cast<unsigned char>(lineStr.back())))
-			lineStr.remove_suffix(1);
-		if(lineStr.empty()) continue;
-		if(lineStr.back() == '|')
+		while(!s.empty() && ::isspace(static_cast<unsigned char>(s.front())))
+			s.remove_prefix(1);
+		while(!s.empty() && ::isspace(static_cast<unsigned char>(s.back())))
+			s.remove_suffix(1);
+		return s;
+	};
+	auto isGG = [](std::string_view c)
+	{
+		return (c.size() == 6 || c.size() == 8) &&
+			std::ranges::all_of(c, [](char ch){ return std::string_view{"APZLGITYEOXUKSVNapzlgityeoxuksvn"}.contains(ch); });
+	};
+	size_t firstNew = cheats.size();
+	int count = 0;
+	std::string pendingName, groupName;
+	int currentCheat = -1;
+	auto nameFor = [&](std::string_view n)
+	{
+		std::string name{n};
+		if(name.empty())
+			name = "金手指 " + std::to_string(count + 1);
+		if(groupName.size())
+			name = groupName + "-" + name;
+		return name;
+	};
+	deferCheatWrites = true;
+	for(auto line : std::views::split(std::string_view{text}, '\n'))
+	{
+		auto lineStr = trim(std::string_view{line});
+		if(lineStr.empty())
+			continue;
+		if(lineStr == "E" || lineStr == "e")
 		{
-			pendingName = std::string{lineStr.substr(0, lineStr.size() - 1)};
-			if(pendingName.empty())
-				pendingName = "金手指 " + std::to_string(count + 1);
-			currentCheat = nullptr;
+			groupName.clear();
+			currentCheat = -1;
 			continue;
 		}
-		auto pipePos = lineStr.find('|');
-		std::string name, code;
-		if(pipePos != std::string_view::npos)
+		if(lineStr.size() >= 2 && (lineStr[0] == 'D' || lineStr[0] == 'F' || lineStr[0] == 'd' || lineStr[0] == 'f') && lineStr[1] == '#')
 		{
-			name = std::string{lineStr.substr(0, pipePos)};
-			code = std::string{lineStr.substr(pipePos + 1)};
-			if(name.empty())
-				name = "金手指 " + std::to_string(count + 1);
-			pendingName.clear();
-			currentCheat = nullptr;
+			groupName = trim(lineStr.substr(2));
+			currentCheat = -1;
+			continue;
 		}
-		else
+		if(lineStr[0] == '#')
 		{
-			code = std::string{lineStr};
+			pendingName = nameFor(trim(lineStr.substr(1)));
+			currentCheat = -1;
+			continue;
 		}
-		while(!code.empty() && ::isspace(static_cast<unsigned char>(code.front())))
-			code.erase(code.begin());
-		while(!code.empty() && ::isspace(static_cast<unsigned char>(code.back())))
-			code.pop_back();
-		if(code.empty()) continue;
-		unsigned flags = isValidGGCodeLen(code.c_str()) ? 1 : 0;
-		if(!name.empty())
+		if(lineStr.back() == '|')
 		{
-			currentCheat = newCheat(app, name.c_str(), {code.c_str(), flags});
-			if(currentCheat) count++;
+			pendingName = nameFor(trim(lineStr.substr(0, lineStr.size() - 1)));
+			currentCheat = -1;
+			continue;
 		}
-		else if(!pendingName.empty())
+		std::string_view codeStr = lineStr;
+		if(auto pipePos = lineStr.find('|'); pipePos != std::string_view::npos)
 		{
-			currentCheat = newCheat(app, pendingName.c_str(), {code.c_str(), flags});
-			if(currentCheat) count++;
-			pendingName.clear();
+			pendingName = nameFor(trim(lineStr.substr(0, pipePos)));
+			codeStr = trim(lineStr.substr(pipePos + 1));
+			currentCheat = -1;
 		}
-		else if(currentCheat)
+		// one or more codes on the line
+		std::string normalized;
+		for(char ch : codeStr)
+			normalized += (ch == ',' || ch == '+' || ch == ';') ? ' ' : ch;
+		for(auto part : std::views::split(std::string_view{normalized}, ' '))
 		{
-			auto* cPtr = currentCheat;
-			addCheatCode(app, cPtr, {code.c_str(), flags});
-		}
-		else
-		{
-			std::string defName = "金手指 " + std::to_string(count + 1);
-			currentCheat = newCheat(app, defName.c_str(), {code.c_str(), flags});
-			if(currentCheat) count++;
+			std::string code{trim(std::string_view{part})};
+			if(code.empty())
+				continue;
+			unsigned flags = isGG(code) ? 1 : 0;
+			if(!flags)
+				std::ranges::replace(code, '-', ':');
+			if(currentCheat < 0)
+			{
+				auto name = pendingName.size() ? pendingName : nameFor("");
+				pendingName.clear();
+				if(!newCheat(app, name.c_str(), {code.c_str(), flags}))
+					continue;
+				currentCheat = int(cheats.size()) - 1;
+				count++;
+			}
+			else
+			{
+				Cheat *cPtr = &static_cast<Cheat&>(cheats[currentCheat]);
+				addCheatCode(app, cPtr, {code.c_str(), flags});
+			}
 		}
 	}
-	for(auto& c: cheats)
-		static_cast<Cheat&>(c).status = 1;
+	// the new ones start on, the player's others keep their state
+	for(size_t i = firstNew; i < cheats.size(); i++)
+		cheats[i].status = 1;
+	deferCheatWrites = false;
 	syncCheats();
 	return count;
 }
