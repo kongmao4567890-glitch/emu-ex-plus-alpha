@@ -49,6 +49,7 @@ public:
 protected:
 	TextMenuItem loadGame;
 	TextMenuItem systemActions;
+	TextMenuItem nativeSystemActions; // the original 系统操作 menu with the system's own items
 	TextMenuItem recentGames;
 	TextMenuItem bundledGames;
 	TextMenuItem options;

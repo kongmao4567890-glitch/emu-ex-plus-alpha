@@ -195,6 +195,15 @@ protected:
 			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
 		}});
 		list.push_back({Icon::grid, "游戏列表", [this](const Input::Event &e) { app().viewController().showGameList(e); }});
+		// the original menus, with every system's own options and actions
+		list.push_back({Icon::listChecks, "系统操作", [this](const Input::Event &e)
+		{
+			pushAndShow(app().makeView(attachParams(), EmuApp::ViewID::SYSTEM_ACTIONS), e);
+		}});
+		list.push_back({Icon::inbox, "主菜单", [this](const Input::Event &)
+		{
+			app().viewController().popToRoot();
+		}});
 		return list;
 	}
 
