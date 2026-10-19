@@ -676,6 +676,7 @@ void EmuApp::launchSystem(const Input::Event &e)
 	if(autosaveManager.autosaveLaunchMode == AutosaveLaunchMode::Ask)
 	{
 		autosaveManager.resetSlot(noAutosaveName);
+		autosaveManager.load();
 		viewController().pushAndShow(EmuApp::makeView(attachParams(), EmuApp::ViewID::SYSTEM_ACTIONS), e);
 		viewController().pushAndShow(std::make_unique<AutosaveSlotView>(attachParams()), e);
 	}
@@ -908,8 +909,7 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 			ctx.fileUriDisplayName(system().contentLocation()), params,
 			[](int, int, const char*){ return true; });
 		onSystemCreated();
-		if(autosaveManager.slotName() != noAutosaveName)
-			system().loadBackupMemory(*this);
+		system().loadBackupMemory(*this);
 	}
 	catch(...)
 	{
@@ -1776,9 +1776,15 @@ void EmuApp::onFocusChange(bool in)
 	// "all files access" granted while away: move the saves to the game's folder
 	if(in && savesInFallbackDirectory())
 	{
+		// write out what the game has so far, so the newer of it and any save
+		// already in the game's folder is the one that ends up there
+		system().flushBackupMemory(*this);
 		system().setUserSaveDirectory("");
 		if(!savesInFallbackDirectory())
-			postMessage(4, false, "已获得文件访问权限，之后的存档会保存在游戏所在文件夹");
+		{
+			try { system().loadBackupMemory(*this); } catch(...) {}
+			postMessage(4, false, "已获得文件访问权限，存档已改为保存在游戏所在文件夹");
+		}
 	}
 	if(viewController().isShowingEmulation())
 	{

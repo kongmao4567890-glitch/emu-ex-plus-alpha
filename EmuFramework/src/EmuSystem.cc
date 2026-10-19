@@ -247,37 +247,69 @@ void EmuSystem::updateContentSaveDirectory()
 		// read-only card) would fail the game's load as soon as a core opens
 		// its save file
 		if(contentSaveDirectory_.empty())
+		{
 			contentSaveDirectory_ = fallbackSaveDirectory(true);
+			// saves put next to the game by hand (or by another emulator) can
+			// often still be read even when the folder can't be written
+			if(isUri(contentDirectory_))
+				syncSaves(externalStoragePath(contentDirectory_), contentSaveDirectory_);
+			syncSaves(contentDirectory_, contentSaveDirectory_);
+			syncSaves(contentRealDirectory_, contentSaveDirectory_);
+		}
 		else
-			adoptOldSaves(fallbackSaveDirectory(false));
+		{
+			syncSaves(fallbackSaveDirectory(false), contentSaveDirectory_);
+		}
 	}
 	log.info("updated content save path:{}", contentSaveDirectory_);
 }
 
-// Saves made before they went in the game's folder (or while it couldn't be
-// written) are in the app's own save folder: copy this game's ones that the
-// game's folder doesn't have yet, so its in-game saves and states carry on
-void EmuSystem::adoptOldSaves(CStringView oldDir)
+static bool isBlankSave(std::span<const uint8_t> data)
 {
-	if(oldDir.empty() || contentName_.empty() || std::string_view{oldDir} == std::string_view{contentSaveDirectory_})
+	return data.empty() || std::ranges::all_of(data, [&](auto b){ return b == data[0]; });
+}
+
+// Saves made before they went in the game's folder (or while it couldn't be
+// written) are in the app's own save folder, and the other way around. Copy
+// this game's ones over when the other folder doesn't have them, has only a
+// blank one (all bytes the same, as battery RAM starts out), or has an older
+// one, which is kept as <name>.bak
+void EmuSystem::syncSaves(CStringView fromDir, CStringView toDir)
+{
+	if(fromDir.empty() || toDir.empty() || contentName_.empty() || std::string_view{fromDir} == std::string_view{toDir})
 		return;
-	struct Ctx { EmuSystem *sys; std::string prefix; int copied; } c{this, std::string{contentName_} + ".", 0};
+	struct Ctx { EmuSystem *sys; std::string prefix; std::string_view toDir; int copied; } c{this, std::string{contentName_} + ".", toDir, 0};
 	auto ctx = appContext();
-	ctx.forEachInDirectoryUri(oldDir, [&c](const FS::directory_entry &e)
+	ctx.forEachInDirectoryUri(fromDir, [&c](const FS::directory_entry &e)
 	{
 		auto name = e.name();
-		if(e.type() != FS::file_type::regular || !name.starts_with(c.prefix))
+		if(e.type() != FS::file_type::regular || !name.starts_with(c.prefix) || name.ends_with(".bak"))
 			return true;
 		auto ctx = c.sys->appContext();
-		auto target = FS::uriString(c.sys->contentSaveDirectory_, name);
-		if(ctx.fileUriExists(target))
-			return true;
+		auto target = FS::uriString(c.toDir, name);
 		try
 		{
 			auto buff = FileUtils::bufferFromUri(ctx, e.path(), {.test = true});
-			if(buff.size() && FileUtils::writeToUri(ctx, target, buff.span()) == ssize_t(buff.size()))
+			if(!buff.size())
+				return true;
+			if(ctx.fileUriExists(target))
 			{
-				log.info("copied old save:{} to:{}", e.path(), target);
+				auto old = FileUtils::bufferFromUri(ctx, target, {.test = true});
+				auto oldSpan = std::span<const uint8_t>{old.data(), old.size()};
+				auto newSpan = std::span<const uint8_t>{buff.data(), buff.size()};
+				if(std::ranges::equal(oldSpan, newSpan))
+					return true;
+				bool targetBlank = isBlankSave(oldSpan);
+				if(isBlankSave(newSpan) && !targetBlank)
+					return true;
+				if(!targetBlank && ctx.fileUriLastWriteTime(e.path()) <= ctx.fileUriLastWriteTime(target))
+					return true;
+				if(!targetBlank)
+					FileUtils::writeToUri(ctx, FS::uriString(c.toDir, std::string{name} + ".bak"), oldSpan);
+			}
+			if(FileUtils::writeToUri(ctx, target, buff.span()) == ssize_t(buff.size()))
+			{
+				log.info("copied save:{} to:{}", e.path(), target);
 				c.copied++;
 			}
 		}
@@ -285,7 +317,7 @@ void EmuSystem::adoptOldSaves(CStringView oldDir)
 		return true;
 	}, {.test = true});
 	if(c.copied)
-		log.info("moved {} old save file(s) to the game's folder", c.copied);
+		log.info("synced {} save file(s) from:{} to:{}", c.copied, fromDir, toDir);
 }
 
 FS::PathString EmuSystem::fallbackSaveDirectory(bool create)
