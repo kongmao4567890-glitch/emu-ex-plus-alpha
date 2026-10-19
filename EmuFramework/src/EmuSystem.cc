@@ -248,8 +248,44 @@ void EmuSystem::updateContentSaveDirectory()
 		// its save file
 		if(contentSaveDirectory_.empty())
 			contentSaveDirectory_ = fallbackSaveDirectory(true);
+		else
+			adoptOldSaves(fallbackSaveDirectory(false));
 	}
 	log.info("updated content save path:{}", contentSaveDirectory_);
+}
+
+// Saves made before they went in the game's folder (or while it couldn't be
+// written) are in the app's own save folder: copy this game's ones that the
+// game's folder doesn't have yet, so its in-game saves and states carry on
+void EmuSystem::adoptOldSaves(CStringView oldDir)
+{
+	if(oldDir.empty() || contentName_.empty() || std::string_view{oldDir} == std::string_view{contentSaveDirectory_})
+		return;
+	struct Ctx { EmuSystem *sys; std::string prefix; int copied; } c{this, std::string{contentName_} + ".", 0};
+	auto ctx = appContext();
+	ctx.forEachInDirectoryUri(oldDir, [&c](const FS::directory_entry &e)
+	{
+		auto name = e.name();
+		if(e.type() != FS::file_type::regular || !name.starts_with(c.prefix))
+			return true;
+		auto ctx = c.sys->appContext();
+		auto target = FS::uriString(c.sys->contentSaveDirectory_, name);
+		if(ctx.fileUriExists(target))
+			return true;
+		try
+		{
+			auto buff = FileUtils::bufferFromUri(ctx, e.path(), {.test = true});
+			if(buff.size() && FileUtils::writeToUri(ctx, target, buff.span()) == ssize_t(buff.size()))
+			{
+				log.info("copied old save:{} to:{}", e.path(), target);
+				c.copied++;
+			}
+		}
+		catch(...) {}
+		return true;
+	}, {.test = true});
+	if(c.copied)
+		log.info("moved {} old save file(s) to the game's folder", c.copied);
 }
 
 FS::PathString EmuSystem::fallbackSaveDirectory(bool create)
