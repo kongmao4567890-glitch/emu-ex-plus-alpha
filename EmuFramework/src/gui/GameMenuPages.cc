@@ -1179,7 +1179,7 @@ public:
 	}
 
 protected:
-	enum class Kind : uint8_t { slot, autosave, quick };
+	enum class Kind : uint8_t { slot, autosave, quick, foreign };
 
 	struct Entry
 	{
@@ -1232,9 +1232,55 @@ protected:
 				addEntry(Kind::autosave, -1, emuApp.autosaveManager.statePath(), "自动存档");
 			if(auto quick = emuApp.quickStatePath(); appContext().fileUriExists(quick))
 				addEntry(Kind::quick, -1, quick, "快速存档");
+			addForeignStates();
 			std::ranges::stable_sort(entries, [](auto &a, auto &b){ return a->time > b->time; });
 		}
 		rebuild();
+	}
+
+	// Other front ends built on the same cores (爱吾 among them) keep their
+	// states next to the game as <name>.<number><ext>: 0 is the quick save, 10
+	// the autosave. Ours are <name>.0<slot char><ext>, so a number that isn't two
+	// characters starting with 0 is theirs. They load as is, with the game's own
+	// save inside them.
+	void addForeignStates()
+	{
+		auto &sys = app().system();
+		auto ctx = appContext();
+		auto ext = sys.stateFilenameExt();
+		std::string prefix{sys.contentName()};
+		prefix += '.';
+		std::vector<FS::PathString> dirs;
+		auto addDir = [&](std::string_view d)
+		{
+			if(d.size() && std::ranges::find(dirs, d) == dirs.end())
+				dirs.emplace_back(d);
+		};
+		addDir(sys.contentSaveDirectory());
+		addDir(sys.contentDirectory());
+		addDir(sys.contentRealDirectory());
+		std::vector<std::pair<FS::PathString, int>> found;
+		for(auto &dir : dirs)
+		{
+			ctx.forEachInDirectoryUri(dir, [&](const FS::directory_entry &e)
+			{
+				auto name = e.name();
+				if(e.type() != FS::file_type::regular || !name.starts_with(prefix) || !name.ends_with(ext))
+					return true;
+				auto num = name.substr(prefix.size(), name.size() - prefix.size() - ext.size());
+				if(num.empty() || num.size() > 6 || !std::ranges::all_of(num, [](char c){ return c >= '0' && c <= '9'; })
+					|| (num.size() == 2 && num[0] == '0'))
+					return true;
+				if(std::ranges::none_of(found, [&](auto &f){ return FS::basename(f.first) == name; }))
+					found.emplace_back(FS::PathString{e.path()}, std::stoi(std::string{num}));
+				return true;
+			}, {.test = true});
+		}
+		for(auto &[path, n] : found)
+		{
+			auto name = n == 0 ? std::string{"爱吾快速存档"} : n == 10 ? std::string{"爱吾自动存档"} : std::format("爱吾存档 {}", n);
+			addEntry(Kind::foreign, n, path, std::move(name));
+		}
 	}
 
 	int freeSlot() const
@@ -1350,7 +1396,8 @@ protected:
 			{
 				case Kind::slot: ok = emuApp.loadStateWithSlot(slot); break;
 				case Kind::autosave: ok = emuApp.autosaveManager.load(AutosaveActionSource::Manual); break;
-				case Kind::quick: ok = emuApp.loadState(path); break;
+				case Kind::quick:
+				case Kind::foreign: ok = emuApp.loadState(path); break;
 			}
 			if(ok)
 				emuApp.showEmulation();
@@ -1361,10 +1408,13 @@ protected:
 	{
 		auto kind = entries[i]->kind;
 		auto slot = entries[i]->slot;
-		pushAndShowModal(DialogView::confirm(attachParams(), "是否覆盖存档？", [this, kind, slot](const Input::Event &)
+		auto path = entries[i]->path;
+		pushAndShowModal(DialogView::confirm(attachParams(), "是否覆盖存档？", [this, kind, slot, path](const Input::Event &)
 		{
 			auto &emuApp = app();
-			bool ok = kind == Kind::quick ? emuApp.quickSave() : emuApp.saveStateWithSlot(slot, false);
+			bool ok = kind == Kind::quick ? emuApp.quickSave()
+				: kind == Kind::foreign ? emuApp.saveState(path, false)
+				: emuApp.saveStateWithSlot(slot, false);
 			if(ok && kind != Kind::quick)
 				emuApp.postMessage("已覆盖存档");
 			reload();
@@ -1383,7 +1433,8 @@ protected:
 			{
 				case Kind::slot: emuApp.deleteStateSlot(slot); break;
 				case Kind::autosave: emuApp.autosaveManager.clearState(); break;
-				case Kind::quick: emuApp.deleteState(path); break;
+				case Kind::quick:
+				case Kind::foreign: emuApp.deleteState(path); break;
 			}
 			reload();
 		}), e);

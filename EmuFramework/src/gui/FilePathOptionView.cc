@@ -39,8 +39,11 @@ static FS::FileString savePathStrToDisplayName(ApplicationContext ctx, std::stri
 	}
 }
 
-static auto savesMenuName(ApplicationContext ctx, std::string_view savePath)
+static auto savesMenuName(ApplicationContext ctx, std::string_view savePath, bool inFallback = false)
 {
+	// the game's folder can't be written (no "all files access"): say where they really go
+	if(savePath.empty() && inFallback)
+		return std::string{"存档：游戏所在文件夹（无写入权限，暂存应用文件夹）"};
 	return std::format("存档：{}", savePathStrToDisplayName(ctx, savePath));
 }
 
@@ -53,7 +56,7 @@ FilePathOptionView::FilePathOptionView(ViewAttachParams attach, bool customMenu)
 	TableView{"文件路径选项", attach, item},
 	savePath
 	{
-		savesMenuName(appContext(), system().userSaveDirectory()), attach,
+		savesMenuName(appContext(), system().userSaveDirectory(), app().savesInFallbackDirectory()), attach,
 		[this](const Input::Event &e)
 		{
 			auto multiChoiceView = makeViewWithName<TextTableView>("存档", 4);
@@ -168,7 +171,7 @@ void FilePathOptionView::onSavePathChange(std::string_view path)
 	{
 		app().postMessage(4, false, std::format("应用文件夹：\n{}", system().fallbackSaveDirectory()));
 	}
-	savePath.compile(savesMenuName(appContext(), path));
+	savePath.compile(savesMenuName(appContext(), path, app().savesInFallbackDirectory()));
 }
 
 }

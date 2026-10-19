@@ -347,6 +347,7 @@ protected:
 	void setupContentUriPaths(CStringView uri, std::string_view displayName);
 	void setupContentFilePaths(CStringView filePath, std::string_view displayName);
 	void updateContentSaveDirectory();
+	void syncSaves(CStringView fromDir, CStringView toDir);
 	FS::PathString realDirectoryOfUri(CStringView uri) const;
 	void closeAndSetupNew(CStringView path, std::string_view displayName);
 

@@ -100,7 +100,9 @@ static uint32 S9xFreezeSize()
 	DynArray<uint8_t> arr{0x100000};
 	auto stream = MapIO{arr}.toFileStream("wb");
 	S9xFreezeToStream(stream);
-	return ftell(stream);
+	auto size = ftell(stream);
+	fclose(stream);
+	return size;
 }
 #endif
 
@@ -109,7 +111,10 @@ static int unfreezeStateFrom(std::span<uint8_t> buff)
 	#ifndef SNES9X_VERSION_1_4
 	return S9xUnfreezeGameMem(buff.data(), buff.size());
 	#else
-	return S9xUnfreezeFromStream(MapIO{buff}.toFileStream("rb"));
+	auto stream = MapIO{buff}.toFileStream("rb");
+	auto result = S9xUnfreezeFromStream(stream);
+	fclose(stream);
+	return result;
 	#endif
 }
 
@@ -134,7 +139,10 @@ static void freezeStateTo(std::span<uint8_t> buff)
 	#ifndef SNES9X_VERSION_1_4
 	S9xFreezeGameMem(buff.data(), buff.size());
 	#else
-	S9xFreezeToStream(MapIO{buff}.toFileStream("wb"));
+	// closing the stream is what writes its last buffered part into buff
+	auto stream = MapIO{buff}.toFileStream("wb");
+	S9xFreezeToStream(stream);
+	fclose(stream);
 	#endif
 }
 

@@ -44,8 +44,13 @@ AutosaveManager::AutosaveManager(EmuApp &app_):
 
 bool AutosaveManager::save(AutosaveActionSource src)
 {
+	// Without an autosave slot the game's own save (battery RAM) still lives
+	// in the main save file, so it's kept like with any slot
 	if(autoSaveSlot == noAutosaveName)
+	{
+		system().flushBackupMemory(app);
 		return true;
+	}
 	log.info("saving autosave slot:{}", autoSaveSlot);
 	system().flushBackupMemory(app);
 	if(saveOnlyBackupMemory && src == AutosaveActionSource::Auto)
@@ -56,7 +61,20 @@ bool AutosaveManager::save(AutosaveActionSource src)
 bool AutosaveManager::load(AutosaveActionSource src, LoadAutosaveMode mode)
 {
 	if(autoSaveSlot == noAutosaveName)
+	{
+		// otherwise the game starts with blank battery RAM and writes it over
+		// the main save file as soon as it saves or closes
+		try
+		{
+			system().loadBackupMemory(app);
+		}
+		catch(std::exception &err)
+		{
+			log.error("backup memory load error: {}", err.what());
+			return false;
+		}
 		return true;
+	}
 	try
 	{
 		system().loadBackupMemory(app);
