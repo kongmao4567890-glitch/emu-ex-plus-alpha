@@ -535,6 +535,14 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 
 			onMainWindowCreated(viewAttach, ctx.defaultInputEvent());
 
+			// Android 11+ only lets "all files access" be turned on from its system
+			// settings page: open it at every start until it's granted, so games can be
+			// listed and their saves kept in the game's folder
+			if(ctx.usesPermission(Permission::WRITE_EXT_STORAGE) && !ctx.requestPermission(Permission::WRITE_EXT_STORAGE))
+			{
+				postMessage(6, false, "请为本应用开启「所有文件访问权限」（授予管理所有文件的权限），以便读取游戏、并把存档保存在游戏所在文件夹");
+			}
+
 			onEvent = [this](ApplicationContext ctx, const ApplicationEvent& appEvent)
 			{
 				appEvent.visit(overloaded
@@ -930,16 +938,8 @@ void EmuApp::onSystemCreated()
 	updateVideoContentRotation();
 	if(savesInFallbackDirectory())
 	{
-		static bool askedForAccess{};
-		if(!askedForAccess && appContext().usesPermission(Permission::WRITE_EXT_STORAGE)
-			&& (askedForAccess = true, !appContext().requestPermission(Permission::WRITE_EXT_STORAGE)))
-		{
-			postMessage(6, false, "请在打开的设置页中为本应用开启「所有文件访问权限」，返回游戏后存档会自动放到游戏所在文件夹");
-		}
-		else
-		{
-			postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
-		}
+		// the settings page was already opened when the app started
+		postMessage(5, false, "游戏所在文件夹无法写入，存档暂存在应用目录。请在 系统设置 中为本应用开启「所有文件访问权限」，存档即可与游戏放在同一文件夹");
 	}
 	if(!rewindManager.reset(system().stateSize()))
 	{
