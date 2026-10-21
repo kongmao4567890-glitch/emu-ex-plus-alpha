@@ -1248,6 +1248,146 @@ protected:
 	}
 };
 
+// What a share will send, named before it goes: one name for all the files
+// (each keeps what follows the game's name, .00.frz, .srm...) or any file
+// renamed on its own, and files can be left out
+class ShareFormView : public CanvasView
+{
+public:
+	struct File
+	{
+		FS::PathString src;
+		std::string kind; // 即时存档, 预览图...
+		std::string suffix;
+		std::string custom; // its own name, when renamed on its own
+		bool on{true};
+	};
+	using OnShare = std::function<void(std::vector<std::pair<FS::PathString, std::string>>)>;
+
+	ShareFormView(ViewAttachParams attach, std::string baseName, std::vector<File> files, OnShare onShare):
+		CanvasView{attach}, baseName{std::move(baseName)}, files{std::move(files)}, onShare{std::move(onShare)} {}
+
+protected:
+	std::string baseName;
+	std::vector<File> files;
+	OnShare onShare;
+	WRect boxRect{};
+
+	std::string fileName(const File &f) const { return f.custom.size() ? f.custom : baseName + f.suffix; }
+
+	void build() override
+	{
+		auto r = fullRect;
+		fixedBg.rect(r, rgb(0, .55f));
+		addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+			{
+				if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+					return;
+				dismiss();
+			}, .focusOutline = false, .focusable = false});
+		int w = std::min(r.xSize() - m.px(30), m.px(560));
+		int h = std::min(r.ySize() - m.px(60), m.px(1000));
+		boxRect = {{r.xCenter() - w / 2, r.yCenter() - h / 2}, {r.xCenter() + w / 2, r.yCenter() + h / 2}};
+		fixedBg.round(boxRect, Colors::dialog, m.px(15));
+		int pad = m.px(24), gap = m.px(16);
+		int x = boxRect.x + pad, x2 = boxRect.x2 - pad;
+		int y = boxRect.y + pad;
+		int titleH = lineHeight(Font::bold);
+		text("分享存档", {{x, y}, {x2, y + titleH}}, Colors::text, LC2DO, Font::bold, false);
+		y += titleH + gap;
+		divider(y, x, x2, false);
+		y += m.px(2) + gap;
+		// the name for all
+		int smallH = lineHeight(Font::small);
+		text("文件名（点击修改，所有文件一起改名）", {{x, y}, {x2, y + smallH}}, Colors::tip, LC2DO, Font::small, false);
+		y += smallH + m.px(8);
+		int fieldH = lineHeight() + m.px(28);
+		WRect nameRect{{x, y}, {x2, y + fieldH}};
+		fixedBg.round(nameRect, Colors::button, m.px(8));
+		text(baseName, {{x + m.px(16), y}, {x2 - m.px(16), y + fieldH}}, Colors::text, LC2DO, Font::normal, false);
+		addTarget({.rect = nameRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
+		{
+			askTextInput(*this, "分享文件名", "输入分享时的存档名称", baseName, false, [this](std::string t)
+			{
+				if(t.empty())
+					return;
+				baseName = std::move(t);
+				for(auto &f : files)
+					f.custom.clear();
+				rebuild();
+			}, e);
+		}});
+		y += fieldH + gap;
+		text("分享的文件（点击文件名可单独修改）", {{x, y}, {x2, y + smallH}}, Colors::tip, LC2DO, Font::small, false);
+		y += smallH + m.px(8);
+		// buttons at the bottom
+		int btnH = lineHeight() + m.px(26);
+		int by = boxRect.y2 - pad - btnH;
+		int half = (x2 - x - gap) / 2;
+		WRect shareRect{{x, by}, {x + half, by + btnH}};
+		WRect cancelRect{{x2 - half, by}, {x2, by + btnH}};
+		bool any = std::ranges::any_of(files, [](auto &f){ return f.on; });
+		button(shareRect, "分享", [this](const Input::Event &)
+		{
+			std::vector<std::pair<FS::PathString, std::string>> out;
+			for(auto &f : files)
+			{
+				if(f.on)
+					out.emplace_back(f.src, fileName(f));
+			}
+			auto done = onShare;
+			dismiss();
+			if(done && out.size())
+				done(std::move(out));
+		}, false, any);
+		fixedBg.roundStroke(cancelRect, Colors::button, m.px(8));
+		text("取消", cancelRect, Colors::text, C2DO, Font::normal, false);
+		addTarget({.rect = cancelRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { dismiss(); }});
+		// the files, scrolling between
+		scrollRect = {{boxRect.x, y}, {boxRect.x2, by - gap}};
+		int rowH = lineHeight() + smallH + m.px(30);
+		int box = m.px(36);
+		int ry = y;
+		for(size_t i = 0; i < files.size(); i++)
+		{
+			auto &f = files[i];
+			WRect boxR{{x, ry + (rowH - box) / 2}, {x + box, ry + (rowH - box) / 2 + box}};
+			checkbox(boxR, f.on);
+			addTarget({.rect = {{x - m.px(8), ry}, {boxR.x2 + m.px(12), ry + rowH}}, .radius = m.px(8), .onClick = [this, i](const Input::Event &)
+			{
+				files[i].on = !files[i].on;
+				rebuild();
+			}});
+			int tx = boxR.x2 + m.px(20);
+			int lineY = ry + m.px(14);
+			text(fileName(f), {{tx, lineY}, {x2, lineY + lineHeight()}}, f.on ? Colors::text : Colors::tip, LC2DO);
+			text(f.kind, {{tx, lineY + lineHeight() + m.px(2)}, {x2, lineY + lineHeight() + m.px(2) + smallH}}, Colors::tip, LC2DO, Font::small);
+			addTarget({.rect = {{tx - m.px(8), ry}, {x2, ry + rowH}}, .radius = m.px(8), .onClick = [this, i](const Input::Event &e)
+			{
+				askTextInput(*this, "修改文件名", "输入这个文件分享时的名称", fileName(files[i]), false, [this, i](std::string t)
+				{
+					if(t.empty() || i >= files.size())
+						return;
+					files[i].custom = std::move(t);
+					rebuild();
+				}, e);
+			}});
+			ry += rowH;
+		}
+		contentHeight = ry - y;
+	}
+
+	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	{
+		if(key.pushed(Input::DefaultKey::CANCEL))
+		{
+			dismiss();
+			return true;
+		}
+		return false;
+	}
+};
+
 class SavesPage : public MenuPage
 {
 public:
@@ -1643,55 +1783,30 @@ protected:
 	void askShareParts(std::vector<FS::PathString> statePaths, const Input::Event &e)
 	{
 		auto ctx = appContext();
-		std::vector<FS::PathString> pics;
+		std::vector<ShareFormView::File> files;
+		auto add = [&](FS::PathString path, std::string kind)
+		{
+			auto suffix = std::string{nameSuffix(ctx.fileUriDisplayName(path))};
+			files.emplace_back(std::move(path), std::move(kind), std::move(suffix));
+		};
 		for(auto &p : statePaths)
 		{
+			auto it = std::ranges::find_if(entries, [&](auto &en){ return en->path == p; });
+			std::string name = it != entries.end() ? (*it)->name : std::string{"存档"};
+			add(p, std::format("即时存档 · {}", name));
 			if(auto pic = EmuApp::stateInfoPath(p); ctx.fileUriExists(pic))
-				pics.emplace_back(pic);
+				add(pic, std::format("预览图 · {}", name));
 		}
-		auto gameSaves = gameSaveFiles();
-		std::vector<std::string> items{"即时存档"};
-		std::vector<std::string> parts{"state"};
-		if(pics.size())
-		{
-			items.emplace_back("预览图");
-			parts.emplace_back("picture");
-		}
-		if(gameSaves.size())
-		{
-			items.emplace_back("游戏内存档");
-			parts.emplace_back("game");
-		}
-		std::vector<bool> checked(items.size(), true);
-		auto title = statePaths.size() > 1 ? std::format("选择分享内容（{} 个存档）", statePaths.size()) : std::string{"选择分享内容"};
-		pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), std::move(title), items, checked,
-			[this, statePaths, pics, gameSaves, parts, e](const std::vector<bool> &result)
-			{
-				std::vector<FS::PathString> files;
-				for(size_t k = 0; k < parts.size() && k < result.size(); k++)
-				{
-					if(!result[k])
-						continue;
-					auto &add = parts[k] == "state" ? statePaths : parts[k] == "picture" ? pics : gameSaves;
-					files.insert(files.end(), add.begin(), add.end());
-				}
-				if(files.empty())
-					return;
-				askTextInput(*this, "分享文件名", "输入分享时的存档名称", app().system().contentName(), false,
-					[this, files](std::string name) { share(files, name); }, e);
-			}), e);
+		for(auto &p : gameSaveFiles())
+			add(p, "游戏内存档");
+		pushAndShowModal(std::make_unique<ShareFormView>(attachParams(), std::string{app().system().contentName()}, std::move(files),
+			[this](std::vector<std::pair<FS::PathString, std::string>> picked) { share(picked); }), e);
 	}
 
-	void share(const std::vector<FS::PathString> &files, std::string_view newName)
+	void share(const std::vector<std::pair<FS::PathString, std::string>> &files)
 	{
 		auto &emuApp = app();
 		auto ctx = appContext();
-		auto name = cleanFileName(newName);
-		if(name.empty())
-		{
-			emuApp.postMessage("存档名不能为空");
-			return;
-		}
 		auto dir = ctx.shareDirectory();
 		FS::create_directory(dir);
 		// what the last share left behind
@@ -1700,16 +1815,20 @@ protected:
 		for(auto &p : old)
 			FS::remove(p);
 		std::vector<std::string> names;
-		for(auto &src : files)
+		for(auto &[src, wanted] : files)
 		{
+			auto name = cleanFileName(wanted);
+			if(name.empty())
+				continue;
 			auto buff = FileUtils::bufferFromUri(ctx, src, {.test = true}, 64 * 1024 * 1024);
 			if(!buff.size())
 				continue;
-			auto suffix = std::string{nameSuffix(ctx.fileUriDisplayName(src))};
-			auto outName = name + suffix;
-			// two files would get the same name (saves from other apps): number the later ones
+			// two files would get the same name: number the later ones before their extensions
+			auto outName = name;
+			auto dot = name.find('.');
+			auto stem = name.substr(0, dot), ext = dot == std::string::npos ? std::string{} : name.substr(dot);
 			for(int n = 2; std::ranges::find(names, outName) != names.end(); n++)
-				outName = std::format("{}_{}{}", name, n, suffix);
+				outName = std::format("{}_{}{}", stem, n, ext);
 			if(FileUtils::writeToPath(FS::pathString(dir, outName), buff.span()) != ssize_t(buff.size()))
 				continue;
 			names.emplace_back(std::move(outName));
