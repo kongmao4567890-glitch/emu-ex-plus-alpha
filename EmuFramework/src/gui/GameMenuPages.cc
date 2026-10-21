@@ -1387,7 +1387,10 @@ protected:
 		tip.rect = {{x, r.y2 - m.px(24) - tipH}, {x2, r.y2 - m.px(24)}};
 		int btnH = lineHeight() + m.px(24);
 		WRect newRect{{x, tip.rect.y - m.px(18) - btnH}, {x2, tip.rect.y - m.px(18)}};
-		button(newRect, "新建存档", [this](const Input::Event &) { newSave(); }, false);
+		int half = (newRect.xSize() - m.px(15)) / 2;
+		button({{newRect.x, newRect.y}, {newRect.x + half, newRect.y2}}, "新建存档", [this](const Input::Event &) { newSave(); }, false);
+		button({{newRect.x2 - half, newRect.y}, {newRect.x2, newRect.y2}}, "批量分享",
+			[this](const Input::Event &e) { askBatchShare(e); }, false, entries.size());
 		scrollRect = {{r.x + m.px(8), r.y + m.px(8)}, {r.x2 - m.px(8), newRect.y - m.px(16)}};
 		int lx = scrollRect.x + m.px(22), lx2 = scrollRect.x2 - m.px(22);
 		if(entries.empty())
@@ -1607,13 +1610,49 @@ protected:
 
 	void askShare(size_t i, const Input::Event &e)
 	{
+		askShareParts({entries[i]->path}, e);
+	}
+
+	// pick any number of the saves, then what of them to share
+	void askBatchShare(const Input::Event &e)
+	{
+		if(entries.empty())
+			return;
+		std::vector<std::string> items;
+		std::vector<FS::PathString> paths;
+		for(auto &entry : entries)
+		{
+			items.emplace_back(std::format("{}（{}）", entry->name, formatLocalTime(entry->time)));
+			paths.emplace_back(entry->path);
+		}
+		pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), "选择要分享的存档", items,
+			std::vector<bool>(items.size(), true),
+			[this, paths, e](const std::vector<bool> &result)
+			{
+				std::vector<FS::PathString> picked;
+				for(size_t k = 0; k < paths.size() && k < result.size(); k++)
+				{
+					if(result[k])
+						picked.emplace_back(paths[k]);
+				}
+				if(picked.size())
+					askShareParts(std::move(picked), e);
+			}), e);
+	}
+
+	void askShareParts(std::vector<FS::PathString> statePaths, const Input::Event &e)
+	{
 		auto ctx = appContext();
-		auto statePath = entries[i]->path;
-		auto picPath = EmuApp::stateInfoPath(statePath);
+		std::vector<FS::PathString> pics;
+		for(auto &p : statePaths)
+		{
+			if(auto pic = EmuApp::stateInfoPath(p); ctx.fileUriExists(pic))
+				pics.emplace_back(pic);
+		}
 		auto gameSaves = gameSaveFiles();
 		std::vector<std::string> items{"即时存档"};
 		std::vector<std::string> parts{"state"};
-		if(ctx.fileUriExists(picPath))
+		if(pics.size())
 		{
 			items.emplace_back("预览图");
 			parts.emplace_back("picture");
@@ -1624,20 +1663,17 @@ protected:
 			parts.emplace_back("game");
 		}
 		std::vector<bool> checked(items.size(), true);
-		pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), "选择分享内容", items, checked,
-			[this, statePath, picPath, gameSaves, parts, e](const std::vector<bool> &result)
+		auto title = statePaths.size() > 1 ? std::format("选择分享内容（{} 个存档）", statePaths.size()) : std::string{"选择分享内容"};
+		pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), std::move(title), items, checked,
+			[this, statePaths, pics, gameSaves, parts, e](const std::vector<bool> &result)
 			{
 				std::vector<FS::PathString> files;
 				for(size_t k = 0; k < parts.size() && k < result.size(); k++)
 				{
 					if(!result[k])
 						continue;
-					if(parts[k] == "state")
-						files.emplace_back(statePath);
-					else if(parts[k] == "picture")
-						files.emplace_back(picPath);
-					else
-						files.insert(files.end(), gameSaves.begin(), gameSaves.end());
+					auto &add = parts[k] == "state" ? statePaths : parts[k] == "picture" ? pics : gameSaves;
+					files.insert(files.end(), add.begin(), add.end());
 				}
 				if(files.empty())
 					return;
@@ -1669,9 +1705,11 @@ protected:
 			auto buff = FileUtils::bufferFromUri(ctx, src, {.test = true}, 64 * 1024 * 1024);
 			if(!buff.size())
 				continue;
-			auto outName = name + std::string{nameSuffix(ctx.fileUriDisplayName(src))};
-			if(std::ranges::find(names, outName) != names.end())
-				continue;
+			auto suffix = std::string{nameSuffix(ctx.fileUriDisplayName(src))};
+			auto outName = name + suffix;
+			// two files would get the same name (saves from other apps): number the later ones
+			for(int n = 2; std::ranges::find(names, outName) != names.end(); n++)
+				outName = std::format("{}_{}{}", name, n, suffix);
 			if(FileUtils::writeToPath(FS::pathString(dir, outName), buff.span()) != ssize_t(buff.size()))
 				continue;
 			names.emplace_back(std::move(outName));
