@@ -82,6 +82,12 @@ def code_for(platform, addr, value):
     return None
 
 
+def is_byte(v):
+    """A fixed value is two hex digits as the page prints them, in upper case;
+    placeholders are lower-case letters ("aa", "xx"), which can look like hex."""
+    return bool(re.fullmatch(r"[0-9A-F]{2}", v))
+
+
 def number_bytes(n, count, encoding):
     """`n` as `count` bytes in write order, clamped to what fits."""
     if encoding == "bcd":
@@ -97,7 +103,7 @@ def number_bytes(n, count, encoding):
 def options_for(cheat, tables):
     """[(label, fill)] where fill maps a placeholder write index to a byte."""
     writes = cheat["writes"]
-    slots = [i for i, (_a, v) in enumerate(writes) if not HEX.match(v.upper()) or len(v) != 2]
+    slots = [i for i, (_a, v) in enumerate(writes) if not is_byte(v)]
     if not slots:
         return [("", {})]
     spec = cheat.get("value") or {}
@@ -121,8 +127,14 @@ def options_for(cheat, tables):
                 continue
             n = int(val, 16)
             vals = number_bytes(n, len(slots), "le")
-            out.append((str(label).strip(), dict(zip(slots, vals))))
-        return out
+            out.append((str(label).strip(), dict(zip(slots, vals)), val))
+        # the pages' tables repeat names for different values (a male and a
+        # female variant, unused slots), which only the value tells apart
+        seen = {}
+        for label, _fill, _val in out:
+            seen[label] = seen.get(label, 0) + 1
+        return [("%s（%s）" % (label, val) if seen[label] > 1 else label, fill)
+                for label, fill, val in out]
     return []
 
 
@@ -174,7 +186,7 @@ def load_game(path, source_dir, stats):
             for i, ((_a, v), addr) in enumerate(zip(writes, addrs)):
                 byte = fill.get(i)
                 if byte is None:
-                    if not HEX.match(v.upper()) or len(v) != 2:
+                    if not is_byte(v):
                         codes = None
                         break
                     byte = int(v, 16)
@@ -210,6 +222,14 @@ def address_in(addr, system, source):
         return (a[2:] + a[:2]) in source
     if system == "gba" and len(a) == 8 and a.startswith("0") and a[1:] in source:
         return True
+    # a letter O typed for a zero (7EOD11)
+    if a in source.replace("O", "0"):
+        return True
+    # the page puts a placeholder in the address itself (7E0Eaa, 7E1aaa) and
+    # gives what each value of it means in a table
+    for k in range(1, 5):
+        if re.search(re.escape(a[:-k]) + r"([A-Z])" + r"\1" * (k - 1), source):
+            return True
     return False
 
 
