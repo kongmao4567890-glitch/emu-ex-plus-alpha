@@ -542,6 +542,27 @@ void ApplicationContext::addLauncherIcon(CStringView name, CStringView path)
 	jAddViewShortcut(env, baseActivity, env->NewStringUTF(name), env->NewStringUTF(path));
 }
 
+bool ApplicationContext::shareFiles(std::span<const std::string> names, std::string_view mimeType) const
+{
+	if(names.empty())
+		return false;
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jobjectArray, jstring)> jShareFiles{env, baseActivity, "shareFiles", "([Ljava/lang/String;Ljava/lang/String;)Z"};
+	auto jNames = env->NewObjectArray(names.size(), env->FindClass("java/lang/String"), nullptr);
+	for(size_t i = 0; i < names.size(); i++)
+	{
+		auto jName = env->NewStringUTF(names[i].c_str());
+		env->SetObjectArrayElement(jNames, i, jName);
+		env->DeleteLocalRef(jName);
+	}
+	auto jMime = env->NewStringUTF(std::string{mimeType}.c_str());
+	bool ok = jShareFiles(env, baseActivity, jNames, jMime);
+	env->DeleteLocalRef(jNames);
+	env->DeleteLocalRef(jMime);
+	return ok;
+}
+
 void ApplicationContext::openURL(CStringView url) const
 {
 	auto env = mainThreadJniEnv();

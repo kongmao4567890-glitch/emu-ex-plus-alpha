@@ -76,7 +76,7 @@ void RewindManager::saveState(EmuApp &app)
 	//log.debug("saving rewind state index:{}", stateIdx);
 	auto &entry = stateEntries[stateIdx];
 	if(stateIdx < stateMeta.size())
-		stateMeta[stateIdx] = {WallClock::now(), app.video.lastFrameThumbnail()};
+		stateMeta[stateIdx] = {WallClock::now(), app.video.lastFrameThumbnail().scaledDown(160)};
 	stateIdx = stateIdx + 1 == maxStates ? 0 : stateIdx + 1;
 	entry.size = app.writeState({entry.data, stateSize}, {.uncompressed = true});
 }

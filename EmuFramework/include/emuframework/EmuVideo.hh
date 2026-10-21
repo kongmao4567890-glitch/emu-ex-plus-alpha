@@ -57,12 +57,33 @@ struct VideoThumbnail
 
 	explicit operator bool() const { return w && h; }
 	PixmapView pixmap() const { return {{{w, h}, PixelFmtRGB565}, pixels.data()}; }
+
+	// a nearest-neighbour copy whose larger side is at most maxSize
+	VideoThumbnail scaledDown(int maxSize) const
+	{
+		int largest = std::max(w, h);
+		if(!*this || largest <= maxSize)
+			return *this;
+		VideoThumbnail out;
+		out.w = std::max(1, w * maxSize / largest);
+		out.h = std::max(1, h * maxSize / largest);
+		out.pixels.resize(out.w * out.h);
+		for(int y = 0; y < out.h; y++)
+		{
+			auto row = &pixels[(y * h / out.h) * w];
+			for(int x = 0; x < out.w; x++)
+				out.pixels[y * out.w + x] = row[x * w / out.w];
+		}
+		return out;
+	}
 };
 
 class EmuVideo : public EmuAppHelper
 {
 public:
-	static constexpr int thumbnailMaxSize = 160;
+	// the last frame is kept at its own size (consoles' frames are well under
+	// this), save pictures are scaled up from it
+	static constexpr int thumbnailMaxSize = 1024;
 	constexpr EmuVideo() = default;
 	void setRendererTask(Gfx::RendererTask&);
 	bool hasRendererTask() const;

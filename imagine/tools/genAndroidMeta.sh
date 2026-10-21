@@ -283,5 +283,11 @@ then
 		<meta-data android:name="game_icon" android:resource="@drawable/iconbig" />' >> $outPath
 fi
 
+# serves shared files (saves) to the app picked in the share sheet
+echo '		<provider android:name="com.imagine.ShareProvider"
+				android:authorities="${applicationId}.share"
+				android:exported="false"
+				android:grantUriPermissions="true" />' >> $outPath
+
 echo '	</application>
 </manifest>' >> $outPath

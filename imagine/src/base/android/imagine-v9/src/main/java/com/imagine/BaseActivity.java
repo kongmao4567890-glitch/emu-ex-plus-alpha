@@ -827,6 +827,48 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		});
 	}
 
+	// The system share sheet for files in <cache>/share, given by name
+	boolean shareFiles(String[] names, String mimeType)
+	{
+		if(names == null || names.length == 0)
+			return false;
+		ArrayList<Uri> uris = new ArrayList<Uri>();
+		String authority = ShareProvider.authority(this);
+		for(String name : names)
+			uris.add(new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(authority).appendPath(name).build());
+		Intent intent;
+		if(uris.size() == 1)
+		{
+			intent = new Intent(Intent.ACTION_SEND);
+			intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+		}
+		else
+		{
+			intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+			intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+		}
+		intent.setType(mimeType);
+		if(Build.VERSION.SDK_INT >= 16)
+		{
+			android.content.ClipData clip = android.content.ClipData.newRawUri(names[0], uris.get(0));
+			for(int i = 1; i < uris.size(); i++)
+				clip.addItem(new android.content.ClipData.Item(uris.get(i)));
+			intent.setClipData(clip);
+		}
+		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+		try
+		{
+			Intent chooser = Intent.createChooser(intent, "分享");
+			chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			startActivity(chooser);
+			return true;
+		}
+		catch(Exception e)
+		{
+			return false;
+		}
+	}
+
 	void openURL(String url)
 	{
 		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
