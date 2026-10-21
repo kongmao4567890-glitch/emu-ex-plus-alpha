@@ -60,10 +60,11 @@ FS::PathString ApplicationContext::storagePath(const char *) const
 
 FS::PathString ApplicationContext::cachePath(const char *) const
 {
+	// cacheDir() is an instance method of the activity
 	auto env = thisThreadJniEnv();
-	auto baseActivityCls = (jclass)env->GetObjectClass(baseActivityObject());
-	JNI::ClassMethod<jstring()> cacheDir{env, baseActivityCls, "cacheDir", "()Ljava/lang/String;"};
-	return FS::PathString{JNI::StringChars{env, cacheDir(env, baseActivityCls)}};
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jstring()> cacheDir{env, baseActivity, "cacheDir", "()Ljava/lang/String;"};
+	return FS::PathString{JNI::StringChars{env, cacheDir(env, baseActivity)}};
 }
 
 FS::PathString ApplicationContext::sharedStoragePath() const
@@ -558,6 +559,11 @@ bool ApplicationContext::shareFiles(std::span<const std::string> names, std::str
 	}
 	auto jMime = env->NewStringUTF(std::string{mimeType}.c_str());
 	bool ok = jShareFiles(env, baseActivity, jNames, jMime);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		ok = false;
+	}
 	env->DeleteLocalRef(jNames);
 	env->DeleteLocalRef(jMime);
 	return ok;

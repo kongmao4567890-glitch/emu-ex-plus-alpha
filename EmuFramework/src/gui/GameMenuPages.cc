@@ -1808,12 +1808,20 @@ protected:
 		auto &emuApp = app();
 		auto ctx = appContext();
 		auto dir = ctx.shareDirectory();
-		FS::create_directory(dir);
-		// what the last share left behind
-		std::vector<FS::PathString> old;
-		FS::forEachInDirectory(dir, [&](const FS::directory_entry &de) { old.emplace_back(de.path()); return true; });
-		for(auto &p : old)
-			FS::remove(p);
+		try
+		{
+			FS::create_directory(dir);
+			// what the last share left behind
+			std::vector<FS::PathString> old;
+			FS::forEachInDirectory(dir, [&](const FS::directory_entry &de) { old.emplace_back(de.path()); return true; });
+			for(auto &p : old)
+				FS::remove(p);
+		}
+		catch(std::exception &err)
+		{
+			emuApp.postMessage(true, std::format("无法准备分享文件：{}", err.what()));
+			return;
+		}
 		std::vector<std::string> names;
 		for(auto &[src, wanted] : files)
 		{

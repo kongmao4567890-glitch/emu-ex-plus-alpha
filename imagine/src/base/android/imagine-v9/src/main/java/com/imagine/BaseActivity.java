@@ -832,6 +832,18 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 	{
 		if(names == null || names.length == 0)
 			return false;
+		try
+		{
+			return startShare(names, mimeType);
+		}
+		catch(Throwable e)
+		{
+			return false;
+		}
+	}
+
+	private boolean startShare(String[] names, String mimeType)
+	{
 		ArrayList<Uri> uris = new ArrayList<Uri>();
 		String authority = ShareProvider.authority(this);
 		for(String name : names)
