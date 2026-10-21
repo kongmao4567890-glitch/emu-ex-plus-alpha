@@ -274,7 +274,8 @@ protected:
 	}
 
 	int rowSwitch(int &y, int x, int x2, std::string_view title, std::string_view summary, bool on,
-		std::function<void()> toggle, std::string_view onText = "开启", std::string_view offText = "关闭")
+		std::function<void()> toggle, std::string_view onText = "开启", std::string_view offText = "关闭",
+		Action onTitle = {})
 	{
 		int sw = switchWidth(), sh = switchHeight();
 		int top = y + rowPadV();
@@ -294,6 +295,16 @@ protected:
 		int cy = top + h / 2;
 		switchWidget({{x2 - sw, cy - sh / 2}, {x2, cy + sh / 2}}, on, onText, offText);
 		y = row.y2;
+		if(onTitle)
+		{
+			// the name opens the item, the switch still toggles it
+			int sx = x2 - sw - m.px(15);
+			int idx = addTarget({.rect = {{row.x, row.y}, {sx, row.y2}}, .radius = m.px(8),
+				.onClick = std::move(onTitle), .onAdjust = [toggle](int) { toggle(); }});
+			addTarget({.rect = {{sx, row.y}, {row.x2, row.y2}}, .radius = m.px(8),
+				.onClick = [toggle](const Input::Event &) { toggle(); }});
+			return idx;
+		}
 		return addTarget({.rect = row, .radius = m.px(8),
 			.onClick = [toggle](const Input::Event &) { toggle(); },
 			.onAdjust = [toggle](int) { toggle(); }});
@@ -1707,6 +1718,177 @@ protected:
 
 // 「金手指」
 
+// A cheat's description and codes in a dialog card, laid out like the
+// reference app's 添加/编辑/查看金手指: title with a help mark, the name box, a
+// tall code box, small actions under it and full-width buttons at the bottom
+class CheatFormView : public CanvasView
+{
+public:
+	struct Button
+	{
+		std::string label;
+		// gets the form, returns true when the form should close
+		std::function<bool(CheatFormView &, const Input::Event &)> action;
+		bool primary{true};
+	};
+
+	std::string name, codes;
+
+	CheatFormView(ViewAttachParams attach, std::string title, std::string name, std::string codes, std::string help,
+		bool editable, std::vector<Button> small, std::vector<Button> main):
+		CanvasView{attach}, name{std::move(name)}, codes{std::move(codes)}, title{std::move(title)}, help{std::move(help)},
+		editable{editable}, small{std::move(small)}, main{std::move(main)} {}
+
+	// the system's edit box, or the app's own one line box where there's none
+	void askText(std::string_view title, std::string_view hint, std::string_view initial, bool multiline,
+		std::function<void(std::string)> onText, const Input::Event &e)
+	{
+		bool started = appContext().inputText(title, hint, initial, multiline,
+			[onText](ApplicationContext, std::optional<std::string> text)
+			{
+				if(text && onText)
+					onText(std::move(*text));
+			});
+		if(started)
+			return;
+		pushAndShowNewCollectTextInputView(attachParams(), e, std::string{title}.c_str(), std::string{initial}.c_str(),
+			[cb = std::make_shared<std::function<void(std::string)>>(std::move(onText))](CollectTextInputView &view, const char *str)
+			{
+				if(str && *cb)
+					(*cb)(str);
+				view.dismiss();
+				return false;
+			});
+	}
+
+protected:
+	std::string title, help;
+	bool editable;
+	std::vector<Button> small, main;
+	WRect boxRect{};
+
+	void build() override
+	{
+		auto r = fullRect;
+		fixedBg.rect(r, rgb(0, .55f));
+		addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+			{
+				if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+					return;
+				dismiss();
+			}, .focusOutline = false, .focusable = false});
+		int w = std::min(r.xSize() - m.px(30), m.px(560));
+		int h = std::min(r.ySize() - m.px(60), m.px(1100));
+		boxRect = {{r.xCenter() - w / 2, r.yCenter() - h / 2}, {r.xCenter() + w / 2, r.yCenter() + h / 2}};
+		fixedBg.round(boxRect, Colors::dialog, m.px(15));
+		int pad = m.px(24);
+		int gap = m.px(18);
+		int x = boxRect.x + pad, x2 = boxRect.x2 - pad;
+		int y = boxRect.y + pad;
+		// title and help mark
+		int titleH = lineHeight(Font::bold);
+		text(title, {{x, y}, {x2, y + titleH}}, Colors::text, LC2DO, Font::bold, false);
+		if(help.size())
+		{
+			int q = titleH;
+			WRect qRect{{x2 - q, y}, {x2, y + q}};
+			fixedBg.round(qRect, Colors::tabFill, q / 2);
+			text("?", qRect, Colors::accent, C2DO, Font::bold, false);
+			addTarget({.rect = qRect, .scroll = false, .radius = q / 2, .onClick = [this](const Input::Event &e)
+			{
+				pushAndShowModal(std::make_unique<DialogView>(attachParams(), "格式说明", help,
+					std::vector<DialogView::Button>{{"知道了", {}}}), e);
+			}});
+		}
+		y += titleH + gap;
+		divider(y, x, x2, false);
+		y += m.px(2) + gap;
+		// name
+		int fieldH = lineHeight() + m.px(30);
+		WRect nameRect{{x, y}, {x2, y + fieldH}};
+		fixedBg.round(nameRect, Colors::button, m.px(8));
+		bool hasName = name.size();
+		text(hasName ? std::string_view{name} : std::string_view{"输入金手指描述，例如：无敌"},
+			{{x + m.px(16), y}, {x2 - m.px(16), y + fieldH}}, hasName ? Colors::text : Colors::tip, LC2DO, Font::normal, false);
+		if(editable)
+		{
+			addTarget({.rect = nameRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
+			{
+				askText("金手指描述", "输入金手指描述，例如：无敌", name, false, [this](std::string t)
+				{
+					name = std::move(t);
+					rebuild();
+				}, e);
+			}});
+		}
+		y += fieldH + gap;
+		// buttons from the bottom up
+		int btnH = lineHeight() + m.px(26);
+		int bottom = boxRect.y2 - pad;
+		int mainTop = bottom - int(main.size()) * (btnH + gap) + gap;
+		int smallTop = small.size() ? mainTop - gap - btnH : mainTop;
+		// codes
+		WRect codeRect{{x, y}, {x2, std::max(y + fieldH * 2, smallTop - gap * 2)}};
+		fixedBg.round(codeRect, Colors::button, m.px(8));
+		bool hasCodes = codes.size();
+		int lines = std::max(1, (codeRect.ySize() - m.px(24)) / std::max(1, lineHeight()));
+		text(hasCodes ? std::string_view{codes} : std::string_view{"输入作弊码，多条换行"},
+			{{x + m.px(16), y + m.px(14)}, {x2 - m.px(16), y + m.px(14) + 1}},
+			hasCodes ? Colors::text : Colors::tip, LT2DO, Font::normal, false, lines);
+		if(editable)
+		{
+			addTarget({.rect = codeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
+			{
+				askText("作弊码", help, codes, true, [this](std::string t)
+				{
+					codes = std::move(t);
+					rebuild();
+				}, e);
+			}});
+		}
+		auto addButton = [&](WRect br, size_t i, bool isMain)
+		{
+			auto &b = isMain ? main[i] : small[i];
+			if(b.primary)
+				fixedBg.round(br, Colors::button, m.px(8));
+			else
+				fixedBg.roundStroke(br, Colors::button, m.px(8));
+			text(b.label, br, Colors::text, C2DO, Font::normal, false);
+			addTarget({.rect = br, .scroll = false, .radius = m.px(8), .onClick = [this, i, isMain](const Input::Event &e)
+			{
+				auto action = (isMain ? main : small)[i].action;
+				if(!action || action(*this, e))
+					dismiss();
+			}});
+		};
+		int smallW = (x2 - x - gap * 2) / 3;
+		for(size_t i = 0; i < small.size(); i++)
+		{
+			int bx = x + int(i) * (smallW + gap);
+			addButton({{bx, smallTop}, {bx + smallW, smallTop + btnH}}, i, false);
+		}
+		int by = mainTop;
+		for(size_t i = 0; i < main.size(); i++)
+		{
+			addButton({{x, by}, {x2, by + btnH}}, i, true);
+			by += btnH + gap;
+		}
+		scrollRect = boxRect;
+		if(keyNav && focus <= 0 && targets.size() > 1)
+			focus = 1;
+	}
+
+	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	{
+		if(key.pushed(Input::DefaultKey::CANCEL))
+		{
+			dismiss();
+			return true;
+		}
+		return false;
+	}
+};
+
 class CheatsPage : public RowsPage
 {
 public:
@@ -1731,136 +1913,187 @@ protected:
 	// the add/edit views report changes to a CheatsView, kept here unseen
 	std::unique_ptr<CheatsView> model;
 	bool hasLocalDb{};
-	// the 添加金手指 form, laid out like the reference's
-	bool adding{};
-	std::string addDesc, addCodes;
 
 	static constexpr std::string_view codeHint{"输入作弊码内容，格式：XXXXXXXX(GG) 或 XXXXXX(GG) 或 XXXX-XX-XX(RAM) 或 XXXX-XX(RAM)\n多条换行，例如：\n645D-7F\n645E-96"};
 	static constexpr std::string_view batchHint{"输入作弊码内容，格式：\n普通金手指：\n#金手指描述\nXXXXXXXX(GG) 或 XXXXXX(GG) 或 XXXX-XX-XX(RAM) 或 XXXX-XX(RAM)\n分组金手指：D(单选) 或 F(多选) 开始，E 结束\nD#组描述\n#子描述\nXXXX-XX\n#子描述\nXXXX-XX\nE\n\n例如：\n#无敌\n645D-7F\nD#选关\n#第一关\n645D-01\n#第二关\n645D-02\nE"};
 
-	// the system's edit box, or the app's own one line box where there's none
-	void askText(std::string_view title, std::string_view hint, std::string_view initial, bool multiline,
-		std::function<void(std::string)> onText, const Input::Event &e)
-	{
-		bool started = appContext().inputText(title, hint, initial, multiline,
-			[onText](ApplicationContext, std::optional<std::string> text)
-			{
-				if(text && onText)
-					onText(std::move(*text));
-			});
-		if(started)
-			return;
-		pushAndShowNewCollectTextInputView(attachParams(), e, std::string{title}.c_str(), std::string{initial}.c_str(),
-			[cb = std::make_shared<std::function<void(std::string)>>(std::move(onText))](CollectTextInputView &view, const char *str)
-			{
-				if(str && *cb)
-					(*cb)(str);
-				view.dismiss();
-				return false;
-			});
-	}
-
-	void addFromText(std::string_view text, bool batch)
+	bool addFromText(std::string_view text, bool batch)
 	{
 		int count = system().batchAddCheats(app(), std::string{text}.c_str());
 		if(count <= 0)
 		{
 			app().postMessage(true, batch ? "批量添加金手指出错，未检测到合法的金手指！" : "添加金手指出错，请检查格式！");
-			return;
+			return false;
 		}
 		app().postMessage(std::format("已添加 {} 个金手指", count));
-		adding = false;
-		addDesc.clear();
-		addCodes.clear();
 		reload();
+		return true;
 	}
 
-	void buildAddForm(WRect r, int x, int x2)
+	void showAddForm(const Input::Event &e)
 	{
-		int y = r.y + m.px(24);
-		int titleH = lineHeight(Font::bold);
-		text("添加金手指", {{x, y}, {x2, y + titleH}}, Colors::text, LC2DO, Font::bold, false);
-		y += titleH + m.px(14);
-		divider(y, x, x2, false);
-		y += m.px(18);
-		// 描述
-		int fieldH = lineHeight() + m.px(28);
-		WRect descRect{{x, y}, {x2, y + fieldH}};
-		fixedBg.round(descRect, Colors::button, m.px(8));
-		bool hasDesc = addDesc.size();
-		text(hasDesc ? std::string_view{addDesc} : std::string_view{"输入金手指描述，例如：无敌"},
-			{{x + m.px(14), y}, {x2 - m.px(14), y + fieldH}}, hasDesc ? Colors::text : Colors::tip, LC2DO, Font::normal, false);
-		addTarget({.rect = descRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
-		{
-			askText("金手指描述", "输入金手指描述，例如：无敌", addDesc, false, [this](std::string t)
+		pushAndShowModal(std::make_unique<CheatFormView>(attachParams(), "添加金手指", "", "", std::string{codeHint}, true,
+			std::vector<CheatFormView::Button>
 			{
-				addDesc = std::move(t);
-				rebuild();
-			}, e);
-		}});
-		y += fieldH + m.px(16);
-		// 作弊码
-		int btnH = lineHeight() + m.px(24);
-		int footerY = r.y2 - m.px(24) - btnH;
-		WRect codeRect{{x, y}, {x2, std::max(y + fieldH * 2, footerY - m.px(24))}};
-		fixedBg.round(codeRect, Colors::button, m.px(8));
-		bool hasCodes = addCodes.size();
-		int lines = std::max(1, (codeRect.ySize() - m.px(20)) / std::max(1, lineHeight(Font::small)));
-		text(hasCodes ? std::string_view{addCodes} : codeHint, {{x + m.px(14), y + m.px(10)}, {x2 - m.px(14), y + m.px(10) + 1}},
-			hasCodes ? Colors::text : Colors::tip, LT2DO, Font::small, false, lines);
-		addTarget({.rect = codeRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
-		{
-			askText("作弊码", codeHint, addCodes, true, [this](std::string t)
-			{
-				addCodes = std::move(t);
-				rebuild();
-			}, e);
-		}});
-		// 批量添加 / 添加 / 取消
-		WRect footer{{x, footerY}, {x2, footerY + btnH}};
-		std::vector<std::pair<std::string_view, Action>> actions
-		{
-			{"批量添加", [this](const Input::Event &e)
-			{
-				askText("批量添加金手指", batchHint, "", true, [this](std::string t){ addFromText(t, true); }, e);
-			}},
-			{"添加", [this](const Input::Event &)
-			{
-				if(addDesc.empty() || addCodes.empty())
+				{"批量添加", [this](CheatFormView &f, const Input::Event &e)
 				{
-					app().postMessage(true, "金手指内容和描述不能为空！");
-					return;
-				}
-				std::string desc = addDesc;
-				std::ranges::replace(desc, '\n', ' ');
-				addFromText(std::format("#{}\n{}", desc, addCodes), false);
-			}},
-			{"取消", [this](const Input::Event &)
+					f.askText("批量添加金手指", batchHint, "", true, [this, &f](std::string t)
+					{
+						if(addFromText(t, true))
+							f.dismiss();
+					}, e);
+					return false;
+				}},
+			},
+			std::vector<CheatFormView::Button>
 			{
-				adding = false;
-				rebuild();
-			}},
-		};
-		int gap = m.px(15);
-		int bw = (footer.xSize() - gap * 2) / 3;
-		for(auto &&[i, a] : enumerate(actions))
-		{
-			int bx = footer.x + int(i) * (bw + gap);
-			button({{bx, footer.y}, {bx + bw, footer.y2}}, a.first, std::move(a.second), false);
-		}
-		scrollRect = {{r.x, r.y2 - 1}, {r.x2, r.y2}};
-		contentHeight = 1;
+				{"添加", [this](CheatFormView &f, const Input::Event &)
+				{
+					auto desc = f.name;
+					std::ranges::replace(desc, '\n', ' ');
+					if(desc.empty() || codeLines(f.codes).empty())
+					{
+						app().postMessage(true, "金手指内容和描述不能为空！");
+						return false;
+					}
+					return addFromText(std::format("#{}\n{}", desc, f.codes), false);
+				}},
+				{"取消", {}, false},
+			}), e);
 	}
 
-	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	static std::vector<std::string> codeLines(std::string_view text)
 	{
-		if(adding && key.pushed(Input::DefaultKey::CANCEL))
+		std::vector<std::string> out;
+		for(auto part : std::views::split(text, '\n'))
 		{
-			adding = false;
-			rebuild();
-			return true;
+			std::string_view l{part};
+			while(l.size() && std::isspace(static_cast<unsigned char>(l.front()))) l.remove_prefix(1);
+			while(l.size() && std::isspace(static_cast<unsigned char>(l.back()))) l.remove_suffix(1);
+			if(l.size())
+				out.emplace_back(l);
 		}
-		return false;
+		return out;
+	}
+
+	// the codes as the user would type them: upper case, "7e16c5=00" as "7E16C500"
+	static std::string displayCode(std::string_view code)
+	{
+		std::string out{code};
+		for(auto &c : out)
+			c = std::toupper(static_cast<unsigned char>(c));
+		if(out.size() == 9 && out[6] == '=' && std::ranges::all_of(out.substr(0, 6) + out.substr(7), [](char c){ return std::isxdigit(static_cast<unsigned char>(c)); }))
+			out.erase(6, 1);
+		return out;
+	}
+
+	void startEdit(size_t i, const Input::Event &e)
+	{
+		if(i >= cheats.size())
+			return;
+		std::string codes;
+		system().forEachCheatCode(*cheats[i].cheat, [&codes](CheatCode &, std::string_view code)
+		{
+			if(codes.size())
+				codes += '\n';
+			codes += displayCode(code);
+			return true;
+		});
+		int idx = int(i);
+		pushAndShowModal(std::make_unique<CheatFormView>(attachParams(), "编辑金手指", cheats[i].name, codes, std::string{codeHint}, true,
+			std::vector<CheatFormView::Button>
+			{
+				{"添加子项", [](CheatFormView &f, const Input::Event &e)
+				{
+					f.askText("添加子项", "输入一条作弊码", "", false, [&f](std::string t)
+					{
+						if(codeLines(t).empty())
+							return;
+						if(f.codes.size() && f.codes.back() != '\n')
+							f.codes += '\n';
+						f.codes += t;
+						f.rebuild();
+					}, e);
+					return false;
+				}},
+				{"删除", [this, idx](CheatFormView &f, const Input::Event &e)
+				{
+					pushAndShowModal(DialogView::confirm(attachParams(), "是否删除此金手指？", [this, idx, &f](const Input::Event &)
+					{
+						if(auto *c = cheatAt(idx))
+							system().removeCheat(*c);
+						reload();
+						f.dismiss();
+					}), e);
+					return false;
+				}},
+			},
+			std::vector<CheatFormView::Button>
+			{
+				{"修改", [this, idx, orig = codes](CheatFormView &f, const Input::Event &)
+				{
+					return applyEdit(idx, f.name, f.codes, orig);
+				}},
+				{"取消", {}, false},
+			}), e);
+	}
+
+	Cheat *cheatAt(int idx)
+	{
+		// the delegate holds two pointers, so the search state goes in one struct
+		struct { Cheat *found{}; int i{}, idx{}; } s{.idx = idx};
+		system().forEachCheat([&s](Cheat &c, std::string_view)
+		{
+			if(s.i++ == s.idx)
+			{
+				s.found = &c;
+				return false;
+			}
+			return true;
+		});
+		return s.found;
+	}
+
+	bool applyEdit(int editing, std::string name, std::string_view codes, std::string_view origCodes)
+	{
+		auto &sys = system();
+		std::ranges::replace(name, '\n', ' ');
+		auto lines = codeLines(codes);
+		if(name.empty() || lines.empty())
+		{
+			app().postMessage(true, "金手指内容和描述不能为空！");
+			return false;
+		}
+		auto *old = cheatAt(editing);
+		if(!old)
+			return true;
+		bool on = sys.isCheatEnabled(*old);
+		if(lines == codeLines(origCodes))
+		{
+			sys.setCheatName(*old, name.c_str());
+		}
+		else
+		{
+			// the new codes go into a new cheat first, so a mistyped code leaves the old one as it was
+			auto *c = sys.newCheat(app(), name.c_str(), {lines[0].c_str(), 0});
+			if(!c)
+				return false;
+			for(auto &l : lines | std::views::drop(1))
+			{
+				if(!sys.addCheatCode(app(), c, {l.c_str(), 0}))
+				{
+					sys.removeCheat(*c);
+					return false;
+				}
+			}
+			sys.setCheatEnabled(*c, on);
+			// adding can move the list, so the old one is found again by its place
+			if(auto *prev = cheatAt(editing))
+				sys.removeCheat(*prev);
+		}
+		app().postMessage("已修改金手指");
+		reload();
+		return true;
 	}
 
 	void reload()
@@ -1899,11 +2132,6 @@ protected:
 		int btnH = lineHeight() + m.px(24);
 		WRect footer{{x, r.y2 - m.px(24) - btnH}, {x2, r.y2 - m.px(24)}};
 		std::vector<std::pair<std::string_view, Action>> actions;
-		if(adding)
-		{
-			buildAddForm(r, x, x2);
-			return;
-		}
 		actions.push_back({"添加金手指", [this](const Input::Event &e)
 		{
 			if(!system().hasContent())
@@ -1914,8 +2142,7 @@ protected:
 				pushAndShow(AppMeta::makeEditCheatsView(attachParams(), cheatsModel()), e);
 				return;
 			}
-			adding = true;
-			rebuild();
+			showAddForm(e);
 		}});
 		if(hasLocalDb)
 		{
@@ -1957,7 +2184,7 @@ protected:
 				system().setCheatEnabled(*c.cheat, c.on);
 				app().postMessage(std::format("{}{}", c.name, c.on ? "已开启" : "已关闭"));
 				rebuild();
-			});
+			}, "开启", "关闭", [this, i](const Input::Event &e) { startEdit(i, e); });
 			divider(y - 1, x, x2);
 		}
 		contentHeight = y - scrollRect.y + m.px(10);

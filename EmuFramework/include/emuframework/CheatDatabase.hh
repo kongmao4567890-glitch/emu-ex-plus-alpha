@@ -721,8 +721,15 @@ public:
 		for(size_t i = start; i < end; i++)
 		{
 			auto gameIdx = results[i];
-			gameItems.emplace_back(db.gameTitle(gameIdx),
-				std::to_string(db.gameCheatCount(gameIdx)) + " 条", attachParams(),
+			// titles like "中文名 ｜ English (Japan) ｜ 日本語" run past the row's right
+			// edge, so the count goes after the first part instead of over the end
+			std::string title{db.gameTitle(gameIdx)};
+			auto count = "（" + std::to_string(db.gameCheatCount(gameIdx)) + " 条）";
+			if(auto sep = title.find(" ｜ "); sep != std::string::npos)
+				title.insert(sep, count);
+			else
+				title += count;
+			gameItems.emplace_back(std::move(title), "", attachParams(),
 				[this](DualTextMenuItem& item, const Input::Event& e) { onSelectGame(size_t(item.id.val), e); },
 				MenuItem::Config{.id = int32_t(gameIdx)});
 		}
@@ -779,7 +786,10 @@ protected:
 	{
 		if(gameIdx >= db.gameCount())
 			return;
-		pushAndShow(makeView<LocalCheatGameView>(db.gameTitle(gameIdx),
+		// the header only fits the first part of "中文名 ｜ English ｜ 日本語"
+		auto title = db.gameTitle(gameIdx);
+		title = title.substr(0, title.find(" ｜ "));
+		pushAndShow(makeView<LocalCheatGameView>(title,
 			db.gameCheats(gameIdx), onChanged), e);
 	}
 

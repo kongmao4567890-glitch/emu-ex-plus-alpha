@@ -173,7 +173,10 @@ GameBrowserView::~GameBrowserView()
 	// A scan may still be walking a folder on its own thread; it holds the job
 	// alive by itself and drops out once it sees the cancel flag.
 	endScan();
-	app().stopPreviewEmulation();
+	// while the app shuts down, the view stack goes away together with the app
+	// itself, whose emulation state is no longer there to stop
+	if(!appContext().isExiting())
+		app().stopPreviewEmulation();
 }
 
 // One game is often present as several files: a disc dump can ship a .cue and
