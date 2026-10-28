@@ -569,6 +569,14 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
+		rowSwitch(y, x, x2, "后台运行", "切到后台或锁屏时游戏继续运行（只有声音），通知栏常驻提示，较耗电",
+			emuApp.gameMenu.runInBackground, [this]
+		{
+			bool on = !app().gameMenu.runInBackground;
+			app().setRunInBackground(on);
+			app().postMessage(on ? "已开启后台运行，切到后台时游戏不会暂停" : "已关闭后台运行");
+			rebuild();
+		});
 		rowValue(y, x, x2, "加速级别", "勾选需要切换的加速级别", speedLevelsText(), [this](const Input::Event &e)
 		{
 			std::vector<std::string> names;

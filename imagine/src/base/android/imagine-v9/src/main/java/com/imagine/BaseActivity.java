@@ -827,6 +827,33 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		});
 	}
 
+	private static boolean askedNotificationPermission;
+
+	// 「后台运行」: the foreground service that keeps a game running while away
+	void setBackgroundService(boolean on, String title, String text)
+	{
+		try
+		{
+			if(!on)
+			{
+				BackgroundService.stop(this);
+				return;
+			}
+			// its notification only shows once notifications are allowed
+			if(Build.VERSION.SDK_INT >= 33 && !askedNotificationPermission &&
+				checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+			{
+				askedNotificationPermission = true;
+				requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 0);
+			}
+			BackgroundService.start(this, title, text);
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "background service: " + e);
+		}
+	}
+
 	// The system share sheet for files in <cache>/share, given by name
 	boolean shareFiles(String[] names, String mimeType)
 	{

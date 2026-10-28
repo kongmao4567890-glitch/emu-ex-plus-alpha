@@ -136,6 +136,8 @@ struct GameMenuSettings
 	std::array<int, 2> activeVCtrlConfig{-1, -1}; // per orientation, -1 = its default
 	std::array<Macro, 4> macros; // 连招键 C1 - C4
 	uint8_t vctrlSkin{}; // index of gamepadSkins
+	// keep the game running (sound, no picture) while the app is in the background
+	bool runInBackground{};
 
 	static std::vector<OrderedItem> defaultFloatItems();
 	static std::vector<OrderedItem> defaultSysInfoItems();

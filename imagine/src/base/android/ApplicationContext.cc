@@ -569,6 +569,21 @@ bool ApplicationContext::shareFiles(std::span<const std::string> names, std::str
 	return ok;
 }
 
+void ApplicationContext::setBackgroundService(bool on, std::string_view title, std::string_view text) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jboolean, jstring, jstring)> jSetBackgroundService{env, baseActivity,
+		"setBackgroundService", "(ZLjava/lang/String;Ljava/lang/String;)V"};
+	auto jTitle = env->NewStringUTF(std::string{title}.c_str());
+	auto jText = env->NewStringUTF(std::string{text}.c_str());
+	jSetBackgroundService(env, baseActivity, on, jTitle, jText);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+	env->DeleteLocalRef(jTitle);
+	env->DeleteLocalRef(jText);
+}
+
 void ApplicationContext::openURL(CStringView url) const
 {
 	auto env = mainThreadJniEnv();

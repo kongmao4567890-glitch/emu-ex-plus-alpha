@@ -208,6 +208,11 @@ fi
 
 # the in-game translator sends the picture to an online translation service
 echo '	<uses-permission android:name="android.permission.INTERNET" />' >> $outPath
+# 「后台运行」: a foreground service keeps a game playing while the app is away
+echo '	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+	<uses-permission android:name="android.permission.WAKE_LOCK" />
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' >> $outPath
 echo '	<supports-screens android:largeScreens="true" android:xlargeScreens="true" />' >> $outPath
 echo '	<uses-feature android:name="android.hardware.touchscreen" android:required="false" />' >> $outPath
 echo '	<uses-feature android:name="android.hardware.type.pc" android:required="false" />' >> $outPath
@@ -287,7 +292,10 @@ fi
 echo '		<provider android:name="com.imagine.ShareProvider"
 				android:authorities="${applicationId}.share"
 				android:exported="false"
-				android:grantUriPermissions="true" />' >> $outPath
+				android:grantUriPermissions="true" />
+		<service android:name="com.imagine.BackgroundService"
+				android:foregroundServiceType="mediaPlayback"
+				android:exported="false" />' >> $outPath
 
 echo '	</application>
 </manifest>' >> $outPath
