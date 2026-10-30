@@ -150,6 +150,7 @@ void EmuApp::closeSystem()
 	systemTask.stop();
 	showUI();
 	system().closeRuntimeSystem(*this);
+	updateBackgroundService();
 	autosaveManager.resetSlot();
 	rewindManager.clear();
 	viewController().onSystemClosed();
@@ -423,27 +424,59 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			return true;
 		});
 
+	// a game left running in the background stops before anything else is torn down
+	ctx.addOnExit(
+		[this](ApplicationContext, bool)
+		{
+			if(isRunningInBackground())
+				stopBackgroundRun();
+			return true;
+		}, APP_ON_EXIT_PRIORITY - 100);
+	ctx.addOnResume(
+		[this](ApplicationContext, bool)
+		{
+			if(isRunningInBackground())
+			{
+				stopBackgroundRun();
+				log.info("back from running in the background");
+			}
+			return true;
+		}, APP_ON_RESUME_PRIORITY - 100);
+
 	ctx.addOnExit(
 		[this](ApplicationContext ctx, bool backgrounded)
 		{
+			bool runOn = backgrounded && willRunInBackground();
 			if(backgrounded)
 			{
 				suspendEmulation(*this);
-				if(showsNotificationIcon)
+				if(showsNotificationIcon && !runOn)
 				{
 					auto title = std::format("{} 已挂起", ApplicationMeta::name);
 					ctx.addNotification(title, title, system().contentDisplayName());
 				}
 			}
-			audio.close();
-			audio.manager.endSession();
+			if(!runOn)
+			{
+				audio.close();
+				audio.manager.endSession();
+			}
 			saveConfigFile(ctx);
 			saveSystemOptions();
 			if(!backgrounded || (backgrounded && !keepBluetoothActive))
 				closeBluetoothConnections();
-			onEvent(ctx, FreeCachesEvent{false});
+			if(!runOn)
+				onEvent(ctx, FreeCachesEvent{false});
 			return true;
 		});
+	// after the rest of the app is done with going to the background
+	ctx.addOnExit(
+		[this](ApplicationContext, bool backgrounded)
+		{
+			if(backgrounded && willRunInBackground())
+				startBackgroundRun();
+			return true;
+		}, APP_ON_EXIT_PRIORITY + 100);
 
 	startupTimer.phase("事件");
 	WindowConfig winConf{ .title = ApplicationMeta::name };
@@ -616,7 +649,11 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 			ctx.addOnExit(
 				[this](ApplicationContext ctx, bool backgrounded)
 				{
-					if(backgrounded)
+					if(backgrounded && willRunInBackground())
+					{
+						// keeps going on its own, see startBackgroundRun()
+					}
+					else if(backgrounded)
 					{
 						showUI();
 						if(showOnSecondScreen && ctx.screens().size() > 1)
@@ -798,6 +835,7 @@ void EmuApp::startEmulation()
 	frameTimingStats = {};
 	system().start(*this);
 	systemTask.start(emuWindow());
+	updateBackgroundService();
 	setCPUNeedsLowLatency(appContext(), true);
 	gameManager.setGameState({.mode = GameStateMode::GameplayInterruptible});
 }
@@ -816,6 +854,72 @@ void EmuApp::showUI(bool updateTopView)
 		viewController().placeEmuViews();
 		emuWindow().postDraw();
 	}
+}
+
+bool EmuApp::willRunInBackground()
+{
+	return gameMenu.runInBackground && system().hasContent() && viewController().isShowingEmulation();
+}
+
+void EmuApp::startBackgroundRun()
+{
+	if(isRunningInBackground())
+		return;
+	auto &sys = system();
+	systemTask.stop();
+	// unfocusing may have paused it already
+	if(sys.isPaused())
+		sys.start(*this);
+	// their timers fire on this thread, which no longer owns the system
+	autosaveManager.pauseTimer();
+	rewindManager.pauseTimer();
+	log.info("running in the background");
+	bgRunActive.store(true, std::memory_order_relaxed);
+	bgRunThread = std::thread{[this]
+	{
+		auto &sys = system();
+		auto frameTime = sys.frameRate().duration();
+		if(frameTime <= SteadyClockDuration{})
+			frameTime = duration_cast<SteadyClockDuration>(Milliseconds{16});
+		auto next = SteadyClock::now();
+		while(bgRunActive.load(std::memory_order_relaxed))
+		{
+			sys.runFrames({&systemTask}, nullptr, audio ? &audio : nullptr, 1);
+			next += frameTime;
+			auto now = SteadyClock::now();
+			// fell far behind (the device slept): don't try to catch up
+			if(now - next > Milliseconds{250})
+				next = now;
+			std::this_thread::sleep_until(next);
+		}
+	}};
+}
+
+void EmuApp::stopBackgroundRun()
+{
+	if(!bgRunThread.joinable())
+		return;
+	bgRunActive.store(false, std::memory_order_relaxed);
+	bgRunThread.join();
+	// back where going to the background would have left it: paused, the
+	// window's focus starts it again
+	pauseEmulation();
+}
+
+void EmuApp::setRunInBackground(bool on)
+{
+	gameMenu.runInBackground = on;
+	updateBackgroundService();
+}
+
+void EmuApp::updateBackgroundService()
+{
+	bool on = gameMenu.runInBackground && system().hasContent();
+	if(on == backgroundServiceOn)
+		return;
+	backgroundServiceOn = on;
+	appContext().setBackgroundService(on, std::format("{} 后台运行中", ApplicationMeta::name),
+		on ? system().contentDisplayName() : std::string{});
 }
 
 void EmuApp::pauseEmulation()
@@ -1151,10 +1255,20 @@ static void putPngChunk(std::vector<uint8_t> &out, std::string_view type, std::s
 	putBE32(out, crc);
 }
 
+// Save pictures are the frame scaled up 4x (2x for hi-res frames, so the
+// larger side stays around 1024), whole pixels so they stay sharp
+static int statePictureScale(int w, int h)
+{
+	return std::clamp(1280 / std::max({w, h, 1}), 1, 4);
+}
+
 static std::vector<uint8_t> encodePng(const VideoThumbnail &thumb, std::string_view title)
 {
 	std::vector<uint8_t> out{pngSignature.begin(), pngSignature.end()};
-	int w = thumb ? thumb.w : 1, h = thumb ? thumb.h : 1;
+	int srcW = thumb ? thumb.w : 1, srcH = thumb ? thumb.h : 1;
+	// a picture read back from a file (renaming) is already scaled
+	int scale = thumb && srcW <= EmuVideo::thumbnailMaxSize / 2 ? statePictureScale(srcW, srcH) : 1;
+	int w = srcW * scale, h = srcH * scale;
 	std::vector<uint8_t> ihdr;
 	putBE32(ihdr, w);
 	putBE32(ihdr, h);
@@ -1172,9 +1286,10 @@ static std::vector<uint8_t> encodePng(const VideoThumbnail &thumb, std::string_v
 	for(int y = 0; y < h; y++)
 	{
 		raw.push_back(0); // no filter
+		int sy = y * srcH / h;
 		for(int x = 0; x < w; x++)
 		{
-			uint16_t p = thumb ? thumb.pixels[y * w + x] : 0;
+			uint16_t p = thumb ? thumb.pixels[sy * srcW + x * srcW / w] : 0;
 			int r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
 			raw.push_back((r << 3) | (r >> 2));
 			raw.push_back((g << 2) | (g >> 4));
@@ -1183,7 +1298,8 @@ static std::vector<uint8_t> encodePng(const VideoThumbnail &thumb, std::string_v
 	}
 	uLongf zSize = compressBound(raw.size());
 	std::vector<uint8_t> z(zSize);
-	if(compress2(z.data(), &zSize, raw.data(), raw.size(), 9) != Z_OK)
+	// fast: the autosave writes one every time the game is paused
+	if(compress2(z.data(), &zSize, raw.data(), raw.size(), 1) != Z_OK)
 		return {};
 	z.resize(zSize);
 	putPngChunk(out, "IDAT", z);
@@ -1241,7 +1357,7 @@ static bool decodePng(std::span<const uint8_t> data, VideoThumbnail &thumb, std:
 		}
 		pos += 12 + len;
 	}
-	if(w <= 0 || h <= 0 || w > 1024 || h > 1024 || z.empty())
+	if(w <= 0 || h <= 0 || w > 4096 || h > 4096 || z.empty())
 		return false;
 	size_t stride = size_t(w) * channels;
 	std::vector<uint8_t> raw(size_t(h) * (1 + stride));

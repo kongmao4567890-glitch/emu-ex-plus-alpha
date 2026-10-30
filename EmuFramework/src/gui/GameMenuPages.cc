@@ -569,6 +569,14 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
+		rowSwitch(y, x, x2, "后台运行", "切到后台或锁屏时游戏继续运行（只有声音），通知栏常驻提示，较耗电",
+			emuApp.gameMenu.runInBackground, [this]
+		{
+			bool on = !app().gameMenu.runInBackground;
+			app().setRunInBackground(on);
+			app().postMessage(on ? "已开启后台运行，切到后台时游戏不会暂停" : "已关闭后台运行");
+			rebuild();
+		});
 		rowValue(y, x, x2, "加速级别", "勾选需要切换的加速级别", speedLevelsText(), [this](const Input::Event &e)
 		{
 			std::vector<std::string> names;
@@ -1178,6 +1186,216 @@ protected:
 
 // 「存档」
 
+// the system's edit box, or the app's own one line box where there's none
+static void askTextInput(View &v, std::string_view title, std::string_view hint, std::string_view initial, bool multiline,
+	std::function<void(std::string)> onText, const Input::Event &e)
+{
+	bool started = v.appContext().inputText(title, hint, initial, multiline,
+		[onText](ApplicationContext, std::optional<std::string> text)
+		{
+			if(text && onText)
+				onText(std::move(*text));
+		});
+	if(started)
+		return;
+	pushAndShowNewCollectTextInputView(v.attachParams(), e, std::string{title}.c_str(), std::string{initial}.c_str(),
+		[cb = std::make_shared<std::function<void(std::string)>>(std::move(onText))](CollectTextInputView &view, const char *str)
+		{
+			if(str && *cb)
+				(*cb)(str);
+			view.dismiss();
+			return false;
+		});
+}
+
+// A save's picture over the whole screen, any tap or key closes it
+class PicturePreviewView : public CanvasView
+{
+public:
+	PicturePreviewView(ViewAttachParams attach, const VideoThumbnail &pic, std::string caption):
+		CanvasView{attach}, caption{std::move(caption)}
+	{
+		auto pix = pic.pixmap();
+		tex = renderer().makeTexture(Gfx::TextureConfig{pix.desc(), Gfx::SamplerConfigs::noMipClamp});
+		tex.write(0, pix, {});
+		size = {pix.w(), pix.h()};
+	}
+
+protected:
+	Gfx::Texture tex;
+	WSize size{};
+	std::string caption;
+
+	void build() override
+	{
+		auto r = fullRect;
+		fixedBg.rect(r, rgb(0, .9f));
+		addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &) { dismiss(); },
+			.focusOutline = false, .focusable = false});
+		int capH = lineHeight() + m.px(40);
+		WRect area{{r.x + m.px(16), r.y + m.px(16)}, {r.x2 - m.px(16), r.y2 - capH}};
+		if(size.x > 0 && size.y > 0)
+		{
+			float scale = std::min(float(area.xSize()) / size.x, float(area.ySize()) / size.y);
+			int w = size.x * scale, h = size.y * scale;
+			WRect pic{{area.xCenter() - w / 2, area.yCenter() - h / 2}, {area.xCenter() - w / 2 + w, area.yCenter() - h / 2 + h}};
+			image(tex, pic, {{}, {1.f, 1.f}}, false);
+		}
+		text(std::format("{}  {}×{}", caption, size.x, size.y), {{r.x + m.px(16), r.y2 - capH}, {r.x2 - m.px(16), r.y2}},
+			Colors::text, C2DO, Font::normal, false);
+	}
+
+	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	{
+		if(key.pushed())
+		{
+			dismiss();
+			return true;
+		}
+		return false;
+	}
+};
+
+// What a share will send, named before it goes: one name for all the files
+// (each keeps what follows the game's name, .00.frz, .srm...) or any file
+// renamed on its own, and files can be left out
+class ShareFormView : public CanvasView
+{
+public:
+	struct File
+	{
+		FS::PathString src;
+		std::string kind; // 即时存档, 预览图...
+		std::string suffix;
+		std::string custom; // its own name, when renamed on its own
+		bool on{true};
+	};
+	using OnShare = std::function<void(std::vector<std::pair<FS::PathString, std::string>>)>;
+
+	ShareFormView(ViewAttachParams attach, std::string baseName, std::vector<File> files, OnShare onShare):
+		CanvasView{attach}, baseName{std::move(baseName)}, files{std::move(files)}, onShare{std::move(onShare)} {}
+
+protected:
+	std::string baseName;
+	std::vector<File> files;
+	OnShare onShare;
+	WRect boxRect{};
+
+	std::string fileName(const File &f) const { return f.custom.size() ? f.custom : baseName + f.suffix; }
+
+	void build() override
+	{
+		auto r = fullRect;
+		fixedBg.rect(r, rgb(0, .55f));
+		addTarget({.rect = r, .scroll = false, .onClick = [this](const Input::Event &e)
+			{
+				if(auto m = e.motionEvent(); m && boxRect.overlaps(m->pos()))
+					return;
+				dismiss();
+			}, .focusOutline = false, .focusable = false});
+		int w = std::min(r.xSize() - m.px(30), m.px(560));
+		int h = std::min(r.ySize() - m.px(60), m.px(1000));
+		boxRect = {{r.xCenter() - w / 2, r.yCenter() - h / 2}, {r.xCenter() + w / 2, r.yCenter() + h / 2}};
+		fixedBg.round(boxRect, Colors::dialog, m.px(15));
+		int pad = m.px(24), gap = m.px(16);
+		int x = boxRect.x + pad, x2 = boxRect.x2 - pad;
+		int y = boxRect.y + pad;
+		int titleH = lineHeight(Font::bold);
+		text("分享存档", {{x, y}, {x2, y + titleH}}, Colors::text, LC2DO, Font::bold, false);
+		y += titleH + gap;
+		divider(y, x, x2, false);
+		y += m.px(2) + gap;
+		// the name for all
+		int smallH = lineHeight(Font::small);
+		text("文件名（点击修改，所有文件一起改名）", {{x, y}, {x2, y + smallH}}, Colors::tip, LC2DO, Font::small, false);
+		y += smallH + m.px(8);
+		int fieldH = lineHeight() + m.px(28);
+		WRect nameRect{{x, y}, {x2, y + fieldH}};
+		fixedBg.round(nameRect, Colors::button, m.px(8));
+		text(baseName, {{x + m.px(16), y}, {x2 - m.px(16), y + fieldH}}, Colors::text, LC2DO, Font::normal, false);
+		addTarget({.rect = nameRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
+		{
+			askTextInput(*this, "分享文件名", "输入分享时的存档名称", baseName, false, [this](std::string t)
+			{
+				if(t.empty())
+					return;
+				baseName = std::move(t);
+				for(auto &f : files)
+					f.custom.clear();
+				rebuild();
+			}, e);
+		}});
+		y += fieldH + gap;
+		text("分享的文件（点击文件名可单独修改）", {{x, y}, {x2, y + smallH}}, Colors::tip, LC2DO, Font::small, false);
+		y += smallH + m.px(8);
+		// buttons at the bottom
+		int btnH = lineHeight() + m.px(26);
+		int by = boxRect.y2 - pad - btnH;
+		int half = (x2 - x - gap) / 2;
+		WRect shareRect{{x, by}, {x + half, by + btnH}};
+		WRect cancelRect{{x2 - half, by}, {x2, by + btnH}};
+		bool any = std::ranges::any_of(files, [](auto &f){ return f.on; });
+		button(shareRect, "分享", [this](const Input::Event &)
+		{
+			std::vector<std::pair<FS::PathString, std::string>> out;
+			for(auto &f : files)
+			{
+				if(f.on)
+					out.emplace_back(f.src, fileName(f));
+			}
+			auto done = onShare;
+			dismiss();
+			if(done && out.size())
+				done(std::move(out));
+		}, false, any);
+		fixedBg.roundStroke(cancelRect, Colors::button, m.px(8));
+		text("取消", cancelRect, Colors::text, C2DO, Font::normal, false);
+		addTarget({.rect = cancelRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &) { dismiss(); }});
+		// the files, scrolling between
+		scrollRect = {{boxRect.x, y}, {boxRect.x2, by - gap}};
+		int rowH = lineHeight() + smallH + m.px(30);
+		int box = m.px(36);
+		int ry = y;
+		for(size_t i = 0; i < files.size(); i++)
+		{
+			auto &f = files[i];
+			WRect boxR{{x, ry + (rowH - box) / 2}, {x + box, ry + (rowH - box) / 2 + box}};
+			checkbox(boxR, f.on);
+			addTarget({.rect = {{x - m.px(8), ry}, {boxR.x2 + m.px(12), ry + rowH}}, .radius = m.px(8), .onClick = [this, i](const Input::Event &)
+			{
+				files[i].on = !files[i].on;
+				rebuild();
+			}});
+			int tx = boxR.x2 + m.px(20);
+			int lineY = ry + m.px(14);
+			text(fileName(f), {{tx, lineY}, {x2, lineY + lineHeight()}}, f.on ? Colors::text : Colors::tip, LC2DO);
+			text(f.kind, {{tx, lineY + lineHeight() + m.px(2)}, {x2, lineY + lineHeight() + m.px(2) + smallH}}, Colors::tip, LC2DO, Font::small);
+			addTarget({.rect = {{tx - m.px(8), ry}, {x2, ry + rowH}}, .radius = m.px(8), .onClick = [this, i](const Input::Event &e)
+			{
+				askTextInput(*this, "修改文件名", "输入这个文件分享时的名称", fileName(files[i]), false, [this, i](std::string t)
+				{
+					if(t.empty() || i >= files.size())
+						return;
+					files[i].custom = std::move(t);
+					rebuild();
+				}, e);
+			}});
+			ry += rowH;
+		}
+		contentHeight = ry - y;
+	}
+
+	bool keyEvent(const Input::KeyEvent &key, const Input::Event &) override
+	{
+		if(key.pushed(Input::DefaultKey::CANCEL))
+		{
+			dismiss();
+			return true;
+		}
+		return false;
+	}
+};
+
 class SavesPage : public MenuPage
 {
 public:
@@ -1218,7 +1436,9 @@ protected:
 		e->time = appContext().fileUriLastWriteTime(path);
 		if(info.thumbnail)
 		{
-			auto pix = info.thumbnail.pixmap();
+			// the saved picture is the frame scaled up 4x, the list only needs a small one
+			auto small = info.thumbnail.scaledDown(480);
+			auto pix = small.pixmap();
 			e->tex = renderer().makeTexture(Gfx::TextureConfig{pix.desc(), Gfx::SamplerConfigs::noMipClamp});
 			e->tex.write(0, pix, {});
 			e->thumbSize = {pix.w(), pix.h()};
@@ -1315,7 +1535,10 @@ protected:
 		tip.rect = {{x, r.y2 - m.px(24) - tipH}, {x2, r.y2 - m.px(24)}};
 		int btnH = lineHeight() + m.px(24);
 		WRect newRect{{x, tip.rect.y - m.px(18) - btnH}, {x2, tip.rect.y - m.px(18)}};
-		button(newRect, "新建存档", [this](const Input::Event &) { newSave(); }, false);
+		int half = (newRect.xSize() - m.px(15)) / 2;
+		button({{newRect.x, newRect.y}, {newRect.x + half, newRect.y2}}, "新建存档", [this](const Input::Event &) { newSave(); }, false);
+		button({{newRect.x2 - half, newRect.y}, {newRect.x2, newRect.y2}}, "批量分享",
+			[this](const Input::Event &e) { askBatchShare(e); }, false, entries.size());
 		scrollRect = {{r.x + m.px(8), r.y + m.px(8)}, {r.x2 - m.px(8), newRect.y - m.px(16)}};
 		int lx = scrollRect.x + m.px(22), lx2 = scrollRect.x2 - m.px(22);
 		if(entries.empty())
@@ -1335,6 +1558,7 @@ protected:
 			{
 				WRect thumb{{lx, y}, {lx + m.px(120), y + infoH}};
 				roundedImage(e.tex, thumb, centerCropUV(e.thumbSize, thumb.size()), m.px(15), Colors::panel);
+				addTarget({.rect = thumb, .radius = m.px(15), .onClick = [this, i](const Input::Event &ev) { showPicture(i, ev); }});
 				textX = thumb.x2 + m.px(15);
 			}
 			// name, with the edit badge for the ones that can be renamed
@@ -1370,6 +1594,7 @@ protected:
 			if(e.kind != Kind::autosave)
 				addButton("覆盖", [this, i](const Input::Event &ev) { askOverwrite(i, ev); });
 			addButton("删除", [this, i](const Input::Event &ev) { askDelete(i, ev); });
+			addButton("分享", [this, i](const Input::Event &ev) { askShare(i, ev); });
 			y += btnH + m.px(26);
 			divider(y, lx, lx2);
 			y += m.px(2);
@@ -1453,38 +1678,184 @@ protected:
 
 	void rename(size_t i, const Input::Event &e)
 	{
-		// text input callbacks only hold a pointer or two, the rest waits here
-		renameKind = entries[i]->kind;
-		renameSlot = entries[i]->slot;
-		renamePath = entries[i]->path;
-		pushAndShowNewCollectTextInputView(attachParams(), e, "修改存档名称", entries[i]->name.c_str(),
-			[this](CollectTextInputView &view, const char *str)
+		auto kind = entries[i]->kind;
+		auto slot = entries[i]->slot;
+		auto path = entries[i]->path;
+		askTextInput(*this, "修改存档名称", "输入存档名称", entries[i]->name, false, [this, kind, slot, path](std::string name)
+		{
+			if(name.empty())
 			{
-				if(!str)
+				app().postMessage("存档名不能为空");
+				return;
+			}
+			auto &emuApp = app();
+			if(kind == Kind::slot)
+			{
+				emuApp.renameStateSlot(slot, name);
+			}
+			else
+			{
+				auto info = emuApp.stateInfo(path, "");
+				emuApp.writeStateInfo(path, name, info.thumbnail);
+			}
+			reload();
+		}, e);
+	}
+
+	void showPicture(size_t i, const Input::Event &e)
+	{
+		auto info = app().stateInfo(entries[i]->path, "");
+		if(!info.thumbnail)
+			return;
+		pushAndShowModal(std::make_unique<PicturePreviewView>(attachParams(), info.thumbnail, entries[i]->name), e);
+	}
+
+	// The game's own battery save files next to its states: <game>.srm, .sav, .rtc...
+	std::vector<FS::PathString> gameSaveFiles() const
+	{
+		static constexpr std::string_view exts[]{".srm", ".sav", ".rtc", ".eep", ".fla", ".sram", ".mcr", ".nv"};
+		auto &sys = app().system();
+		std::vector<FS::PathString> out;
+		std::string prefix{sys.contentName()};
+		appContext().forEachInDirectoryUri(sys.contentSaveDirectory(), [&](const FS::directory_entry &de)
+		{
+			auto name = de.name();
+			if(de.type() != FS::file_type::regular || !name.starts_with(prefix))
+				return true;
+			auto rest = name.substr(prefix.size());
+			if(std::ranges::any_of(exts, [&](auto ext){ return rest == ext; }))
+				out.emplace_back(de.path());
+			return true;
+		}, {.test = true});
+		return out;
+	}
+
+	static std::string cleanFileName(std::string_view name)
+	{
+		std::string out;
+		for(char c : name)
+		{
+			if(std::string_view{"/\\:*?\"<>|"}.find(c) != std::string_view::npos || (unsigned char)c < 0x20)
+				out += '_';
+			else
+				out += c;
+		}
+		while(out.size() && (out.back() == ' ' || out.back() == '.'))
+			out.pop_back();
+		return out;
+	}
+
+	// what follows the game's name in a file's name, or its extensions when
+	// the name is something else
+	std::string_view nameSuffix(std::string_view fileName) const
+	{
+		auto content = app().system().contentName();
+		if(content.size() && fileName.starts_with(content) && fileName.size() > content.size())
+			return fileName.substr(content.size());
+		auto dot = fileName.find('.');
+		return dot == std::string_view::npos ? std::string_view{} : fileName.substr(dot);
+	}
+
+	void askShare(size_t i, const Input::Event &e)
+	{
+		askShareParts({entries[i]->path}, e);
+	}
+
+	// pick any number of the saves, then what of them to share
+	void askBatchShare(const Input::Event &e)
+	{
+		if(entries.empty())
+			return;
+		std::vector<std::string> items;
+		std::vector<FS::PathString> paths;
+		for(auto &entry : entries)
+		{
+			items.emplace_back(std::format("{}（{}）", entry->name, formatLocalTime(entry->time)));
+			paths.emplace_back(entry->path);
+		}
+		pushAndShowModal(std::make_unique<MultiChoiceView>(attachParams(), "选择要分享的存档", items,
+			std::vector<bool>(items.size(), true),
+			[this, paths, e](const std::vector<bool> &result)
+			{
+				std::vector<FS::PathString> picked;
+				for(size_t k = 0; k < paths.size() && k < result.size(); k++)
 				{
-					view.dismiss();
-					return false;
+					if(result[k])
+						picked.emplace_back(paths[k]);
 				}
-				std::string_view name{str};
-				if(name.empty())
-				{
-					app().postMessage("存档名不能为空");
-					return true;
-				}
-				auto &emuApp = app();
-				if(renameKind == Kind::slot)
-				{
-					emuApp.renameStateSlot(renameSlot, name);
-				}
-				else
-				{
-					auto info = emuApp.stateInfo(renamePath, "");
-					emuApp.writeStateInfo(renamePath, name, info.thumbnail);
-				}
-				view.dismiss();
-				reload();
-				return false;
-			});
+				if(picked.size())
+					askShareParts(std::move(picked), e);
+			}), e);
+	}
+
+	void askShareParts(std::vector<FS::PathString> statePaths, const Input::Event &e)
+	{
+		auto ctx = appContext();
+		std::vector<ShareFormView::File> files;
+		auto add = [&](FS::PathString path, std::string kind)
+		{
+			auto suffix = std::string{nameSuffix(ctx.fileUriDisplayName(path))};
+			files.emplace_back(std::move(path), std::move(kind), std::move(suffix));
+		};
+		for(auto &p : statePaths)
+		{
+			auto it = std::ranges::find_if(entries, [&](auto &en){ return en->path == p; });
+			std::string name = it != entries.end() ? (*it)->name : std::string{"存档"};
+			add(p, std::format("即时存档 · {}", name));
+			if(auto pic = EmuApp::stateInfoPath(p); ctx.fileUriExists(pic))
+				add(pic, std::format("预览图 · {}", name));
+		}
+		for(auto &p : gameSaveFiles())
+			add(p, "游戏内存档");
+		pushAndShowModal(std::make_unique<ShareFormView>(attachParams(), std::string{app().system().contentName()}, std::move(files),
+			[this](std::vector<std::pair<FS::PathString, std::string>> picked) { share(picked); }), e);
+	}
+
+	void share(const std::vector<std::pair<FS::PathString, std::string>> &files)
+	{
+		auto &emuApp = app();
+		auto ctx = appContext();
+		auto dir = ctx.shareDirectory();
+		try
+		{
+			FS::create_directory(dir);
+			// what the last share left behind
+			std::vector<FS::PathString> old;
+			FS::forEachInDirectory(dir, [&](const FS::directory_entry &de) { old.emplace_back(de.path()); return true; });
+			for(auto &p : old)
+				FS::remove(p);
+		}
+		catch(std::exception &err)
+		{
+			emuApp.postMessage(true, std::format("无法准备分享文件：{}", err.what()));
+			return;
+		}
+		std::vector<std::string> names;
+		for(auto &[src, wanted] : files)
+		{
+			auto name = cleanFileName(wanted);
+			if(name.empty())
+				continue;
+			auto buff = FileUtils::bufferFromUri(ctx, src, {.test = true}, 64 * 1024 * 1024);
+			if(!buff.size())
+				continue;
+			// two files would get the same name: number the later ones before their extensions
+			auto outName = name;
+			auto dot = name.find('.');
+			auto stem = name.substr(0, dot), ext = dot == std::string::npos ? std::string{} : name.substr(dot);
+			for(int n = 2; std::ranges::find(names, outName) != names.end(); n++)
+				outName = std::format("{}_{}{}", stem, n, ext);
+			if(FileUtils::writeToPath(FS::pathString(dir, outName), buff.span()) != ssize_t(buff.size()))
+				continue;
+			names.emplace_back(std::move(outName));
+		}
+		if(names.empty())
+		{
+			emuApp.postMessage(true, "没有可分享的文件");
+			return;
+		}
+		if(!ctx.shareFiles(names))
+			emuApp.postMessage(std::format("此系统不支持分享，文件已导出到：{}", dir));
 	}
 
 	Kind renameKind{};
@@ -1743,22 +2114,7 @@ public:
 	void askText(std::string_view title, std::string_view hint, std::string_view initial, bool multiline,
 		std::function<void(std::string)> onText, const Input::Event &e)
 	{
-		bool started = appContext().inputText(title, hint, initial, multiline,
-			[onText](ApplicationContext, std::optional<std::string> text)
-			{
-				if(text && onText)
-					onText(std::move(*text));
-			});
-		if(started)
-			return;
-		pushAndShowNewCollectTextInputView(attachParams(), e, std::string{title}.c_str(), std::string{initial}.c_str(),
-			[cb = std::make_shared<std::function<void(std::string)>>(std::move(onText))](CollectTextInputView &view, const char *str)
-			{
-				if(str && *cb)
-					(*cb)(str);
-				view.dismiss();
-				return false;
-			});
+		askTextInput(*this, title, hint, initial, multiline, std::move(onText), e);
 	}
 
 protected:

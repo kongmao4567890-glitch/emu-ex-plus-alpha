@@ -26,6 +26,7 @@
 #include <emuframework/AutosaveManager.hh>
 #include <emuframework/GameMenuSettings.hh>
 #include <atomic>
+#include <thread>
 #include <emuframework/RecentContent.hh>
 #include <emuframework/RewindManager.hh>
 #include <emuframework/AssetManager.hh>
@@ -132,6 +133,11 @@ public:
 	void showEmulation();
 	void startEmulation();
 	void pauseEmulation();
+	// 「后台运行」: the game keeps going on its own thread (sound only) while the
+	// app is in the background, a foreground service keeps the process alive
+	void setRunInBackground(bool on);
+	void updateBackgroundService();
+	bool isRunningInBackground() const { return bgRunActive.load(std::memory_order_relaxed); }
 	void showUI(bool updateTopView = true);
 	void startPreviewEmulation();
 	void stopPreviewEmulation();
@@ -544,6 +550,12 @@ protected:
 	bool allWindowsAreFocused() const;
 	void configureSecondaryScreens();
 	void onFocusChange(bool in);
+	bool willRunInBackground();
+	void startBackgroundRun();
+	void stopBackgroundRun();
+	std::thread bgRunThread;
+	std::atomic_bool bgRunActive{};
+	bool backgroundServiceOn{};
 	void configureAppForEmulation(bool running);
 };
 

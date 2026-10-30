@@ -380,6 +380,12 @@ void ApplicationContext::setSwappedConfirmKeys(std::optional<bool> opt)
 [[gnu::weak]] bool ApplicationContext::inputText(std::string_view, std::string_view, std::string_view,
 	bool, ApplicationContext::TextInputDelegate) const { return false; }
 
+FS::PathString ApplicationContext::shareDirectory() const { return FS::pathString(cachePath(), "share"); }
+
+[[gnu::weak]] bool ApplicationContext::shareFiles(std::span<const std::string>, std::string_view) const { return false; }
+
+[[gnu::weak]] void ApplicationContext::setBackgroundService(bool, std::string_view, std::string_view) const {}
+
 [[gnu::weak]] bool ApplicationContext::usesPermission(Permission) const { return false; }
 
 [[gnu::weak]] bool ApplicationContext::permissionIsRestricted(Permission) const { return false; }

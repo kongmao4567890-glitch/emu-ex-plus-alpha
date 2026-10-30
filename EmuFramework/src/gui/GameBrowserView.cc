@@ -83,12 +83,12 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 		[this](const Input::Event &e)
 		{
 			auto picker = makeView<FilePicker>(FSPicker::Mode::DIR, NameFilterFunc{}, e);
-			// underneath: the current games folder, so backing out of the list
-			// below lands somewhere useful
-			if(app().gameListPath.size())
-				picker->setPath(app().gameListPath, e);
-			else
-				picker->setEmptyPath(); // says no folder is set yet
+			// Starts empty, the same whether or not a folder is set: listing the
+			// current one underneath ran its own thread against the scan still
+			// walking it, and on Android could first send the app off to the
+			// "all files access" settings page, which crashed changing folders
+			// after a restart
+			picker->setEmptyPath();
 			auto &pickerRef = *picker;
 			picker->setOnSelectPath(
 				[this](FSPicker &picker, CStringView path, std::string_view, const Input::Event &)

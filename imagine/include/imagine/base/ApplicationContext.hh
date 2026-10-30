@@ -252,6 +252,11 @@ public:
 	using TextInputDelegate = std::function<void(ApplicationContext, std::optional<std::string>)>;
 	bool inputText(std::string_view title, std::string_view hint, std::string_view initialText,
 		bool multiline, TextInputDelegate) const;
+	// the system share sheet for files in shareDirectory(), given by name
+	FS::PathString shareDirectory() const;
+	bool shareFiles(std::span<const std::string> names, std::string_view mimeType = "*/*") const;
+	// an ongoing notification and service keeping the app running while it's in the background
+	void setBackgroundService(bool on, std::string_view title, std::string_view text) const;
 
 	// Permissions
 	bool usesPermission(Permission p) const;

@@ -60,10 +60,11 @@ FS::PathString ApplicationContext::storagePath(const char *) const
 
 FS::PathString ApplicationContext::cachePath(const char *) const
 {
+	// cacheDir() is an instance method of the activity
 	auto env = thisThreadJniEnv();
-	auto baseActivityCls = (jclass)env->GetObjectClass(baseActivityObject());
-	JNI::ClassMethod<jstring()> cacheDir{env, baseActivityCls, "cacheDir", "()Ljava/lang/String;"};
-	return FS::PathString{JNI::StringChars{env, cacheDir(env, baseActivityCls)}};
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jstring()> cacheDir{env, baseActivity, "cacheDir", "()Ljava/lang/String;"};
+	return FS::PathString{JNI::StringChars{env, cacheDir(env, baseActivity)}};
 }
 
 FS::PathString ApplicationContext::sharedStoragePath() const
@@ -540,6 +541,47 @@ void ApplicationContext::addLauncherIcon(CStringView name, CStringView path)
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<void(jstring, jstring)> jAddViewShortcut{env, baseActivity, "addViewShortcut", "(Ljava/lang/String;Ljava/lang/String;)V"};
 	jAddViewShortcut(env, baseActivity, env->NewStringUTF(name), env->NewStringUTF(path));
+}
+
+bool ApplicationContext::shareFiles(std::span<const std::string> names, std::string_view mimeType) const
+{
+	if(names.empty())
+		return false;
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jobjectArray, jstring)> jShareFiles{env, baseActivity, "shareFiles", "([Ljava/lang/String;Ljava/lang/String;)Z"};
+	auto jNames = env->NewObjectArray(names.size(), env->FindClass("java/lang/String"), nullptr);
+	for(size_t i = 0; i < names.size(); i++)
+	{
+		auto jName = env->NewStringUTF(names[i].c_str());
+		env->SetObjectArrayElement(jNames, i, jName);
+		env->DeleteLocalRef(jName);
+	}
+	auto jMime = env->NewStringUTF(std::string{mimeType}.c_str());
+	bool ok = jShareFiles(env, baseActivity, jNames, jMime);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		ok = false;
+	}
+	env->DeleteLocalRef(jNames);
+	env->DeleteLocalRef(jMime);
+	return ok;
+}
+
+void ApplicationContext::setBackgroundService(bool on, std::string_view title, std::string_view text) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jboolean, jstring, jstring)> jSetBackgroundService{env, baseActivity,
+		"setBackgroundService", "(ZLjava/lang/String;Ljava/lang/String;)V"};
+	auto jTitle = env->NewStringUTF(std::string{title}.c_str());
+	auto jText = env->NewStringUTF(std::string{text}.c_str());
+	jSetBackgroundService(env, baseActivity, on, jTitle, jText);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+	env->DeleteLocalRef(jTitle);
+	env->DeleteLocalRef(jText);
 }
 
 void ApplicationContext::openURL(CStringView url) const
