@@ -734,7 +734,9 @@ void GameBrowserView::syncSearchField()
 	else if(searchFieldRect != searchEditRect())
 	{
 		searchFieldRect = searchEditRect();
+		#ifdef __ANDROID__ // the edit box only exists there, see openSearchField()
 		searchField->place(searchFieldRect);
+		#endif
 	}
 }
 
