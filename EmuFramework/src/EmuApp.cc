@@ -583,6 +583,12 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 					[&](const DocumentPickerEvent& e)
 					{
 						log.info("document picked with URI:{}", e.uri);
+						if(onDocumentPick)
+						{
+							auto del = std::exchange(onDocumentPick, {});
+							del(e.uri, e.displayName);
+							return;
+						}
 						if(!viewController().isShowingEmulation() && viewController().top().onDocumentPicked(e))
 							return;
 						handleOpenFileCommand(e.uri);
@@ -854,6 +860,20 @@ void EmuApp::showUI(bool updateTopView)
 		viewController().placeEmuViews();
 		emuWindow().postDraw();
 	}
+}
+
+bool EmuApp::pickDocument(DocumentPickDelegate del)
+{
+	auto ctx = appContext();
+	if(!ctx.hasSystemDocumentPicker())
+		return false;
+	onDocumentPick = std::move(del);
+	if(!ctx.showSystemDocumentPicker())
+	{
+		onDocumentPick = {};
+		return false;
+	}
+	return true;
 }
 
 bool EmuApp::willRunInBackground()

@@ -138,6 +138,11 @@ public:
 	void setRunInBackground(bool on);
 	void updateBackgroundService();
 	bool isRunningInBackground() const { return bgRunActive.load(std::memory_order_relaxed); }
+	// The system's document picker with the file going to del rather than
+	// being opened as a game; false where there's no such picker
+	using DocumentPickDelegate = std::function<void(std::string_view uri, std::string_view displayName)>;
+	bool pickDocument(DocumentPickDelegate del);
+	DocumentPickDelegate onDocumentPick;
 	void showUI(bool updateTopView = true);
 	void startPreviewEmulation();
 	void stopPreviewEmulation();
