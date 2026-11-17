@@ -762,6 +762,22 @@ protected:
 					}), e);
 			});
 		}
+		// cut the picture's edges (overscan garbage, borders): 0 - 32 pixels a side
+		for(bool vertical : {false, true})
+		{
+			int px = vertical ? layer.cropY() : layer.cropX();
+			rowSlider(y, x, x2, vertical ? "上下裁剪" : "左右裁剪",
+				px ? std::format("每边 {} 像素", px) : std::string{"不裁剪"}, px / float(EmuVideoLayer::maxCrop),
+				EmuVideoLayer::maxCrop, [this, vertical, postDraw](float f, bool)
+			{
+				auto &layer = app().videoLayer;
+				int v = std::round(f * EmuVideoLayer::maxCrop);
+				layer.setCrop(vertical ? layer.cropX() : v, vertical ? v : layer.cropY());
+				app().viewController().placeEmuViews();
+				postDraw();
+				rebuild();
+			});
+		}
 		{
 			int cur = 0;
 			for(auto &&[i, c] : enumerate(imageEffectChoices))
