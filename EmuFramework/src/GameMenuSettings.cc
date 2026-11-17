@@ -270,7 +270,7 @@ std::string GameMenuSettings::serialize() const
 		int(translateFrom), int(translateLayout), int(translateTextSize), int(translateBgAlpha))
 		+ std::format(";vc={};va={},{};sx={};sy={};fx={};mc={};ks={}", encodeVCtrlConfigs(vctrlConfigs), activeVCtrlConfig[0], activeVCtrlConfig[1],
 			sysInfoX, sysInfoY, floatX, encodeMacros(macros), int(vctrlSkin))
-		+ std::format(";bg={}", runInBackground ? 1 : 0);
+		+ std::format(";bg={};ma={}", runInBackground ? 1 : 0, int(menuAlpha));
 }
 
 void GameMenuSettings::parse(std::string_view s)
@@ -300,6 +300,7 @@ void GameMenuSettings::parse(std::string_view s)
 		else if(key == "tz") translateTextSize = std::clamp(toInt(val, 0), 0, 5);
 		else if(key == "tb") translateBgAlpha = std::clamp(toInt(val, 85), 0, 100);
 		else if(key == "bg") runInBackground = toInt(val, 0);
+		else if(key == "ma") menuAlpha = std::clamp(toInt(val, 95), 20, 100);
 		else if(key == "fx") floatX = std::clamp(toInt(val, -1), -1, 1000);
 		else if(key == "sx") sysInfoX = std::clamp(toInt(val, -1), -1, 1000);
 		else if(key == "sy") sysInfoY = std::clamp(toInt(val, -1), -1, 1000);

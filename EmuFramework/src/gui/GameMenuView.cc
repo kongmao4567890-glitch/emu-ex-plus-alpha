@@ -195,6 +195,12 @@ void GameMenuView::place()
 		layoutPage(*subPage);
 }
 
+void GameMenuView::refreshPanel()
+{
+	buildBar();
+	postDraw();
+}
+
 void GameMenuView::buildBar()
 {
 	if(barRect.xSize() <= 0)
@@ -206,7 +212,8 @@ void GameMenuView::buildBar()
 	bp.clear();
 	tp.clear();
 	panelPainter->clear();
-	panelPainter->round(panelRect, Colors::panel, m.px(15));
+	// see-through as far as 「菜单透明度」 says, to keep an eye on the game
+	panelPainter->round(panelRect, rgb(0x030811, app().gameMenu.menuAlpha / 100.f), m.px(15));
 	labels->reset();
 	int gap = m.px(6);
 	int lrW = m.px(52);

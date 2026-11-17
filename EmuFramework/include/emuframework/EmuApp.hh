@@ -136,6 +136,9 @@ public:
 	// 「后台运行」: the game keeps going on its own thread (sound only) while the
 	// app is in the background, a foreground service keeps the process alive
 	void setRunInBackground(bool on);
+	// how bright the game shows behind the menu: the more see-through the
+	// menu is made, the less the game is dimmed
+	float menuVideoBrightness() const;
 	void updateBackgroundService();
 	bool isRunningInBackground() const { return bgRunActive.load(std::memory_order_relaxed); }
 	// The system's document picker with the file going to del rather than

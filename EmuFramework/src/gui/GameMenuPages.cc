@@ -578,6 +578,18 @@ protected:
 			app().postMessage(on ? "已开启后台运行，切到后台时游戏不会暂停" : "已关闭后台运行");
 			rebuild();
 		});
+		{
+			int pct = emuApp.gameMenu.menuAlpha;
+			rowSlider(y, x, x2, "菜单透明度", std::format("{}%", pct), (pct - 20) / 80.f, 16, [this](float f, bool)
+			{
+				auto &emuApp = app();
+				emuApp.gameMenu.menuAlpha = uint8_t(20 + std::round(f * 80.f));
+				emuApp.videoLayer.setBrightnessScale(emuApp.menuVideoBrightness());
+				menu().refreshPanel(); // the panel behind the pages
+				emuApp.viewController().postDrawToEmuWindows();
+				rebuild();
+			});
+		}
 		rowValue(y, x, x2, "加速级别", "勾选需要切换的加速级别", speedLevelsText(), [this](const Input::Event &e)
 		{
 			std::vector<std::string> names;

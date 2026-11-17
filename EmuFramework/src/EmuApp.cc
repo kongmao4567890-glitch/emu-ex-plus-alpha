@@ -852,7 +852,7 @@ void EmuApp::showUI(bool updateTopView)
 		return;
 	pauseEmulation();
 	configureAppForEmulation(false);
-	videoLayer.setBrightnessScale(menuVideoBrightnessScale);
+	videoLayer.setBrightnessScale(menuVideoBrightness());
 	viewController().showMenuView(updateTopView);
 	if(system().hasContent())
 	{
@@ -966,6 +966,11 @@ void EmuApp::stopBackgroundRun()
 	// back where going to the background would have left it: paused, the
 	// window's focus starts it again
 	pauseEmulation();
+}
+
+float EmuApp::menuVideoBrightness() const
+{
+	return std::clamp(1.2f - gameMenu.menuAlpha / 100.f, menuVideoBrightnessScale, .8f);
 }
 
 void EmuApp::setRunInBackground(bool on)
