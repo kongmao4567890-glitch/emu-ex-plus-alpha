@@ -234,6 +234,13 @@ public:
 	WSize multiresVideoBaseSize() const;
 	void onOptionsLoaded();
 	void onSessionOptionsLoaded(EmuApp&);
+	bool supportsRealTimeSound() const { return !IS_SNES9X_VERSION_1_4; }
+	void setSoundTimeScale([[maybe_unused]] double scale)
+	{
+		#ifndef SNES9X_VERSION_1_4
+		S9xSetAPUTimeScale(1. / scale);
+		#endif
+	}
 	bool resetSessionOptions(EmuApp&);
 	VideoSystem videoSystem() const;
 	bool onPointerInputStart(const Input::MotionEvent&, Input::DragTrackerState, WindowRect gameRect);

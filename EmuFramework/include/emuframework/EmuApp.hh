@@ -471,6 +471,8 @@ public:
 		.defaultValue = Rotation::ANY
 	}> contentRotation;
 	Property<bool, CFGKEY_IDLE_DISPLAY_POWER_SAVE> idleDisplayPowerSave;
+	// 「加速时音乐保持原速」 where the system supports it, see EmuSystem::supportsRealTimeSound()
+	Property<bool, CFGKEY_REAL_TIME_SOUND> realTimeSound;
 	Property<bool, CFGKEY_SHOW_HIDDEN_FILES> showHiddenFilesInPicker;
 	Property<bool, CFGKEY_CONFIRM_OVERWRITE_STATE,
 	{

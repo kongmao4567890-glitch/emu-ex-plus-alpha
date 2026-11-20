@@ -57,6 +57,7 @@ void EmuApp::saveConfigFile(FileIO &io)
 	writeOptionValueIfNotDefault(io, confirmOverwriteState);
 	writeOptionValueIfNotDefault(io, systemActionsIsDefaultMenu);
 	writeOptionValueIfNotDefault(io, pauseUnfocused);
+	writeOptionValueIfNotDefault(io, realTimeSound);
 	writeOptionValueIfNotDefault(io, emuOrientation);
 	writeOptionValueIfNotDefault(io, menuOrientation);
 	writeOptionValue(io, CFGKEY_BACK_NAVIGATION, viewManager.needsBackControlOption());
@@ -200,6 +201,7 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 					setSwappedConfirmKeys(readOptionValue<bool>(io));
 					return true;
 				case CFGKEY_PAUSE_UNFOCUSED: return readOptionValue(io, pauseUnfocused);
+				case CFGKEY_REAL_TIME_SOUND: return readOptionValue(io, realTimeSound);
 				case CFGKEY_NOTIFICATION_ICON: return canShowNotificationIcon(ctx) ? readOptionValue(io, showsNotificationIcon) : false;
 				case CFGKEY_TITLE_BAR: return readOptionValue(io, showsTitleBar);
 				case CFGKEY_BACK_NAVIGATION: return readOptionValue(io, viewManager.needsBackControl);

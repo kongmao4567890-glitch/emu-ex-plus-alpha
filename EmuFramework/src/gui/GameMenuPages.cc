@@ -570,6 +570,17 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
+		if(emuApp.system().supportsRealTimeSound())
+		{
+			rowSwitch(y, x, x2, "加速时音乐保持原速（实验）", "游戏加速或慢放时背景音乐照常速度播放；少数游戏切换音乐、加载时可能变慢或出错，遇到问题请关闭",
+				emuApp.realTimeSound.value(), [this]
+			{
+				auto &emuApp = app();
+				emuApp.realTimeSound = !emuApp.realTimeSound;
+				emuApp.setRunSpeed(emuApp.system().frameRateMultiplier);
+				rebuild();
+			});
+		}
 		rowSwitch(y, x, x2, "后台运行", "切到后台或锁屏时游戏继续运行（只有声音），通知栏常驻提示，较耗电",
 			emuApp.gameMenu.runInBackground, [this]
 		{

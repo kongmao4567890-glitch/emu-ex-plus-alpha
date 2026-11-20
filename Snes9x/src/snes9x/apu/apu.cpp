@@ -55,6 +55,8 @@ static uint32 ratio_numerator = APU_NUMERATOR_NTSC;
 static uint32 ratio_denominator = APU_DENOMINATOR_NTSC;
 
 static double dynamic_rate_multiplier = 1.0;
+static double time_scale = 1.0;
+static double scaled_cycles_frac = 0.0;
 } // namespace spc
 
 namespace msu {
@@ -270,10 +272,23 @@ void S9xAPUSetReferenceTime(int32 cpucycles)
     spc::reference_time = cpucycles;
 }
 
+void S9xSetAPUTimeScale(double scale)
+{
+    spc::time_scale = scale > 0. ? scale : 1.;
+    spc::scaled_cycles_frac = 0.;
+}
+
 void S9xAPUExecute(void)
 {
     int cycles = S9xAPUGetClock(CPU.Cycles);
     spc::remainder = S9xAPUGetClockRemainder(CPU.Cycles);
+    if (spc::time_scale != 1.0)
+    {
+        // the part of a cycle left over carries on to the next call
+        double scaled = cycles * spc::time_scale + spc::scaled_cycles_frac;
+        cycles = (int)scaled;
+        spc::scaled_cycles_frac = scaled - cycles;
+    }
     SNES::smp.clock -= cycles;
     SNES::smp.enter();
 
