@@ -234,14 +234,20 @@ public:
 	WSize multiresVideoBaseSize() const;
 	void onOptionsLoaded();
 	void onSessionOptionsLoaded(EmuApp&);
-	bool supportsRealTimeSound() const { return !IS_SNES9X_VERSION_1_4; }
-	double setSoundTimeScale([[maybe_unused]] double speed)
+	bool supportsRealTimeSound() const { return true; }
+	double soundSpeed{1.}, audioFrameFrac{};
+	double setSoundTimeScale(double speed)
 	{
 		#ifndef SNES9X_VERSION_1_4
 		S9xSetAPUTimeScale(1. / speed);
 		return 1.;
 		#else
-		return speed;
+		// only sped up: slowed down, a frame's sound outgrows the mixing buffer
+		double handled = std::max(speed, 1.);
+		soundSpeed = handled;
+		audioFrameFrac = 0;
+		S9xSetAPUSpeedFactor(handled);
+		return speed / handled;
 		#endif
 	}
 	bool resetSessionOptions(EmuApp&);

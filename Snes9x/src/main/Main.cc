@@ -360,7 +360,17 @@ void Snes9xSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAu
 	S9xMainLoop();
 	// video rendered in S9xDeinitUpdate
 	#ifdef SNES9X_VERSION_1_4
-	auto samples = updateAudioFramesPerVideoFrame() * 2;
+	int samples;
+	if(soundSpeed != 1.)
+	{
+		// the S-SMP ran on real time, so did its share of the sound
+		double frames = audioFramesPerVideoFrameFloat / soundSpeed + audioFrameFrac;
+		int whole = int(frames);
+		audioFrameFrac = frames - whole;
+		samples = whole * 2;
+	}
+	else
+		samples = updateAudioFramesPerVideoFrame() * 2;
 	mixSamples(samples, audio);
 	#endif
 }

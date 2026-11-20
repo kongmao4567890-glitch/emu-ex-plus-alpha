@@ -181,6 +181,24 @@ static const uint8 APUROM [64] =
     0xF4,0xC4,0xF4,0xDD,0x5D,0xD0,0xDB,0x1F,0x00,0x00,0xC0,0xFF
 };
 
+static double S9xAPUSpeedFactor = 1.0;
+uint32 S9xAPUTimerStep = SNES_APUTIMER2_CYCLEx10000;
+
+static void S9xUpdateAPUCycleTable (void)
+{
+	double f = S9xAPUSpeedFactor;
+	IAPU.TwoCycles = (int32) (IAPU.OneCycle * 2 * f + 0.5);
+	for (int i = 0; i < 256; i++)
+		S9xAPUCycles [i] = (int32) (S9xAPUCycleLengths [i] * IAPU.OneCycle * f + 0.5);
+	S9xAPUTimerStep = (uint32) (SNES_APUTIMER2_CYCLEx10000 * f + 0.5);
+}
+
+void S9xSetAPUSpeedFactor (double speed)
+{
+	S9xAPUSpeedFactor = speed > 0 ? speed : 1.0;
+	S9xUpdateAPUCycleTable ();
+}
+
 void S9xResetAPU ()
 {
 
@@ -236,10 +254,7 @@ void S9xResetAPU ()
     for (int j = 0; j < 0x80; j++)
 		APU.DSP [j] = 0;
 	
-    IAPU.TwoCycles = IAPU.OneCycle * 2;
-	
-    for (i = 0; i < 256; i++)
-		S9xAPUCycles [i] = S9xAPUCycleLengths [i] * IAPU.OneCycle;
+    S9xUpdateAPUCycleTable ();
 	
     APU.DSP [APU_ENDX] = 0;
     APU.DSP [APU_KOFF] = 0;
@@ -945,12 +960,13 @@ void S9xSetAPUTimer (uint16 Address, uint8 byte)
 
 void S9xUpdateAPUTimer (void)
 {
+	// speeded up or not, see S9xSetAPUSpeedFactor
 	while (CPU.Cycles * 10000L >= IAPU.NextAPUTimerPos)
 	//if (CPU.Cycles * 10000L >= IAPU.NextAPUTimerPos)
 	{
 		//APU_EXECUTE();
 		
-		IAPU.NextAPUTimerPos += SNES_APUTIMER2_CYCLEx10000;		
+		IAPU.NextAPUTimerPos += S9xAPUTimerStep;
 		
 		if (APU.TimerEnabled [2])
 		{
