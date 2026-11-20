@@ -173,6 +173,10 @@ bool8 S9xInitSound (int quality, bool8 stereo, int buffer_size);
 void S9xOpenCloseSoundTracingFile (bool8);
 void S9xPrintAPUState ();
 extern int32 S9xAPUCycles [256];	// Scaled cycle lengths
+/* The S-SMP's clock against the S-CPU's for a game running at speed x: its
+   instructions and timers take x times as long, so the music keeps real time */
+void S9xSetAPUSpeedFactor (double speed);
+extern uint32 S9xAPUTimerStep;
 extern void (*S9xApuOpcodes [256]) (void);
 END_EXTERN_C
 

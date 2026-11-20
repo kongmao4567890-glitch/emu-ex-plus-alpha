@@ -21,6 +21,9 @@ void S9xSoftResetAPU (void);
 uint8 S9xAPUReadPort (int);
 void S9xAPUWritePort (int, uint8);
 void S9xAPUExecute (void);
+// The S-SMP's clock against the S-CPU's: 1 normally, below 1 to keep the music
+// at real speed while the game is fast-forwarded (above 1 when slowed down)
+void S9xSetAPUTimeScale (double);
 void S9xAPUEndScanline (void);
 void S9xAPUSetReferenceTime (int32);
 void S9xAPUTimingSetSpeedup (int);

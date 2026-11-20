@@ -293,6 +293,20 @@ void EmuSystem::onStart()
 		static_cast<MainSystem*>(this)->onStart();
 }
 
+bool EmuSystem::supportsRealTimeSound() const
+{
+	if(&MainSystem::supportsRealTimeSound != &EmuSystem::supportsRealTimeSound)
+		return static_cast<const MainSystem*>(this)->supportsRealTimeSound();
+	return false;
+}
+
+double EmuSystem::setSoundTimeScale(double speed)
+{
+	if(&MainSystem::setSoundTimeScale != &EmuSystem::setSoundTimeScale)
+		return static_cast<MainSystem*>(this)->setSoundTimeScale(speed);
+	return speed;
+}
+
 void EmuSystem::onStop()
 {
 	if(&MainSystem::onStop != &EmuSystem::onStop)

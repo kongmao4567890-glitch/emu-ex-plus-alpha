@@ -70,6 +70,8 @@ public:
 	void closePage();
 	// re-lays out the tab's page (e.g. its labels changed)
 	void refreshPage();
+	// redraws the panel and tab bar (e.g. 「菜单透明度」 changed), pages untouched
+	void refreshPanel();
 
 private:
 	std::array<std::unique_ptr<GM::CanvasView>, gameMenuTabCount> pages;

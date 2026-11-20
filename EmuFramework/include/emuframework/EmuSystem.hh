@@ -158,6 +158,13 @@ public:
 	// optional sub-class API functions
 	void onStart();
 	void onStop();
+	// Systems whose music comes from a sound CPU of its own can keep that
+	// running at real speed while the rest is fast-forwarded or slowed down
+	bool supportsRealTimeSound() const;
+	// speed: the game's, 1 for normal or when sound follows the game; returns
+	// the part of it the sound stream still has to be sped up or slowed by
+	// (1 when the system's sound already runs at real speed)
+	double setSoundTimeScale(double speed);
 	void closeSystem();
 	bool onPointerInputStart(const Input::MotionEvent&, Input::DragTrackerState, WindowRect gameRect);
 	bool onPointerInputUpdate(const Input::MotionEvent&, Input::DragTrackerState current, Input::DragTrackerState previous, WindowRect gameRect);

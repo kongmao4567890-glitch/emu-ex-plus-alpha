@@ -107,6 +107,9 @@ void cpu_68k_dpg_step(int skip_this_frame, void *emuTaskPtr, void *neoSystemPtr,
 void setup_misc_patch(char *name);
 void neogeo_reset(void);
 int currentZ80Timeslice();
+/* The Z80/YM2610 clock against the 68K's: 1 normally, below 1 to keep the
+   music at real speed while the game is fast-forwarded */
+extern double neoSoundTimeScale;
 void syncZ80();
 
 /* LOG generation */

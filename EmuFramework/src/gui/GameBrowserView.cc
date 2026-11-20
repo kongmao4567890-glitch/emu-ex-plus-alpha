@@ -115,6 +115,7 @@ GameBrowserView::GameBrowserView(ViewAttachParams attach):
 			// The system document picker sees every file on Android 11+, where
 			// the built-in browser only lists other apps' files once "all files
 			// access" is granted. Its result comes back in onDocumentPicked().
+			app().onDocumentPick = {}; // a pick another view gave up on isn't waiting for this one
 			if(appContext().hasSystemDocumentPicker() && appContext().showSystemDocumentPicker())
 				return;
 			pushAndShow(FilePicker::forLoading(attachParams(), e), e, false);
@@ -734,7 +735,9 @@ void GameBrowserView::syncSearchField()
 	else if(searchFieldRect != searchEditRect())
 	{
 		searchFieldRect = searchEditRect();
+		#ifdef __ANDROID__ // the edit box only exists there, see openSearchField()
 		searchField->place(searchFieldRect);
+		#endif
 	}
 }
 

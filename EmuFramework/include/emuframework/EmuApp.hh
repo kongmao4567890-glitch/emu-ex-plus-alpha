@@ -136,8 +136,16 @@ public:
 	// 「后台运行」: the game keeps going on its own thread (sound only) while the
 	// app is in the background, a foreground service keeps the process alive
 	void setRunInBackground(bool on);
+	// how bright the game shows behind the menu: the more see-through the
+	// menu is made, the less the game is dimmed
+	float menuVideoBrightness() const;
 	void updateBackgroundService();
 	bool isRunningInBackground() const { return bgRunActive.load(std::memory_order_relaxed); }
+	// The system's document picker with the file going to del rather than
+	// being opened as a game; false where there's no such picker
+	using DocumentPickDelegate = std::function<void(std::string_view uri, std::string_view displayName)>;
+	bool pickDocument(DocumentPickDelegate del);
+	DocumentPickDelegate onDocumentPick;
 	void showUI(bool updateTopView = true);
 	void startPreviewEmulation();
 	void stopPreviewEmulation();
@@ -463,6 +471,8 @@ public:
 		.defaultValue = Rotation::ANY
 	}> contentRotation;
 	Property<bool, CFGKEY_IDLE_DISPLAY_POWER_SAVE> idleDisplayPowerSave;
+	// 「加速时音乐保持原速」 where the system supports it, see EmuSystem::supportsRealTimeSound()
+	Property<bool, CFGKEY_REAL_TIME_SOUND> realTimeSound;
 	Property<bool, CFGKEY_SHOW_HIDDEN_FILES> showHiddenFilesInPicker;
 	Property<bool, CFGKEY_CONFIRM_OVERWRITE_STATE,
 	{

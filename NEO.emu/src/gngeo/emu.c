@@ -202,6 +202,8 @@ static inline int update_scanline(int skip_this_frame, void *emuTaskCtxPtr, void
 	return memory.vid.irq2taken;
 }
 
+double neoSoundTimeScale = 1.;
+
 void syncZ80()
 {
 	const unsigned z80_overclk = 0;
@@ -214,9 +216,18 @@ void syncZ80()
 	{
 		//logMsg("syncing Z80 to line %d, time slice %d", memory.vid.current_line, currTS);
 	}
+	static double scaledFrac;
 	while(currTS > z80TimeslicesRan)
 	{
-		cpu_z80_run(cpu_z80_timeslice_interlace);
+		if(neoSoundTimeScale != 1.)
+		{
+			double scaled = cpu_z80_timeslice_interlace * neoSoundTimeScale + scaledFrac;
+			Uint32 whole = (Uint32)scaled;
+			scaledFrac = scaled - whole;
+			cpu_z80_run(whole);
+		}
+		else
+			cpu_z80_run(cpu_z80_timeslice_interlace);
 		my_timer();
 		z80TimeslicesRan++;
 	}

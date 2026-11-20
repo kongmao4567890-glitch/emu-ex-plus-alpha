@@ -36,7 +36,7 @@ void EmuVideoLayer::place(WindowRect viewRect, WindowRect displayRect, EmuInputV
 	if(sys.hasContent() && video.size().x)
 	{
 		auto viewportAspectRatio = displayRect.xSize() / (float)displayRect.ySize();
-		auto contentSize = video.size();
+		auto contentSize = croppedSize();
 		if(isSideways(rotation))
 			std::swap(contentSize.x, contentSize.y);
 		contentRect_ = {};
@@ -90,8 +90,14 @@ void EmuVideoLayer::place(WindowRect viewRect, WindowRect displayRect, EmuInputV
 		}
 		if(scale <= 200 || scale == optionContentScaleIntegerOnlyY)
 		{
-			auto aR = evalAspectRatio(viewportAspectRatio < 1.f ? portraitAspectRatio : landscapeAspectRatio)
-				* sys.videoAspectRatioScale();
+			auto userAR = viewportAspectRatio < 1.f ? portraitAspectRatio : landscapeAspectRatio;
+			auto aR = evalAspectRatio(userAR) * sys.videoAspectRatioScale();
+			// a set shape is for the whole picture, what's left after cropping is narrower or shorter
+			if(userAR != -1 && userAR != 0 && video.size().x && video.size().y)
+			{
+				auto cs = croppedSize();
+				aR *= (cs.x / float(video.size().x)) / (cs.y / float(video.size().y));
+			}
 			if(isSideways(rotation))
 				aR = 1. / aR;
 			if(scale == optionContentScaleIntegerOnlyY)
@@ -134,7 +140,7 @@ void EmuVideoLayer::place(WindowRect viewRect, WindowRect displayRect, EmuInputV
 		// is written, so the sprite picks up the new render target.
 		updateEffectImageSize();
 		updateSprite();
-		quad.write(0, {.bounds = contentRect_.as<int16_t>(), .textureSpan = texture, .rotation = rotation});
+		quad.write(0, {.bounds = contentRect_.as<int16_t>(), .textureSpan = croppedTexture(), .rotation = rotation});
 		//log.info("placed game rect at pixels {}:{}:{}:{}", contentRect_.x, contentRect_.y, contentRect_.x2, contentRect_.y2);
 	}
 	placeOverlay();
@@ -168,7 +174,7 @@ void EmuVideoLayer::draw(Gfx::RendererCommands &cmds)
 	auto &basicEffect = cmds.basicEffect();
 	if(video.isOddField) // shift image by half a line to reduce interlace flicker
 	{
-		float fieldOffset = (contentRect_.size().y / float(video.size().y)) / 2.f;
+		float fieldOffset = (contentRect_.size().y / float(croppedSize().y)) / 2.f;
 		basicEffect.setModelView(cmds, Mat4::makeTranslate({0, fieldOffset, 0}));
 	}
 	basicEffect.drawSprite(cmds, quad, 0, texture);
@@ -216,7 +222,7 @@ void EmuVideoLayer::setOverlayIntensity(float intensity)
 
 void EmuVideoLayer::placeOverlay()
 {
-	vidImgOverlay.place(contentRect(), video.size(), rotation);
+	vidImgOverlay.place(contentRect(), croppedSize(), rotation);
 }
 
 void EmuVideoLayer::setEffectFormat(PixelFormat fmt)
@@ -279,7 +285,7 @@ void EmuVideoLayer::onVideoFormatChanged(PixelFormat effectFmt)
 void EmuVideoLayer::setRotation(Rotation r)
 {
 	rotation = r;
-	quad.write(0, {.bounds = contentRect_.as<int16_t>(), .textureSpan = texture, .rotation = rotation});
+	quad.write(0, {.bounds = contentRect_.as<int16_t>(), .textureSpan = croppedTexture(), .rotation = rotation});
 	placeOverlay();
 }
 
@@ -287,7 +293,7 @@ float EmuVideoLayer::evalAspectRatio(float aR)
 {
 	if(aR == -1)
 	{
-		return video.size().ratio<float>();
+		return croppedSize().ratio<float>();
 	}
 	return aR;
 }
@@ -443,6 +449,11 @@ bool EmuVideoLayer::readConfig(MapIO &io, unsigned key)
 				},
 				[](auto m){return m <= lastEnum<ImageEffectId>;});
 		case CFGKEY_OVERLAY_EFFECT: return readOptionValue(io, userOverlayEffectId, [](auto m){return m <= lastEnum<ImageOverlayId>;});
+		case CFGKEY_VIDEO_CROP: return readOptionValue<int16_t>(io, [&](auto v)
+			{
+				cropX_ = std::clamp(v & 0xFF, 0, maxCrop);
+				cropY_ = std::clamp((v >> 8) & 0xFF, 0, maxCrop);
+			});
 		case CFGKEY_OVERLAY_EFFECT_LEVEL: return readOptionValue<int8_t>(io, [&](auto i){if(i >= 0 && i <= 100) setOverlayIntensity(i / 100.f); });
 	}
 }
@@ -456,6 +467,42 @@ void EmuVideoLayer::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_IMAGE_EFFECT, userEffectId, ImageEffectId{});
 	writeOptionValueIfNotDefault(io, CFGKEY_OVERLAY_EFFECT, userOverlayEffectId, ImageOverlayId{});
 	writeOptionValueIfNotDefault(io, CFGKEY_OVERLAY_EFFECT_LEVEL, int8_t(overlayIntensity() * 100.f), 75);
+	if(cropX_ || cropY_)
+		writeOptionValue(io, CFGKEY_VIDEO_CROP, int16_t(cropX_ | (cropY_ << 8)));
+}
+
+void EmuVideoLayer::setCrop(int x, int y)
+{
+	cropX_ = std::clamp(x, 0, maxCrop);
+	cropY_ = std::clamp(y, 0, maxCrop);
+}
+
+// never more than a quarter of the picture off each side, whatever its size
+WSize EmuVideoLayer::effectiveCrop() const
+{
+	auto size = video.size();
+	return {std::min(int(cropX_), size.x / 4), std::min(int(cropY_), size.y / 4)};
+}
+
+WSize EmuVideoLayer::croppedSize() const
+{
+	auto size = video.size();
+	auto crop = effectiveCrop();
+	return {size.x - crop.x * 2, size.y - crop.y * 2};
+}
+
+Gfx::TextureSpan EmuVideoLayer::croppedTexture() const
+{
+	auto size = video.size();
+	if(!size.x || !size.y)
+		return texture;
+	auto crop = effectiveCrop();
+	// within whatever part of the texture the picture already takes up
+	auto span = texture;
+	auto b = span.bounds;
+	float u = crop.x / float(size.x) * (b.x2 - b.x), v = crop.y / float(size.y) * (b.y2 - b.y);
+	span.bounds = {{b.x + u, b.y + v}, {b.x2 - u, b.y2 - v}};
+	return span;
 }
 
 }

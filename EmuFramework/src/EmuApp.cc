@@ -583,6 +583,12 @@ void EmuApp::mainInitCommon(ApplicationInitParams initParams, ApplicationContext
 					[&](const DocumentPickerEvent& e)
 					{
 						log.info("document picked with URI:{}", e.uri);
+						if(onDocumentPick)
+						{
+							auto del = std::exchange(onDocumentPick, {});
+							del(e.uri, e.displayName);
+							return;
+						}
 						if(!viewController().isShowingEmulation() && viewController().top().onDocumentPicked(e))
 							return;
 						handleOpenFileCommand(e.uri);
@@ -846,7 +852,7 @@ void EmuApp::showUI(bool updateTopView)
 		return;
 	pauseEmulation();
 	configureAppForEmulation(false);
-	videoLayer.setBrightnessScale(menuVideoBrightnessScale);
+	videoLayer.setBrightnessScale(menuVideoBrightness());
 	viewController().showMenuView(updateTopView);
 	if(system().hasContent())
 	{
@@ -854,6 +860,20 @@ void EmuApp::showUI(bool updateTopView)
 		viewController().placeEmuViews();
 		emuWindow().postDraw();
 	}
+}
+
+bool EmuApp::pickDocument(DocumentPickDelegate del)
+{
+	auto ctx = appContext();
+	if(!ctx.hasSystemDocumentPicker())
+		return false;
+	onDocumentPick = std::move(del);
+	if(!ctx.showSystemDocumentPicker())
+	{
+		onDocumentPick = {};
+		return false;
+	}
+	return true;
 }
 
 bool EmuApp::willRunInBackground()
@@ -873,11 +893,53 @@ void EmuApp::startBackgroundRun()
 	// their timers fire on this thread, which no longer owns the system
 	autosaveManager.pauseTimer();
 	rewindManager.pauseTimer();
+	// Android wakes a backgrounded thread late, tens of milliseconds at times,
+	// more than the in-game buffer of a couple of frames covers: give the sound
+	// a quarter second, it goes back to normal when the game is started again
+	static constexpr FloatSeconds bgAudioBuffer{.25};
+	bool paceBySound = audio && audio.isEnabled();
+	if(paceBySound)
+	{
+		audio.stop();
+		audio.start(bgAudioBuffer / std::max(1, int(audio.soundBuffers)));
+	}
 	log.info("running in the background");
 	bgRunActive.store(true, std::memory_order_relaxed);
-	bgRunThread = std::thread{[this]
+	bgRunThread = std::thread{[this, paceBySound]
 	{
 		auto &sys = system();
+		if(paceBySound)
+		{
+			// Frames go out as fast as the sound plays them, kept topped up to
+			// the buffer's target: a clock of its own would drift from the
+			// sound card's and run the buffer dry or over, which clicks
+			auto targetFrames = size_t(audio.format().rate * bgAudioBuffer.count());
+			auto lastDrained = SteadyClock::now();
+			auto lastFill = audio.framesWritten();
+			while(bgRunActive.load(std::memory_order_relaxed))
+			{
+				for(int i = 0; i < 8 && audio.framesWritten() < targetFrames &&
+					bgRunActive.load(std::memory_order_relaxed); i++)
+				{
+					sys.runFrames({&systemTask}, nullptr, &audio, 1);
+				}
+				std::this_thread::sleep_for(Milliseconds{5});
+				// nothing plays the sound (no output device): go by the clock below
+				auto fill = audio.framesWritten();
+				auto now = SteadyClock::now();
+				if(fill < lastFill || fill < targetFrames)
+					lastDrained = now;
+				else if(now - lastDrained > Milliseconds{500})
+				{
+					log.warn("sound isn't playing, running the game by its frame rate");
+					break;
+				}
+				lastFill = fill;
+			}
+			if(!bgRunActive.load(std::memory_order_relaxed))
+				return;
+		}
+		// no sound: the game's own frame rate
 		auto frameTime = sys.frameRate().duration();
 		if(frameTime <= SteadyClockDuration{})
 			frameTime = duration_cast<SteadyClockDuration>(Milliseconds{16});
@@ -904,6 +966,11 @@ void EmuApp::stopBackgroundRun()
 	// back where going to the background would have left it: paused, the
 	// window's focus starts it again
 	pauseEmulation();
+}
+
+float EmuApp::menuVideoBrightness() const
+{
+	return std::clamp(1.2f - gameMenu.menuAlpha / 100.f, menuVideoBrightnessScale, .8f);
 }
 
 void EmuApp::setRunInBackground(bool on)
@@ -1702,7 +1769,15 @@ void EmuApp::setRunSpeed(double speed)
 	assume(speed > 0.);
 	auto _ = suspendEmulationThread();
 	system().frameRateMultiplier = speed;
-	audio.setSpeedMultiplier(speed);
+	// music at real speed: its sound CPU is slowed or sped up against the game,
+	// and what it makes needs no squeezing to fit
+	bool realTime = realTimeSound && system().supportsRealTimeSound();
+	double audioSpeed = speed;
+	if(realTime)
+		audioSpeed = system().setSoundTimeScale(speed);
+	else if(system().supportsRealTimeSound())
+		system().setSoundTimeScale(1.);
+	audio.setSpeedMultiplier(audioSpeed);
 	systemTask.updateSystemFrameRate();
 }
 

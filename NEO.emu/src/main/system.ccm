@@ -117,6 +117,9 @@ public:
 	void renderFramebuffer(EmuVideo&);
 	void onOptionsLoaded();
 	bool resetSessionOptions(EmuApp&);
+	bool supportsRealTimeSound() const { return true; }
+	double setSoundTimeScale(double speed) { neoSoundTimeScale = 1. / speed; audioFrameFrac = 0; return 1.; }
+	double audioFrameFrac{};
 	void loadBackupMemory(EmuApp&);
 	void onFlushBackupMemory(EmuApp&, BackupMemoryDirtyFlags);
 	WallClockTimePoint backupMemoryLastWriteTime(const EmuApp&) const;

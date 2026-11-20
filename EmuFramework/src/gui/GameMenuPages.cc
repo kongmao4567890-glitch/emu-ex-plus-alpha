@@ -24,6 +24,7 @@
 #include <emuframework/VideoImageEffect.hh>
 #include <emuframework/VideoImageOverlay.hh>
 #include <emuframework/viewUtils.hh>
+#include <emuframework/FilePicker.hh>
 #include "InputManagerView.hh"
 #include "PlaceVControlsView.hh"
 #include "PlaceVideoView.hh"
@@ -569,6 +570,23 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
+		rowSwitch(y, x, x2, "加速时声音不变调", "加速或慢放时声音保持原来的音调（节奏仍随游戏变快变慢），不会尖细或低沉",
+			emuApp.audio.keepsPitch(), [this]
+		{
+			app().audio.setKeepPitch(!app().audio.keepsPitch());
+			rebuild();
+		});
+		if(emuApp.system().supportsRealTimeSound())
+		{
+			rowSwitch(y, x, x2, "加速时音乐保持原速（实验）", "游戏加速时背景音乐照常速度播放（光盘音轨除外）；少数游戏切换音乐、加载时可能变慢或出错，遇到问题请关闭",
+				emuApp.realTimeSound.value(), [this]
+			{
+				auto &emuApp = app();
+				emuApp.realTimeSound = !emuApp.realTimeSound;
+				emuApp.setRunSpeed(emuApp.system().frameRateMultiplier);
+				rebuild();
+			});
+		}
 		rowSwitch(y, x, x2, "后台运行", "切到后台或锁屏时游戏继续运行（只有声音），通知栏常驻提示，较耗电",
 			emuApp.gameMenu.runInBackground, [this]
 		{
@@ -577,6 +595,18 @@ protected:
 			app().postMessage(on ? "已开启后台运行，切到后台时游戏不会暂停" : "已关闭后台运行");
 			rebuild();
 		});
+		{
+			int pct = emuApp.gameMenu.menuAlpha;
+			rowSlider(y, x, x2, "菜单透明度", std::format("{}%", pct), (pct - 20) / 80.f, 16, [this](float f, bool)
+			{
+				auto &emuApp = app();
+				emuApp.gameMenu.menuAlpha = uint8_t(20 + std::round(f * 80.f));
+				emuApp.videoLayer.setBrightnessScale(emuApp.menuVideoBrightness());
+				menu().refreshPanel(); // the panel behind the pages
+				emuApp.viewController().postDrawToEmuWindows();
+				rebuild();
+			});
+		}
 		rowValue(y, x, x2, "加速级别", "勾选需要切换的加速级别", speedLevelsText(), [this](const Input::Event &e)
 		{
 			std::vector<std::string> names;
@@ -759,6 +789,22 @@ protected:
 						app().setContentScale(scales[idx].second);
 						rebuild();
 					}), e);
+			});
+		}
+		// cut the picture's edges (overscan garbage, borders): 0 - 32 pixels a side
+		for(bool vertical : {false, true})
+		{
+			int px = vertical ? layer.cropY() : layer.cropX();
+			rowSlider(y, x, x2, vertical ? "上下裁剪" : "左右裁剪",
+				px ? std::format("每边 {} 像素", px) : std::string{"不裁剪"}, px / float(EmuVideoLayer::maxCrop),
+				EmuVideoLayer::maxCrop, [this, vertical, postDraw](float f, bool)
+			{
+				auto &layer = app().videoLayer;
+				int v = std::round(f * EmuVideoLayer::maxCrop);
+				layer.setCrop(vertical ? layer.cropX() : v, vertical ? v : layer.cropY());
+				app().viewController().placeEmuViews();
+				postDraw();
+				rebuild();
 			});
 		}
 		{
@@ -1256,9 +1302,9 @@ protected:
 	}
 };
 
-// What a share will send, named before it goes: one name for all the files
-// (each keeps what follows the game's name, .00.frz, .srm...) or any file
-// renamed on its own, and files can be left out
+// What a share will send, named before it goes: each save's files go by the
+// save's name (存档 1.frz, 存档 1.png), one name typed for all of them, or any
+// file renamed on its own, and files can be left out
 class ShareFormView : public CanvasView
 {
 public:
@@ -1266,22 +1312,36 @@ public:
 	{
 		FS::PathString src;
 		std::string kind; // 即时存档, 预览图...
-		std::string suffix;
+		std::string stem; // the save's name (the game's for the game's own save)
+		std::string ext; // .frz, .png, .srm...
 		std::string custom; // its own name, when renamed on its own
 		bool on{true};
 	};
 	using OnShare = std::function<void(std::vector<std::pair<FS::PathString, std::string>>)>;
 
+	// baseName: what the name box starts with when it's typed in
 	ShareFormView(ViewAttachParams attach, std::string baseName, std::vector<File> files, OnShare onShare):
 		CanvasView{attach}, baseName{std::move(baseName)}, files{std::move(files)}, onShare{std::move(onShare)} {}
 
 protected:
 	std::string baseName;
+	bool baseTyped{}; // one name typed for all the files
 	std::vector<File> files;
 	OnShare onShare;
 	WRect boxRect{};
 
-	std::string fileName(const File &f) const { return f.custom.size() ? f.custom : baseName + f.suffix; }
+	std::string fileName(const File &f) const
+	{
+		if(f.custom.size())
+			return f.custom;
+		return (baseTyped ? baseName : f.stem) + f.ext;
+	}
+
+	// the saves' own names when they all share one
+	bool stemsAgree() const
+	{
+		return std::ranges::all_of(files, [&](auto &f){ return f.stem == files.front().stem; });
+	}
 
 	void build() override
 	{
@@ -1312,7 +1372,9 @@ protected:
 		int fieldH = lineHeight() + m.px(28);
 		WRect nameRect{{x, y}, {x2, y + fieldH}};
 		fixedBg.round(nameRect, Colors::button, m.px(8));
-		text(baseName, {{x + m.px(16), y}, {x2 - m.px(16), y + fieldH}}, Colors::text, LC2DO, Font::normal, false);
+		bool ownNames = !baseTyped && files.size() && !stemsAgree();
+		text(ownNames ? std::string_view{"（各自使用存档名）"} : std::string_view{baseTyped || files.empty() ? baseName : files.front().stem},
+			{{x + m.px(16), y}, {x2 - m.px(16), y + fieldH}}, ownNames ? Colors::tip : Colors::text, LC2DO, Font::normal, false);
 		addTarget({.rect = nameRect, .scroll = false, .radius = m.px(8), .onClick = [this](const Input::Event &e)
 		{
 			askTextInput(*this, "分享文件名", "输入分享时的存档名称", baseName, false, [this](std::string t)
@@ -1320,6 +1382,7 @@ protected:
 				if(t.empty())
 					return;
 				baseName = std::move(t);
+				baseTyped = true;
 				for(auto &f : files)
 					f.custom.clear();
 				rebuild();
@@ -1434,7 +1497,7 @@ protected:
 		if(kind == Kind::autosave)
 			e->name = "自动存档";
 		e->time = appContext().fileUriLastWriteTime(path);
-		if(info.thumbnail)
+		if(info.thumbnail && info.thumbnail.w > 1) // imported saves have a 1x1 placeholder
 		{
 			// the saved picture is the frame scaled up 4x, the list only needs a small one
 			auto small = info.thumbnail.scaledDown(480);
@@ -1535,10 +1598,11 @@ protected:
 		tip.rect = {{x, r.y2 - m.px(24) - tipH}, {x2, r.y2 - m.px(24)}};
 		int btnH = lineHeight() + m.px(24);
 		WRect newRect{{x, tip.rect.y - m.px(18) - btnH}, {x2, tip.rect.y - m.px(18)}};
-		int half = (newRect.xSize() - m.px(15)) / 2;
-		button({{newRect.x, newRect.y}, {newRect.x + half, newRect.y2}}, "新建存档", [this](const Input::Event &) { newSave(); }, false);
-		button({{newRect.x2 - half, newRect.y}, {newRect.x2, newRect.y2}}, "批量分享",
-			[this](const Input::Event &e) { askBatchShare(e); }, false, entries.size());
+		int third = (newRect.xSize() - m.px(15) * 2) / 3;
+		auto footerBtn = [&](int i){ int bx = newRect.x + i * (third + m.px(15)); return WRect{{bx, newRect.y}, {bx + third, newRect.y2}}; };
+		button(footerBtn(0), "新建存档", [this](const Input::Event &) { newSave(); }, false);
+		button(footerBtn(1), "读取文件", [this](const Input::Event &e) { openStateFile(e); }, false, system().hasContent());
+		button(footerBtn(2), "批量分享", [this](const Input::Event &e) { askBatchShare(e); }, false, entries.size());
 		scrollRect = {{r.x + m.px(8), r.y + m.px(8)}, {r.x2 - m.px(8), newRect.y - m.px(16)}};
 		int lx = scrollRect.x + m.px(22), lx2 = scrollRect.x2 - m.px(22);
 		if(entries.empty())
@@ -1600,6 +1664,102 @@ protected:
 			y += m.px(2);
 		}
 		contentHeight = y - scrollRect.y + m.px(10);
+	}
+
+	// 「读取文件」: any state file, from the system's file picker where there is
+	// one (a save someone shared, another app's), loaded as is or kept as a new save
+	void openStateFile(const Input::Event &e)
+	{
+		if(!system().hasContent())
+			return;
+		if(app().pickDocument([this](std::string_view uri, std::string_view name)
+			{
+				askStateFile(std::string{uri}, std::string{name});
+			}))
+		{
+			return;
+		}
+		auto picker = makeView<FilePicker>(FSPicker::Mode::FILE, [](std::string_view){ return true; }, e);
+		picker->setPath(system().contentSaveDirectory(), e);
+		picker->setOnSelectPath([this](FSPicker &picker, CStringView path, std::string_view name, const Input::Event &)
+		{
+			// both point into the picker's list, gone once it's dismissed
+			std::string pathStr{path}, nameStr{name};
+			picker.dismiss();
+			askStateFile(std::move(pathStr), std::move(nameStr));
+		});
+		pushAndShowModal(std::move(picker), e);
+	}
+
+	// a file's name without its extension, and without the slot number ours
+	// carry (游戏名.00.frz)
+	static std::string stateFileStem(std::string_view name)
+	{
+		if(auto dot = name.rfind('.'); dot != std::string_view::npos && dot)
+			name = name.substr(0, dot);
+		if(auto dot = name.rfind('.'); dot != std::string_view::npos && dot && name.size() - dot <= 3)
+			name = name.substr(0, dot);
+		return std::string{name};
+	}
+
+	void askStateFile(std::string uri, std::string displayName)
+	{
+		auto stem = stateFileStem(displayName);
+		if(stem.empty())
+			stem = "导入的存档";
+		pushAndShowModal(std::make_unique<DialogView>(attachParams(), "读取存档文件",
+			std::format("「{}」\n\n读取：马上载入这个存档\n导入：复制成一个新存档，留在列表里", displayName),
+			std::vector<DialogView::Button>
+			{
+				{"读取", [this, uri](const Input::Event &)
+				{
+					auto &emuApp = app();
+					if(emuApp.loadState(uri))
+					{
+						emuApp.postMessage("已读取存档文件");
+						emuApp.showEmulation();
+					}
+				}},
+				{"导入为新存档", [this, uri, stem](const Input::Event &) { importStateFile(uri, stem); }, false},
+				{"取消", {}, false},
+			}), appContext().defaultInputEvent());
+	}
+
+	void importStateFile(CStringView uri, std::string_view name)
+	{
+		auto &emuApp = app();
+		auto ctx = appContext();
+		int slot = freeSlot();
+		if(slot < 0)
+		{
+			emuApp.postMessage("存档已满，导入失败");
+			return;
+		}
+		auto buff = FileUtils::bufferFromUri(ctx, uri, {.test = true}, 64 * 1024 * 1024);
+		if(!buff.size())
+		{
+			emuApp.postMessage(true, "无法读取这个文件");
+			return;
+		}
+		auto path = emuApp.system().statePath(slot);
+		try
+		{
+			auto io = ctx.openFileUri(path, OpenFlags::newFile());
+			if(io.write(buff.span()).bytes != ssize_t(buff.size()))
+				throw std::runtime_error("写入不完整");
+		}
+		catch(std::exception &err)
+		{
+			emuApp.postMessage(true, std::format("导入失败：{}", err.what()));
+			return;
+		}
+		// one of ours keeps its name and picture when they came along with it
+		// (<file>.png next to it), otherwise no picture until it's overwritten
+		auto info = emuApp.stateInfo(uri, std::string{name});
+		emuApp.writeStateInfo(path, info.name, info.thumbnail);
+		emuApp.postMessage(std::format("已导入为「{}」", info.name));
+		reload();
+		setScrollOffset(0);
 	}
 
 	void newSave()
@@ -1705,7 +1865,7 @@ protected:
 	void showPicture(size_t i, const Input::Event &e)
 	{
 		auto info = app().stateInfo(entries[i]->path, "");
-		if(!info.thumbnail)
+		if(!info.thumbnail || info.thumbnail.w <= 1)
 			return;
 		pushAndShowModal(std::make_unique<PicturePreviewView>(attachParams(), info.thumbnail, entries[i]->name), e);
 	}
@@ -1745,17 +1905,6 @@ protected:
 		return out;
 	}
 
-	// what follows the game's name in a file's name, or its extensions when
-	// the name is something else
-	std::string_view nameSuffix(std::string_view fileName) const
-	{
-		auto content = app().system().contentName();
-		if(content.size() && fileName.starts_with(content) && fileName.size() > content.size())
-			return fileName.substr(content.size());
-		auto dot = fileName.find('.');
-		return dot == std::string_view::npos ? std::string_view{} : fileName.substr(dot);
-	}
-
 	void askShare(size_t i, const Input::Event &e)
 	{
 		askShareParts({entries[i]->path}, e);
@@ -1792,22 +1941,34 @@ protected:
 	{
 		auto ctx = appContext();
 		std::vector<ShareFormView::File> files;
-		auto add = [&](FS::PathString path, std::string kind)
+		// a file goes by the name the save shows in this list, keeping only its
+		// extension: 存档 1.frz, its picture 存档 1.png
+		auto lastExt = [&](CStringView path)
 		{
-			auto suffix = std::string{nameSuffix(ctx.fileUriDisplayName(path))};
-			files.emplace_back(std::move(path), std::move(kind), std::move(suffix));
+			auto name = std::string{ctx.fileUriDisplayName(path)};
+			auto dot = name.rfind('.');
+			return dot == std::string::npos ? std::string{} : name.substr(dot);
 		};
+		auto add = [&](FS::PathString path, std::string kind, std::string stem, std::string ext)
+		{
+			files.push_back({.src = std::move(path), .kind = std::move(kind), .stem = std::move(stem), .ext = std::move(ext), .custom = {}, .on = true});
+		};
+		std::string firstName;
 		for(auto &p : statePaths)
 		{
 			auto it = std::ranges::find_if(entries, [&](auto &en){ return en->path == p; });
 			std::string name = it != entries.end() ? (*it)->name : std::string{"存档"};
-			add(p, std::format("即时存档 · {}", name));
+			if(firstName.empty())
+				firstName = name;
+			add(p, std::format("即时存档 · {}", name), name, lastExt(p));
 			if(auto pic = EmuApp::stateInfoPath(p); ctx.fileUriExists(pic))
-				add(pic, std::format("预览图 · {}", name));
+				add(pic, std::format("预览图 · {}", name), name, ".png");
 		}
+		// with one save, the game's own save takes its name too
+		std::string gameName{app().system().contentName()};
 		for(auto &p : gameSaveFiles())
-			add(p, "游戏内存档");
-		pushAndShowModal(std::make_unique<ShareFormView>(attachParams(), std::string{app().system().contentName()}, std::move(files),
+			add(p, "游戏内存档", statePaths.size() == 1 ? firstName : gameName, lastExt(p));
+		pushAndShowModal(std::make_unique<ShareFormView>(attachParams(), statePaths.size() == 1 ? firstName : gameName, std::move(files),
 			[this](std::vector<std::pair<FS::PathString, std::string>> picked) { share(picked); }), e);
 	}
 

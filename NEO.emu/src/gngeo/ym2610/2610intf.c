@@ -54,7 +54,9 @@ static void TimerHandler(int c, int count, float stepTime)
 		}
 	} else {			/* Start FM Timer */
 		//logMsg("fm timer @ %d", count);
-		AudioTime timeSec = (AudioTime) roundf(count * stepTime);
+		/* timers count Z80 time slices, which go by faster or slower than
+		   real time with the game's speed */
+		AudioTime timeSec = (AudioTime) roundf(count * stepTime / (float)neoSoundTimeScale);
 		//Uint32 timeSec = count * (Uint32)(stepTime*(1<<TIMER_SH));
 		
 		if (Timer[c] == 0) {

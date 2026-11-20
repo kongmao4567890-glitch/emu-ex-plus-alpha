@@ -138,6 +138,8 @@ struct GameMenuSettings
 	uint8_t vctrlSkin{}; // index of gamepadSkins
 	// keep the game running (sound, no picture) while the app is in the background
 	bool runInBackground{};
+	// the menu panel's opacity in percent: lower shows more of the game behind it
+	uint8_t menuAlpha{95};
 
 	static std::vector<OrderedItem> defaultFloatItems();
 	static std::vector<OrderedItem> defaultSysInfoItems();

@@ -71,6 +71,14 @@ public:
 	void setBrightness(float brightness, ImageChannel);
 	bool readConfig(MapIO &, unsigned key);
 	void writeConfig(FileIO &) const;
+	// pixels cut from each side of the game's picture, left/right and
+	// top/bottom, for any system (overscan garbage, borders)
+	static constexpr int maxCrop = 32;
+	void setCrop(int x, int y);
+	int cropX() const { return cropX_; }
+	int cropY() const { return cropY_; }
+	// the part of the picture shown once the crop is taken off
+	WSize croppedSize() const;
 
 	void setBrightnessScale(float s)
 	{
@@ -112,6 +120,10 @@ public:
 private:
 	Rotation rotation{};
 	bool useLinearFilter{true};
+	int8_t cropX_{}, cropY_{};
+
+	Gfx::TextureSpan croppedTexture() const;
+	WSize effectiveCrop() const;
 
 	void placeOverlay();
 	void updateEffectImageSize();
