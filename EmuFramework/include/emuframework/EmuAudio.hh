@@ -26,6 +26,7 @@
 #ifndef IG_USE_MODULE_STD
 #include <memory>
 #include <atomic>
+#include <vector>
 #endif
 
 #ifndef IG_USE_MODULE_IMAGINE
@@ -84,6 +85,10 @@ public:
 	bool isEnabled() const;
 	void setEnabledDuringAltSpeed(bool on);
 	bool isEnabledDuringAltSpeed() const;
+	// sped up or slowed sound keeps its pitch (time-stretched) instead of
+	// playing higher or lower
+	void setKeepPitch(bool on);
+	bool keepsPitch() const { return keepPitch; }
 	Audio::Format format() const;
 	explicit operator bool() const { return bool(rBuff.capacity()); }
 	void writeConfig(FileIO &) const;
@@ -106,6 +111,17 @@ protected:
 	AudioFlags flags{defaultAudioFlags};
 	ConditionalMember<Audio::Config::MULTIPLE_SYSTEM_APIS, Audio::Api> audioAPI{};
 	bool addSoundBuffersOnUnderrun{};
+	bool keepPitch{};
+	// time-stretch state (WSOLA): input waiting to be used, as float frames,
+	// the second half of the last grain, where the next grain is read from
+	std::vector<float> stretchIn, stretchTail, stretchOut;
+	std::vector<uint8_t> stretchBytes;
+	double stretchPos{};
+	long stretchPrev{-1};
+
+	void resetStretch();
+	void writeStretched(const void *samples, size_t frames, Audio::Format);
+	void writeToBuffer(const void *data, size_t frames, Audio::Format);
 public:
 	bool addSoundBuffersOnUnderrunSetting{};
 	Property<int8_t, CFGKEY_SOUND_BUFFERS,

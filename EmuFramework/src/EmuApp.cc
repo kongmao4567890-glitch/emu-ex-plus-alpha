@@ -1772,8 +1772,12 @@ void EmuApp::setRunSpeed(double speed)
 	// music at real speed: its sound CPU is slowed or sped up against the game,
 	// and what it makes needs no squeezing to fit
 	bool realTime = realTimeSound && system().supportsRealTimeSound();
-	system().setSoundTimeScale(realTime ? speed : 1.);
-	audio.setSpeedMultiplier(realTime ? 1. : speed);
+	double audioSpeed = speed;
+	if(realTime)
+		audioSpeed = system().setSoundTimeScale(speed);
+	else if(system().supportsRealTimeSound())
+		system().setSoundTimeScale(1.);
+	audio.setSpeedMultiplier(audioSpeed);
 	systemTask.updateSystemFrameRate();
 }
 

@@ -270,6 +270,11 @@ void EmuAudio::writeFrames(const void *samples, size_t framesToWrite)
 		default:
 		break;
 	}
+	if(speedMultiplier != 1. && keepPitch) [[unlikely]]
+	{
+		writeStretched(samples, framesToWrite, inputFormat);
+		return;
+	}
 	const size_t sampleFrames = framesToWrite;
 	if(speedMultiplier != 1.) [[unlikely]]
 	{
@@ -314,6 +319,147 @@ void EmuAudio::writeFrames(const void *samples, size_t framesToWrite)
 	}
 }
 
+// Out of whole frames, in the stream's own format, into the ring buffer,
+// what doesn't fit dropped, and audio started once it's filled enough
+void EmuAudio::writeToBuffer(const void *data, size_t frames, Audio::Format inputFormat)
+{
+	if(!frames)
+		return;
+	auto bytes = inputFormat.framesToBytes(frames);
+	auto span = rBuff.beginWrite(bytes);
+	auto toCopy = std::min(bytes, inputFormat.framesToBytes(inputFormat.bytesToFrames(span.size())));
+	if(toCopy < bytes)
+		log.info("overrun, only {} out of {} bytes free", span.size(), bytes);
+	copy_n(static_cast<const uint8_t*>(data), toCopy, span.data());
+	rBuff.endWrite(decltype(span){span.subspan(0, toCopy), span.idxs});
+	if(audioWriteState == AudioWriteState::BUFFER && shouldStartAudioWrites())
+		audioWriteState = AudioWriteState::ACTIVE;
+}
+
+void EmuAudio::resetStretch()
+{
+	stretchIn.clear();
+	stretchTail.clear();
+	stretchPos = 0;
+	stretchPrev = -1;
+}
+
+void EmuAudio::setKeepPitch(bool on)
+{
+	keepPitch = on;
+	resetStretch();
+}
+
+// WSOLA time-stretch: grains of 40ms, half overlapped with a Hann window, read
+// from the input every half grain times the speed. Each grain's start is moved
+// within ±5ms to where it best continues the last one, so the waves line up and
+// the sound keeps its pitch instead of rising (sped up) or falling (slowed)
+void EmuAudio::writeStretched(const void *samples, size_t frames, Audio::Format fmt)
+{
+	const int ch = fmt.channels;
+	const long grain = std::max(256, int(fmt.rate / 25)) & ~1;
+	const long half = grain / 2;
+	const long search = std::max(16, int(fmt.rate / 200));
+	auto old = stretchIn.size();
+	stretchIn.resize(old + frames * ch);
+	if(fmt.sample.isFloat())
+	{
+		auto src = static_cast<const float*>(samples);
+		std::copy_n(src, frames * ch, stretchIn.data() + old);
+	}
+	else
+	{
+		auto src = static_cast<const int16_t*>(samples);
+		for(size_t i = 0; i < frames * ch; i++)
+			stretchIn[old + i] = src[i] * (1.f / 32768.f);
+	}
+	if(stretchTail.size() != size_t(half * ch))
+	{
+		stretchTail.assign(half * ch, 0.f);
+		stretchPos = 0;
+		stretchPrev = -1;
+	}
+	const long inFrames = stretchIn.size() / ch;
+	auto in = [&](long frame, int c) { return stretchIn[frame * ch + c]; };
+	auto window = [&](long n) { return .5f - .5f * std::cos(6.2831853f * n / grain); };
+	stretchOut.clear();
+	while(true)
+	{
+		long nominal = long(stretchPos);
+		long start = nominal;
+		if(stretchPrev >= 0)
+		{
+			long natural = stretchPrev + half; // where the last grain would carry on
+			if(nominal + search + grain > inFrames || natural + half > inFrames)
+				break;
+			float best = -1e30f;
+			for(long cand = std::max(0l, nominal - search); cand <= nominal + search; cand++)
+			{
+				float dot = 0, energy = 1e-9f;
+				for(long j = 0; j < half; j += 4)
+				{
+					float a = 0, b = 0;
+					for(int c = 0; c < ch; c++)
+					{
+						a += in(cand + j, c);
+						b += in(natural + j, c);
+					}
+					dot += a * b;
+					energy += a * a;
+				}
+				float score = dot / std::sqrt(energy);
+				if(score > best)
+				{
+					best = score;
+					start = cand;
+				}
+			}
+		}
+		else if(nominal + grain > inFrames)
+		{
+			break;
+		}
+		for(long i = 0; i < half; i++)
+		{
+			float w = window(i), w2 = window(half + i);
+			for(int c = 0; c < ch; c++)
+			{
+				stretchOut.push_back(stretchTail[i * ch + c] + in(start + i, c) * w);
+				stretchTail[i * ch + c] = in(start + half + i, c) * w2;
+			}
+		}
+		stretchPrev = start;
+		stretchPos += half * speedMultiplier;
+	}
+	// drop what no later grain can reach
+	long keep = long(stretchPos) - search;
+	if(stretchPrev >= 0)
+		keep = std::min(keep, stretchPrev + half);
+	if(keep > 0)
+	{
+		stretchIn.erase(stretchIn.begin(), stretchIn.begin() + std::min<long>(keep, inFrames) * ch);
+		stretchPos -= keep;
+		stretchPrev -= keep;
+	}
+	if(stretchIn.size() > size_t(fmt.rate * 2 * ch)) // fell far behind somehow: start over
+		resetStretch();
+	auto outFrames = stretchOut.size() / ch;
+	if(!outFrames)
+		return;
+	if(fmt.sample.isFloat())
+	{
+		writeToBuffer(stretchOut.data(), outFrames, fmt);
+	}
+	else
+	{
+		stretchBytes.resize(stretchOut.size() * sizeof(int16_t));
+		auto dst = reinterpret_cast<int16_t*>(stretchBytes.data());
+		for(size_t i = 0; i < stretchOut.size(); i++)
+			dst[i] = int16_t(std::clamp(stretchOut[i] * 32768.f, -32768.f, 32767.f));
+		writeToBuffer(stretchBytes.data(), outFrames, fmt);
+	}
+}
+
 void EmuAudio::setRate(int newRate)
 {
 	assume(newRate <= defaultRate);
@@ -343,6 +489,7 @@ void EmuAudio::setSpeedMultiplier(double speed)
 	if(speedMultiplier == speed)
 		return;
 	speedMultiplier = speed;
+	resetStretch();
 	log.info("set speed multiplier:{}", speed);
 	updateVolume();
 	updateAddBuffersOnUnderrun();
@@ -436,6 +583,7 @@ void EmuAudio::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_VOLUME, maxVolume(), 100);
 	writeOptionValueIfNotDefault(io, CFGKEY_ADD_SOUND_BUFFERS_ON_UNDERRUN, addSoundBuffersOnUnderrunSetting, false);
 	writeOptionValueIfNotDefault(io, CFGKEY_AUDIO_API, audioAPI, Audio::Api::DEFAULT);
+	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_KEEP_PITCH, keepPitch, false);
 }
 
 bool EmuAudio::readConfig(MapIO &io, unsigned key)
@@ -448,6 +596,7 @@ bool EmuAudio::readConfig(MapIO &io, unsigned key)
 		case CFGKEY_SOUND_VOLUME: return readOptionValue<int8_t>(io, [&](auto v){ setMaxVolume(v); }, isValidVolumeSetting);
 		case CFGKEY_ADD_SOUND_BUFFERS_ON_UNDERRUN: return readOptionValue(io, addSoundBuffersOnUnderrunSetting);
 		case CFGKEY_AUDIO_API: return readOptionValue(io, audioAPI);
+		case CFGKEY_SOUND_KEEP_PITCH: return readOptionValue(io, keepPitch);
 	}
 	return false;
 }

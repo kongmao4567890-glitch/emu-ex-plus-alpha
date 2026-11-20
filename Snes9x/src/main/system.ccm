@@ -235,10 +235,13 @@ public:
 	void onOptionsLoaded();
 	void onSessionOptionsLoaded(EmuApp&);
 	bool supportsRealTimeSound() const { return !IS_SNES9X_VERSION_1_4; }
-	void setSoundTimeScale([[maybe_unused]] double scale)
+	double setSoundTimeScale([[maybe_unused]] double speed)
 	{
 		#ifndef SNES9X_VERSION_1_4
-		S9xSetAPUTimeScale(1. / scale);
+		S9xSetAPUTimeScale(1. / speed);
+		return 1.;
+		#else
+		return speed;
 		#endif
 	}
 	bool resetSessionOptions(EmuApp&);

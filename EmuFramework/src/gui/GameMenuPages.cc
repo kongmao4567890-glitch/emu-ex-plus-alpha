@@ -570,9 +570,15 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
+		rowSwitch(y, x, x2, "加速时声音不变调", "加速或慢放时声音保持原来的音调（节奏仍随游戏变快变慢），不会尖细或低沉",
+			emuApp.audio.keepsPitch(), [this]
+		{
+			app().audio.setKeepPitch(!app().audio.keepsPitch());
+			rebuild();
+		});
 		if(emuApp.system().supportsRealTimeSound())
 		{
-			rowSwitch(y, x, x2, "加速时音乐保持原速（实验）", "游戏加速或慢放时背景音乐照常速度播放；少数游戏切换音乐、加载时可能变慢或出错，遇到问题请关闭",
+			rowSwitch(y, x, x2, "加速时音乐保持原速（实验）", "游戏加速时背景音乐照常速度播放（光盘音轨除外）；少数游戏切换音乐、加载时可能变慢或出错，遇到问题请关闭",
 				emuApp.realTimeSound.value(), [this]
 			{
 				auto &emuApp = app();

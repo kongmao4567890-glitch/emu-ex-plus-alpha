@@ -287,7 +287,18 @@ void NeoSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio
 	if(video)
 		std::ranges::fill(screenBuff, (uint16_t)current_pc_pal[4095]);
 	main_frame(&taskCtx, this, video);
-	auto audioFrames = updateAudioFramesPerVideoFrame();
+	int audioFrames;
+	if(neoSoundTimeScale != 1.)
+	{
+		// the sound chip's share of real time for this frame
+		double frames = audioFramesPerVideoFrameFloat * neoSoundTimeScale + audioFrameFrac;
+		audioFrames = int(frames);
+		audioFrameFrac = frames - audioFrames;
+	}
+	else
+		audioFrames = updateAudioFramesPerVideoFrame();
+	if(audioFrames <= 0)
+		return;
 	Uint16 audioBuff[audioFrames * 2];
 	YM2610Update_stream(audioFrames, audioBuff);
 	if(audio)

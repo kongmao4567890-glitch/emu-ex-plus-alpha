@@ -52,6 +52,7 @@ static int64 run_until_time;	// 32.32
 static int32 next_scsp_time;
 
 static uint32 clock_ratio;
+static double time_scale = 1.0;
 static sscpu_timestamp_t lastts;
 
 static MDFN_jmp_buf jbuf;
@@ -287,9 +288,17 @@ void SOUND_SetClockRatio(uint32 ratio)
  clock_ratio = ratio;
 }
 
+void SOUND_SetTimeScale(double scale)
+{
+ time_scale = scale;
+}
+
 sscpu_timestamp_t SOUND_Update(sscpu_timestamp_t timestamp)
 {
- run_until_time += ((uint64)(timestamp - lastts) * clock_ratio);
+ uint64 delta = (uint64)(timestamp - lastts) * clock_ratio;
+ if(time_scale != 1.0)
+  delta = (uint64)(delta * time_scale);
+ run_until_time += delta;
  lastts = timestamp;
  //
  //

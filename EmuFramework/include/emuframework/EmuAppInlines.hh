@@ -300,10 +300,11 @@ bool EmuSystem::supportsRealTimeSound() const
 	return false;
 }
 
-void EmuSystem::setSoundTimeScale(double scale)
+double EmuSystem::setSoundTimeScale(double speed)
 {
 	if(&MainSystem::setSoundTimeScale != &EmuSystem::setSoundTimeScale)
-		static_cast<MainSystem*>(this)->setSoundTimeScale(scale);
+		return static_cast<MainSystem*>(this)->setSoundTimeScale(speed);
+	return speed;
 }
 
 void EmuSystem::onStop()

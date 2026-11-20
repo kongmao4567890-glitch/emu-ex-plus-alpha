@@ -30,6 +30,7 @@ extern "C++" const Mednafen::MDFNGI EmulatedSS;
 extern "C++" namespace MDFN_IEN_SS
 {
 extern IG::ThreadId RThreadId;
+void SOUND_SetTimeScale(double scale);
 }
 
 namespace EmuEx
@@ -243,6 +244,15 @@ public:
 	WSize multiresVideoBaseSize() const;
 	void onSessionOptionsLoaded(EmuApp&);
 	bool resetSessionOptions(EmuApp&);
+	// the SCSP and its 68K run on real time while the game is fast-forwarded;
+	// slowed down it stays as before, its sample buffer only holds so much
+	bool supportsRealTimeSound() const { return true; }
+	double setSoundTimeScale(double speed)
+	{
+		double handled = std::max(speed, 1.);
+		MDFN_IEN_SS::SOUND_SetTimeScale(1. / handled);
+		return speed / handled;
+	}
 	VideoSystem videoSystem() const { return MDFN_IEN_SS::VDP2::PAL ? VideoSystem::PAL : VideoSystem::NATIVE_NTSC; }
 	double videoAspectRatioScale() const;
 	bool onPointerInputStart(const Input::MotionEvent&, Input::DragTrackerState, WRect gameRect);

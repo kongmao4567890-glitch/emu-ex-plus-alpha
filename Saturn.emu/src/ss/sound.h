@@ -35,6 +35,7 @@ void SOUND_Reset68K(void);
 void SOUND_ResetSCSP(void);
 
 void SOUND_SetClockRatio(uint32 ratio); // Ratio between SH-2 clock and 68K clock (sound clock / 2)
+void SOUND_SetTimeScale(double scale); // below 1 to keep the sound at real speed while fast-forwarding
 sscpu_timestamp_t SOUND_Update(sscpu_timestamp_t timestamp);
 void SOUND_AdjustTS(const int32 delta);
 void SOUND_StartFrame(double rate, uint32 quality);
