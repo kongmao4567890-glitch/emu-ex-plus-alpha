@@ -369,9 +369,9 @@ void EmuAudio::setFastSegments(bool on)
 	resetStretch();
 }
 
-void EmuAudio::setFastSegmentLength(uint8_t tenths)
+void EmuAudio::setFastSegmentLength(uint16_t ms)
 {
-	ffSegmentTenths = std::clamp<uint8_t>(tenths, 2, 100);
+	ffSegmentMs = std::clamp(ms, minFastSegmentMs, maxFastSegmentMs);
 	resetStretch();
 }
 
@@ -489,7 +489,7 @@ void EmuAudio::startSegment(int ch, int rate)
 		}
 		start = bestStart;
 	}
-	const long pieceFrames = long(ffSegmentTenths) * rate / 10 + ovl;
+	const long pieceFrames = long(ffSegmentMs) * rate / 1000 + ovl;
 	const long have = std::min(recentFrames - start, pieceFrames);
 	segCur.assign(segRecent.begin() + start * ch, segRecent.begin() + (start + have) * ch);
 	segCurPos = 0;
@@ -807,7 +807,7 @@ void EmuAudio::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_AUDIO_API, audioAPI, Audio::Api::DEFAULT);
 	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_KEEP_PITCH, keepPitch, false);
 	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_FF_SEGMENTS, ffSegments, false);
-	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_FF_SEGMENT_LEN, ffSegmentTenths, uint8_t(20));
+	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_FF_SEGMENT_LEN, ffSegmentMs, uint16_t(2000));
 }
 
 bool EmuAudio::readConfig(MapIO &io, unsigned key)
@@ -822,7 +822,7 @@ bool EmuAudio::readConfig(MapIO &io, unsigned key)
 		case CFGKEY_AUDIO_API: return readOptionValue(io, audioAPI);
 		case CFGKEY_SOUND_KEEP_PITCH: return readOptionValue(io, keepPitch);
 		case CFGKEY_SOUND_FF_SEGMENTS: return readOptionValue(io, ffSegments);
-		case CFGKEY_SOUND_FF_SEGMENT_LEN: return readOptionValue<uint8_t>(io, [&](auto v){ ffSegmentTenths = std::clamp<uint8_t>(v, 2, 100); });
+		case CFGKEY_SOUND_FF_SEGMENT_LEN: return readOptionValue<uint16_t>(io, [&](auto v){ ffSegmentMs = std::clamp(v, minFastSegmentMs, maxFastSegmentMs); });
 	}
 	return false;
 }

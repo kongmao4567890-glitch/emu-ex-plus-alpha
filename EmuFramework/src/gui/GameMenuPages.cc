@@ -35,6 +35,7 @@
 #include <imagine/input/Event.hh>
 #include <imagine/logger/SystemLogger.hh>
 #include <algorithm>
+#include <cstdlib>
 #include <format>
 #include <memory>
 import imagine;
@@ -497,6 +498,9 @@ protected:
 
 // 「基本设置」
 
+static void askTextInput(View &, std::string_view title, std::string_view hint, std::string_view initial, bool multiline,
+	std::function<void(std::string)> onText, const Input::Event &);
+
 class BasicSettingsPage : public SettingsPage
 {
 public:
@@ -590,24 +594,48 @@ protected:
 			});
 			if(audio.fastSegments())
 			{
-				static constexpr uint8_t lenValues[]{5, 10, 20, 40, 80};
-				int lenCur = 2;
+				static constexpr uint16_t lenValues[]{500, 1000, 2000, 4000, 8000};
+				auto lenMs = audio.fastSegmentLength();
+				int lenCur = std::size(lenValues); // custom
 				for(auto &&[i, v] : enumerate(lenValues))
 				{
-					if(v == audio.fastSegmentLength())
+					if(v == lenMs)
 						lenCur = i;
 				}
-				rowValue(y, x, x2, "分段长度", "每段按原速播放多久；越长跳得越少，但声音比画面落后越多",
-					std::format("{:g} 秒", audio.fastSegmentLength() / 10.), [this, lenCur](const Input::Event &e)
+				rowValue(y, x, x2, "分段长度", "每段按原速播放多久（可自定义 0.25~30 秒）；越长跳得越少，但声音比画面落后越多",
+					std::format("{:g} 秒", lenMs / 1000.), [this, lenCur](const Input::Event &e)
 				{
 					std::vector<std::string> names;
 					for(auto v : lenValues)
-						names.push_back(std::format("{:g} 秒", v / 10.));
+						names.push_back(std::format("{:g} 秒", v / 1000.));
+					names.push_back(lenCur == int(std::size(lenValues)) ?
+						std::format("自定义（{:g} 秒）", app().audio.fastSegmentLength() / 1000.) : std::string{"自定义…"});
 					pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "分段长度", names, lenCur,
-						[this](int idx, const Input::Event &)
+						[this](int idx, const Input::Event &ev)
 						{
-							app().audio.setFastSegmentLength(lenValues[idx]);
-							rebuild();
+							if(idx < int(std::size(lenValues)))
+							{
+								app().audio.setFastSegmentLength(lenValues[idx]);
+								rebuild();
+								return;
+							}
+							askTextInput(*this, "分段长度（秒）", "输入 0.25~30 之间的秒数，如 1.5",
+								std::format("{:g}", app().audio.fastSegmentLength() / 1000.), false, [this](std::string t)
+							{
+								std::erase_if(t, [](char c){ return c == ' '; });
+								if(auto pos = t.find("秒"); pos != std::string::npos)
+									t.erase(pos);
+								char *end{};
+								double secs = std::strtod(t.c_str(), &end);
+								if(t.empty() || end == t.c_str() || *end || !(secs >= .25 && secs <= 30.))
+								{
+									app().postErrorMessage("请输入 0.25~30 之间的秒数");
+									return;
+								}
+								app().audio.setFastSegmentLength(uint16_t(std::lround(secs * 1000.)));
+								app().postMessage(std::format("分段长度已设为 {:g} 秒", app().audio.fastSegmentLength() / 1000.));
+								rebuild();
+							}, ev);
 						}), e);
 				});
 			}

@@ -94,9 +94,10 @@ public:
 	// ahead (in time with the beat) between them
 	void setFastSegments(bool on);
 	bool fastSegments() const { return ffSegments; }
-	// length of each piece, in tenths of a second
-	void setFastSegmentLength(uint8_t tenths);
-	uint8_t fastSegmentLength() const { return ffSegmentTenths; }
+	// length of each piece, in milliseconds (250 - 30000)
+	static constexpr uint16_t minFastSegmentMs = 250, maxFastSegmentMs = 30000;
+	void setFastSegmentLength(uint16_t ms);
+	uint16_t fastSegmentLength() const { return ffSegmentMs; }
 	Audio::Format format() const;
 	explicit operator bool() const { return bool(rBuff.capacity()); }
 	void writeConfig(FileIO &) const;
@@ -128,7 +129,7 @@ protected:
 	long stretchPrev{-1};
 
 	bool ffSegments{};
-	uint8_t ffSegmentTenths{20};
+	uint16_t ffSegmentMs{2000};
 	// segment playback state: the last few seconds of input, the piece now
 	// playing (and how much of it is still to come in), loudness of what was
 	// played (10ms steps) to keep the beat across jumps, output owed
