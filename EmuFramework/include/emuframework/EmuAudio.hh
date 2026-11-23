@@ -27,6 +27,7 @@
 #include <memory>
 #include <atomic>
 #include <vector>
+#include <span>
 #endif
 
 #ifndef IG_USE_MODULE_IMAGINE
@@ -89,6 +90,13 @@ public:
 	// playing higher or lower
 	void setKeepPitch(bool on);
 	bool keepsPitch() const { return keepPitch; }
+	// while sped up, play the music at its normal speed in pieces, skipping
+	// ahead (in time with the beat) between them
+	void setFastSegments(bool on);
+	bool fastSegments() const { return ffSegments; }
+	// length of each piece, in tenths of a second
+	void setFastSegmentLength(uint8_t tenths);
+	uint8_t fastSegmentLength() const { return ffSegmentTenths; }
 	Audio::Format format() const;
 	explicit operator bool() const { return bool(rBuff.capacity()); }
 	void writeConfig(FileIO &) const;
@@ -119,8 +127,23 @@ protected:
 	double stretchPos{};
 	long stretchPrev{-1};
 
+	bool ffSegments{};
+	uint8_t ffSegmentTenths{20};
+	// segment playback state: the last few seconds of input, the piece now
+	// playing (and how much of it is still to come in), loudness of what was
+	// played (10ms steps) to keep the beat across jumps, output owed
+	std::vector<float> segRecent, segCur, segPlayedEnv;
+	size_t segCurPos{};
+	long segNeed{};
+	double segOwed{};
+	float segEnvAcc{};
+	int segEnvCount{};
+
 	void resetStretch();
 	void writeStretched(const void *samples, size_t frames, Audio::Format);
+	void writeSegments(const void *samples, size_t frames, Audio::Format);
+	void startSegment(int ch, int rate);
+	void writeFloatFrames(std::span<const float>, Audio::Format);
 	void writeToBuffer(const void *data, size_t frames, Audio::Format);
 public:
 	bool addSoundBuffersOnUnderrunSetting{};

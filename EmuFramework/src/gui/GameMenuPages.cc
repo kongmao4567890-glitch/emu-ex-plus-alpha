@@ -570,12 +570,48 @@ protected:
 			app().audio.setEnabledDuringAltSpeed(!app().audio.isEnabledDuringAltSpeed());
 			rebuild();
 		});
-		rowSwitch(y, x, x2, "加速时声音不变调", "加速或慢放时声音保持原来的音调（节奏仍随游戏变快变慢），不会尖细或低沉",
-			emuApp.audio.keepsPitch(), [this]
 		{
-			app().audio.setKeepPitch(!app().audio.keepsPitch());
-			rebuild();
-		});
+			static constexpr const char *modeNames[]{"变快变尖（原样）", "不变调（节奏变快）", "原速分段播放"};
+			auto &audio = emuApp.audio;
+			int cur = audio.fastSegments() ? 2 : audio.keepsPitch() ? 1 : 0;
+			rowValue(y, x, x2, "加速时的声音",
+				"变快变尖：原来的效果；不变调：音调不变但节奏随游戏变快；原速分段播放：音乐按原速原调一段段播放，段与段之间按节拍接上（所有模拟器可用）",
+				modeNames[cur], [this, cur](const Input::Event &e)
+			{
+				std::vector<std::string> names(std::begin(modeNames), std::end(modeNames));
+				pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "加速时的声音", names, cur,
+					[this](int idx, const Input::Event &)
+					{
+						auto &au = app().audio;
+						au.setFastSegments(idx == 2);
+						au.setKeepPitch(idx == 1);
+						rebuild();
+					}), e);
+			});
+			if(audio.fastSegments())
+			{
+				static constexpr uint8_t lenValues[]{5, 10, 20, 40, 80};
+				int lenCur = 2;
+				for(auto &&[i, v] : enumerate(lenValues))
+				{
+					if(v == audio.fastSegmentLength())
+						lenCur = i;
+				}
+				rowValue(y, x, x2, "分段长度", "每段按原速播放多久；越长跳得越少，但声音比画面落后越多",
+					std::format("{:g} 秒", audio.fastSegmentLength() / 10.), [this, lenCur](const Input::Event &e)
+				{
+					std::vector<std::string> names;
+					for(auto v : lenValues)
+						names.push_back(std::format("{:g} 秒", v / 10.));
+					pushAndShowModal(std::make_unique<ChoiceView>(attachParams(), "分段长度", names, lenCur,
+						[this](int idx, const Input::Event &)
+						{
+							app().audio.setFastSegmentLength(lenValues[idx]);
+							rebuild();
+						}), e);
+				});
+			}
+		}
 		if(emuApp.system().supportsRealTimeSound())
 		{
 			rowSwitch(y, x, x2, "加速时音乐保持原速（实验）", "游戏加速时背景音乐照常速度播放（光盘音轨除外）；少数游戏切换音乐、加载时可能变慢或出错，遇到问题请关闭",

@@ -270,6 +270,11 @@ void EmuAudio::writeFrames(const void *samples, size_t framesToWrite)
 		default:
 		break;
 	}
+	if(speedMultiplier > 1.05 && ffSegments) [[unlikely]]
+	{
+		writeSegments(samples, framesToWrite, inputFormat);
+		return;
+	}
 	if(speedMultiplier != 1. && keepPitch) [[unlikely]]
 	{
 		writeStretched(samples, framesToWrite, inputFormat);
@@ -342,12 +347,229 @@ void EmuAudio::resetStretch()
 	stretchTail.clear();
 	stretchPos = 0;
 	stretchPrev = -1;
+	segRecent.clear();
+	segCur.clear();
+	segPlayedEnv.clear();
+	segCurPos = 0;
+	segNeed = 0;
+	segOwed = 0;
+	segEnvAcc = 0;
+	segEnvCount = 0;
 }
 
 void EmuAudio::setKeepPitch(bool on)
 {
 	keepPitch = on;
 	resetStretch();
+}
+
+void EmuAudio::setFastSegments(bool on)
+{
+	ffSegments = on;
+	resetStretch();
+}
+
+void EmuAudio::setFastSegmentLength(uint8_t tenths)
+{
+	ffSegmentTenths = std::clamp<uint8_t>(tenths, 2, 100);
+	resetStretch();
+}
+
+void EmuAudio::writeFloatFrames(std::span<const float> data, Audio::Format fmt)
+{
+	auto frames = data.size() / fmt.channels;
+	if(!frames)
+		return;
+	if(fmt.sample.isFloat())
+	{
+		writeToBuffer(data.data(), frames, fmt);
+	}
+	else
+	{
+		stretchBytes.resize(data.size() * sizeof(int16_t));
+		auto dst = reinterpret_cast<int16_t*>(stretchBytes.data());
+		for(size_t i = 0; i < data.size(); i++)
+			dst[i] = int16_t(std::clamp(data[i] * 32768.f, -32768.f, 32767.f));
+		writeToBuffer(stretchBytes.data(), frames, fmt);
+	}
+}
+
+// Segment playback while sped up: the music is played at its normal speed and
+// pitch, a piece (default 2s) at a time. When a piece ends, the next one starts
+// near the newest sound, at the spot whose last second of rhythm (loudness in
+// 10ms steps) best matches the second just heard, so the beat carries on, and
+// is cross-faded in where the waveforms line up
+void EmuAudio::startSegment(int ch, int rate)
+{
+	const long recentFrames = segRecent.size() / ch;
+	const long ovl = std::max(32, rate / 50);
+	const long search = std::max(16, rate / 100);
+	const long hop = std::max(1, rate / 100);
+	const long matchHops = 100, searchHops = 150;
+	// what the last piece ends with, to fade from
+	std::vector<float> tail(segCur.begin() + std::min(segCur.size(), segCurPos * ch), segCur.end());
+	long start = std::max(0l, recentFrames - ovl - search - rate / 20);
+	// keep the beat
+	if(long latestHop = start / hop;
+		segPlayedEnv.size() >= size_t(matchHops) && latestHop > matchHops + 1)
+	{
+		const float *ref = segPlayedEnv.data() + segPlayedEnv.size() - matchHops;
+		float refMean = 0, refVar = 0;
+		for(long i = 0; i < matchHops; i++)
+			refMean += ref[i];
+		refMean /= matchHops;
+		for(long i = 0; i < matchHops; i++)
+			refVar += (ref[i] - refMean) * (ref[i] - refMean);
+		if(refVar > 1e-9f * matchHops)
+		{
+			std::vector<float> env(latestHop);
+			for(long k = 0; k < latestHop; k++)
+			{
+				float sum = 0;
+				const float *p = segRecent.data() + k * hop * ch;
+				for(long i = 0; i < hop * ch; i++)
+					sum += std::abs(p[i]);
+				env[k] = sum / (hop * ch);
+			}
+			float bestScore = -1;
+			long bestHop = latestHop;
+			for(long k = latestHop; k >= std::max(matchHops, latestHop - searchHops); k--)
+			{
+				const float *cand = env.data() + (k - matchHops);
+				float mean = 0, cov = 0, var = 0;
+				for(long i = 0; i < matchHops; i++)
+					mean += cand[i];
+				mean /= matchHops;
+				for(long i = 0; i < matchHops; i++)
+				{
+					cov += (cand[i] - mean) * (ref[i] - refMean);
+					var += (cand[i] - mean) * (cand[i] - mean);
+				}
+				if(var <= 1e-12f)
+					continue;
+				// a little preference for newer sound (less delay)
+				float score = cov / std::sqrt(var * refVar) - .05f * float(latestHop - k) / searchHops;
+				if(score > bestScore)
+				{
+					bestScore = score;
+					bestHop = k;
+				}
+			}
+			if(bestScore >= .5f)
+				start = std::min(bestHop * hop, start);
+		}
+	}
+	// line up the waveforms with the end of the last piece
+	const long tailFrames = std::min<long>(tail.size() / ch, ovl);
+	if(tailFrames >= 16 && start + search + tailFrames <= recentFrames)
+	{
+		long from = std::max(0l, start - search), to = start + search;
+		float best = -1e30f;
+		long bestStart = start;
+		for(long cand = from; cand <= to; cand += 2)
+		{
+			float dot = 0, energy = 1e-9f;
+			for(long j = 0; j < tailFrames; j += 2)
+			{
+				float a = 0, b = 0;
+				for(int c = 0; c < ch; c++)
+				{
+					a += segRecent[(cand + j) * ch + c];
+					b += tail[j * ch + c];
+				}
+				dot += a * b;
+				energy += a * a;
+			}
+			float score = dot / std::sqrt(energy);
+			if(score > best)
+			{
+				best = score;
+				bestStart = cand;
+			}
+		}
+		start = bestStart;
+	}
+	const long pieceFrames = long(ffSegmentTenths) * rate / 10 + ovl;
+	const long have = std::min(recentFrames - start, pieceFrames);
+	segCur.assign(segRecent.begin() + start * ch, segRecent.begin() + (start + have) * ch);
+	segCurPos = 0;
+	segNeed = pieceFrames - have;
+	// cross-fade
+	const long fade = std::min<long>(tailFrames, segCur.size() / ch);
+	for(long i = 0; i < fade; i++)
+	{
+		float w = .5f - .5f * std::cos(3.14159265f * (i + .5f) / fade);
+		for(int c = 0; c < ch; c++)
+			segCur[i * ch + c] = tail[i * ch + c] * (1.f - w) + segCur[i * ch + c] * w;
+	}
+}
+
+void EmuAudio::writeSegments(const void *samples, size_t frames, Audio::Format fmt)
+{
+	const int ch = fmt.channels;
+	const int rate = fmt.rate;
+	const long ovl = std::max(32, rate / 50);
+	const long hop = std::max(1, rate / 100);
+	auto old = segRecent.size();
+	segRecent.resize(old + frames * ch);
+	if(fmt.sample.isFloat())
+	{
+		std::copy_n(static_cast<const float*>(samples), frames * ch, segRecent.data() + old);
+	}
+	else
+	{
+		auto src = static_cast<const int16_t*>(samples);
+		for(size_t i = 0; i < frames * ch; i++)
+			segRecent[old + i] = src[i] * (1.f / 32768.f);
+	}
+	// the piece playing still being filled in
+	if(segNeed > 0 && !segCur.empty())
+	{
+		long take = std::min<long>(segNeed, frames);
+		segCur.insert(segCur.end(), segRecent.begin() + old, segRecent.begin() + old + take * ch);
+		segNeed -= take;
+	}
+	if(size_t cap = size_t(rate) * 3 * ch; segRecent.size() > cap)
+		segRecent.erase(segRecent.begin(), segRecent.end() - cap);
+	// play as much real time as the frames cover at this speed
+	segOwed = std::min(segOwed + frames / speedMultiplier, rate * .2);
+	stretchOut.clear();
+	while(segOwed >= 1.)
+	{
+		long remain = long(segCur.size() / ch) - long(segCurPos);
+		if(segCur.empty() || (remain <= ovl && segNeed <= 0))
+		{
+			startSegment(ch, rate);
+			remain = long(segCur.size() / ch) - long(segCurPos);
+			if(remain <= ovl && segNeed <= 0)
+				break; // not enough sound yet
+		}
+		long n = std::min<long>(long(segOwed), remain - ovl);
+		if(n <= 0)
+			break; // waiting for the piece to come in
+		auto first = segCur.begin() + segCurPos * ch;
+		stretchOut.insert(stretchOut.end(), first, first + n * ch);
+		for(long i = 0; i < n * ch; i++)
+		{
+			segEnvAcc += std::abs(first[i]);
+			if(++segEnvCount == hop * ch)
+			{
+				segPlayedEnv.push_back(segEnvAcc / (hop * ch));
+				segEnvAcc = 0;
+				segEnvCount = 0;
+			}
+		}
+		if(segPlayedEnv.size() > 400)
+			segPlayedEnv.erase(segPlayedEnv.begin(), segPlayedEnv.end() - 200);
+		segCurPos += n;
+		segOwed -= n;
+	}
+	if(segCurPos > size_t(rate))
+	{
+		segCur.erase(segCur.begin(), segCur.begin() + segCurPos * ch);
+		segCurPos = 0;
+	}
+	writeFloatFrames(stretchOut, fmt);
 }
 
 // WSOLA time-stretch: grains of 40ms, half overlapped with a Hann window, read
@@ -584,6 +806,8 @@ void EmuAudio::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_ADD_SOUND_BUFFERS_ON_UNDERRUN, addSoundBuffersOnUnderrunSetting, false);
 	writeOptionValueIfNotDefault(io, CFGKEY_AUDIO_API, audioAPI, Audio::Api::DEFAULT);
 	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_KEEP_PITCH, keepPitch, false);
+	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_FF_SEGMENTS, ffSegments, false);
+	writeOptionValueIfNotDefault(io, CFGKEY_SOUND_FF_SEGMENT_LEN, ffSegmentTenths, uint8_t(20));
 }
 
 bool EmuAudio::readConfig(MapIO &io, unsigned key)
@@ -597,6 +821,8 @@ bool EmuAudio::readConfig(MapIO &io, unsigned key)
 		case CFGKEY_ADD_SOUND_BUFFERS_ON_UNDERRUN: return readOptionValue(io, addSoundBuffersOnUnderrunSetting);
 		case CFGKEY_AUDIO_API: return readOptionValue(io, audioAPI);
 		case CFGKEY_SOUND_KEEP_PITCH: return readOptionValue(io, keepPitch);
+		case CFGKEY_SOUND_FF_SEGMENTS: return readOptionValue(io, ffSegments);
+		case CFGKEY_SOUND_FF_SEGMENT_LEN: return readOptionValue<uint8_t>(io, [&](auto v){ ffSegmentTenths = std::clamp<uint8_t>(v, 2, 100); });
 	}
 	return false;
 }
