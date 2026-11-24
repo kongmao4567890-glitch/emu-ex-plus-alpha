@@ -1180,7 +1180,10 @@ void EmuApp::createSystemWithMedia(IO io, CStringView path, std::string_view dis
 	closeSystem();
 	auto loadProgressView = std::make_unique<LoadProgressView>(attachParams, e, onComplete, loadingBackground);
 	auto &msgPort = loadProgressView->messagePort();
-	viewController().pushAndShowModal(std::move(loadProgressView), e, loadingBackground != nullptr);
+	// The game list draws behind the progress without a title bar of its own:
+	// giving the progress one would push the list down by its height while a
+	// game loads, so the whole screen jumped on every tap
+	viewController().pushAndShowModal(std::move(loadProgressView), e, false);
 	gameManager.setGameState({.mode = GameStateMode::None, .isLoading = true});
 	makeDetachedThread(
 		[this, io{std::move(io)}, pathStr, nameStr, &msgPort, params]() mutable
