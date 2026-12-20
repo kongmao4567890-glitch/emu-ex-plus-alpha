@@ -2491,6 +2491,8 @@ protected:
 	};
 
 	std::vector<Item> cheats;
+	// shows only the cheats whose name has this in it
+	std::string filter;
 	// the add/edit views report changes to a CheatsView, kept here unseen
 	std::unique_ptr<CheatsView> model;
 	bool hasLocalDb{};
@@ -2756,8 +2758,43 @@ protected:
 			return;
 		}
 		int y = scrollRect.y + m.px(6);
+		if(cheats.size() >= 6 || filter.size())
+		{
+			rowValue(y, x, x2, "搜索金手指", "按名称查找，忽略大小写和符号", filter.empty() ? std::string_view{"点此输入"} : std::string_view{filter},
+				[this](const Input::Event &e)
+			{
+				askTextInput(*this, "搜索金手指", "输入名称中的字，如：无敌；留空显示全部", filter, false, [this](std::string t)
+				{
+					filter = CheatDatabase::normalize(t).empty() ? std::string{} : std::move(t);
+					rebuild();
+				}, e);
+			});
+			divider(y - 1, x, x2);
+		}
+		if(auto onCount = std::ranges::count_if(cheats, [](auto &c){ return c.on; }); onCount)
+		{
+			rowValue(y, x, x2, std::format("已开启 {} 个", onCount), "游戏异常时可一键全部关闭", "全部关闭", [this](const Input::Event &)
+			{
+				for(auto &c : cheats)
+				{
+					if(c.on)
+					{
+						c.on = false;
+						system().setCheatEnabled(*c.cheat, false);
+					}
+				}
+				app().postMessage("已关闭全部金手指");
+				rebuild();
+			});
+			divider(y - 1, x, x2);
+		}
+		auto key = CheatDatabase::normalize(filter);
+		size_t shown = 0;
 		for(auto &&[i, c] : enumerate(cheats))
 		{
+			if(key.size() && CheatDatabase::normalize(c.name).find(key) == std::string::npos)
+				continue;
+			shown++;
 			rowSwitch(y, x, x2, c.name, "", c.on, [this, i]
 			{
 				auto &c = cheats[i];
@@ -2768,6 +2805,8 @@ protected:
 			}, "开启", "关闭", [this, i](const Input::Event &e) { startEdit(i, e); });
 			divider(y - 1, x, x2);
 		}
+		if(key.size() && !shown)
+			rowTip(y, x, x2, std::format("没有名称包含「{}」的金手指", filter));
 		contentHeight = y - scrollRect.y + m.px(10);
 	}
 };

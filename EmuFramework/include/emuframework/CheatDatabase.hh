@@ -28,6 +28,9 @@
 #ifndef IG_USE_MODULE_STD
 #include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -353,6 +356,28 @@ private:
 	}
 };
 
+// The system's edit box (it has a cursor and the Chinese keyboard's word
+// suggestions), or the app's own one-line box where there is none
+inline void askCheatKeyword(View &v, const char *title, std::string_view initial,
+	std::function<void(std::string)> onText, const Input::Event &e)
+{
+	if(v.appContext().inputText(title, "", initial, false,
+		[onText](ApplicationContext, std::optional<std::string> text)
+		{
+			if(text)
+				onText(std::move(*text));
+		}))
+		return;
+	pushAndShowNewCollectTextInputView(v.attachParams(), e, title, std::string{initial}.c_str(),
+		[onText](CollectTextInputView &view, const char *str)
+		{
+			if(str)
+				onText(str);
+			view.dismiss();
+			return false;
+		});
+}
+
 // Shown after picking a game: lists its cheats and imports them into the emulator.
 // Consecutive cheats named "分组：选项" (item / character / stage pickers from
 // the Chinese cheat packs, often hundreds of values per slot) collapse into one
@@ -371,14 +396,18 @@ protected:
 	};
 
 	DelegateFunc<void()> onChanged;
-	std::vector<CheatDatabase::Entry> entries;
+	// every cheat of the game, and the ones shown (all, or those matching the search)
+	std::vector<CheatDatabase::Entry> allEntries, entries;
+	std::string filter;
+	// names of the cheats already in the emulator's list
+	std::set<std::string, std::less<>> added;
 	std::vector<Row> rows;
 	std::vector<MenuItem*> items;
 	std::vector<DualTextMenuItem> cheatItems;
 	size_t page{};
 	size_t singles{};
 	bool isPicker{};
-	TextMenuItem importAll, prevPage, nextPage;
+	TextMenuItem searchItem, clearSearch, importAll, prevPage, nextPage;
 	BaseDualTextMenuItem pageInfo;
 
 public:
@@ -387,14 +416,28 @@ public:
 		bool isPicker_ = false):
 		TableView{std::string{title}, attach, items},
 		onChanged{onChanged_},
-		entries{std::move(entries_)},
+		allEntries{std::move(entries_)},
 		isPicker{isPicker_},
+		searchItem
+		{
+			"搜索金手指…", attach,
+			[this](const Input::Event& e)
+			{
+				askCheatKeyword(*this, "搜索金手指（如：无敌、金钱、HP）", filter,
+					[this](std::string str) { applyFilter(std::move(str)); }, e);
+			}
+		},
+		clearSearch
+		{
+			"清除搜索，显示全部", attach,
+			[this]() { applyFilter({}); }
+		},
 		importAll
 		{
 			"全部导入", attach,
 			[this](const Input::Event& e)
 			{
-				pushAndShowModal(makeView<YesNoAlertView>(singles == entries.size() ?
+				pushAndShowModal(makeView<YesNoAlertView>(filter.size() ? "导入搜索找到的金手指？\n（导入后默认关闭，按需开启）" : singles == entries.size() ?
 					"导入本游戏的全部金手指？\n（导入后默认关闭，按需开启）" : "导入本游戏的全部金手指？\n（导入后默认关闭，按需开启；选项组需进入后单独选择）",
 					YesNoAlertView::Delegates{.onYes = [this]{ doImportAll(); }}), e);
 			}
@@ -412,8 +455,63 @@ public:
 		pageInfo{"页码", "", attach}
 	{
 		pageInfo.setSelectable(false);
+		entries = allEntries;
+		collectAdded();
 		buildRows();
 		loadItems();
+	}
+
+	void onShow() override
+	{
+		TableView::onShow();
+		// a picker opened from here may have added some
+		collectAdded();
+		loadItems();
+		place();
+	}
+
+	// Matches ignoring case, spaces and punctuation; a group's name matching
+	// keeps all its options, otherwise only the options that match
+	void applyFilter(std::string kw)
+	{
+		filter = std::move(kw);
+		auto key = CheatDatabase::normalize(filter);
+		if(key.empty())
+		{
+			filter.clear();
+			entries = allEntries;
+		}
+		else
+		{
+			entries.clear();
+			for(auto &e: allEntries)
+			{
+				if(CheatDatabase::normalize(e.name).find(key) != std::string::npos)
+					entries.push_back(e);
+			}
+			if(entries.empty())
+				app().postMessage(true, "没有找到包含「" + filter + "」的金手指");
+		}
+		page = 0;
+		buildRows();
+		reload();
+	}
+
+	void collectAdded()
+	{
+		added.clear();
+		if(!system().hasContent())
+			return;
+		system().forEachCheat([this](Cheat&, std::string_view name)
+		{
+			added.emplace(name);
+			return true;
+		});
+	}
+
+	bool isAdded(const CheatDatabase::Entry& entry)
+	{
+		return added.contains(cheatName(entry.name));
 	}
 
 	static std::string_view groupOf(std::string_view name)
@@ -458,9 +556,15 @@ public:
 
 	void loadItems()
 	{
-		importAll.setName(singles == entries.size() ?
-			"全部导入（" + std::to_string(entries.size()) + " 条）" :
-			"全部导入（" + std::to_string(singles) + " 条，不含选项组）");
+		size_t notAdded = 0;
+		for(auto &row: rows)
+		{
+			if(row.count == 1 && !isAdded(entries[row.start]))
+				notAdded++;
+		}
+		importAll.setName(std::string{filter.size() ? "导入找到的" : "全部导入"} + (singles == entries.size() ?
+			"（" + std::to_string(notAdded) + " 条）" :
+			"（" + std::to_string(notAdded) + " 条，不含选项组）"));
 		size_t start = page * perPage;
 		size_t end = std::min(rows.size(), start + perPage);
 		cheatItems.clear();
@@ -470,13 +574,22 @@ public:
 		{
 			auto& row = rows[i];
 			auto info = row.count > 1 ? std::to_string(row.count) + " 项 ›" :
+				isAdded(entries[row.start]) ? std::string{"已添加"} :
 				std::to_string(entries[row.start].codes.size()) + " 码";
 			cheatItems.emplace_back(row.label, std::move(info), attachParams(),
 				[this](DualTextMenuItem& item, const Input::Event& e) { onSelectRow(size_t(item.id.val), e); },
 				MenuItem::Config{.id = int32_t(i)});
 		}
 		items.clear();
-		if(!isPicker && singles)
+		if(allEntries.size() > 5)
+		{
+			searchItem.setName(filter.empty() ? std::string{"搜索金手指…"} :
+				"搜索：" + filter + "（找到 " + std::to_string(entries.size()) + " 条）");
+			items.emplace_back(&searchItem);
+			if(filter.size())
+				items.emplace_back(&clearSearch);
+		}
+		if(!isPicker && singles && notAdded)
 			items.emplace_back(&importAll);
 		if(rows.size() > perPage)
 		{
@@ -513,16 +626,29 @@ protected:
 			pushAndShow(makeView<LocalCheatGameView>(row.label, std::move(sub), onChanged, true), e);
 			return;
 		}
-		onSelectCheat(row.start);
+		onSelectCheat(row.start, idx);
 	}
 
-	void onSelectCheat(size_t idx)
+	void onSelectCheat(size_t idx, size_t rowIdx)
 	{
 		if(idx >= entries.size())
 			return;
+		if(isAdded(entries[idx]))
+		{
+			app().postMessage(false, std::string{"已在金手指列表中："} + entries[idx].name + "（可在游戏菜单「金手指」里开关）");
+			return;
+		}
 		if(importEntry(entries[idx]))
 		{
-			app().postMessage(false, std::string{"已添加："} + entries[idx].name);
+			added.emplace(cheatName(entries[idx].name));
+			// the row tapped is still running its callback: change its text, don't rebuild the rows
+			if(rowIdx >= page * perPage && rowIdx - page * perPage < cheatItems.size())
+			{
+				cheatItems[rowIdx - page * perPage].set2ndName("已添加");
+				place();
+			}
+			postDraw();
+			app().postMessage(false, std::string{"已添加并开启："} + entries[idx].name);
 			if(onChanged)
 				onChanged();
 		}
@@ -598,15 +724,19 @@ protected:
 
 	void doImportAll()
 	{
-		int added = 0;
+		int count = 0;
 		for(const auto& row: rows)
 		{
 			// added switched off: a game's list often holds alternative versions
 			// of the same cheat that fight each other when all run at once
-			if(row.count == 1 && importEntry(entries[row.start], false))
-				added++;
+			if(row.count == 1 && !isAdded(entries[row.start]) && importEntry(entries[row.start], false))
+				count++;
 		}
-		app().postMessage(false, "已添加 " + std::to_string(added) + " 个金手指（默认关闭，请在金手指菜单中开启需要的项）");
+		collectAdded();
+		loadItems();
+		place();
+		postDraw();
+		app().postMessage(false, "已添加 " + std::to_string(count) + " 个金手指（默认关闭，请在金手指菜单中开启需要的项）");
 		if(onChanged)
 			onChanged();
 	}
