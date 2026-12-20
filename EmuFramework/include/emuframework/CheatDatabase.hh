@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <cstring>
@@ -369,10 +370,11 @@ inline void askCheatKeyword(View &v, const char *title, std::string_view initial
 		}))
 		return;
 	pushAndShowNewCollectTextInputView(v.attachParams(), e, title, std::string{initial}.c_str(),
-		[onText](CollectTextInputView &view, const char *str)
+		// the delegate only holds two pointers
+		[cb = std::make_shared<std::function<void(std::string)>>(std::move(onText))](CollectTextInputView &view, const char *str)
 		{
-			if(str)
-				onText(str);
+			if(str && *cb)
+				(*cb)(str);
 			view.dismiss();
 			return false;
 		});
