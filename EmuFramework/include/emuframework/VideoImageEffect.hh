@@ -94,7 +94,10 @@ enum class ImageEffectId: uint8_t
 	HERMITE = 58,
 	NTSC_SVIDEO = 59,
 	NTSC_COMPOSITE = 60,
-	NTSC_RF = 61
+	NTSC_RF = 61,
+	CRT_TV = 62,
+	CRT_TV_SOFT = 63,
+	CRT_TV_SHARP = 64
 };
 
 class VideoImageEffect

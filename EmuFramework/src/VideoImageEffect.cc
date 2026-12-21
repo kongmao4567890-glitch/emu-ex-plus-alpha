@@ -132,6 +132,14 @@ constexpr VideoImageEffect::EffectDesc bSplineDesc{"filter-v.txt", "bicubic-f.tx
 constexpr VideoImageEffect::EffectDesc hermiteDesc{"filter-v.txt", "bicubic-f.txt", {3, 3}, false,
 	"#define BICUBIC_B 0.0\n#define BICUBIC_C 0.0\n", true};
 
+// CRT TV: one round phosphor dot per source pixel, gaps in both directions,
+// modelled on close-ups of a real set. Built per screen pixel, so it follows
+// the display; the dot rim is kept at least a screen pixel wide, which keeps
+// it even without supersampling.
+constexpr VideoImageEffect::EffectDesc crtTvDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtTvSoftDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, "#define CRT_TV_SOFT\n", true};
+constexpr VideoImageEffect::EffectDesc crtTvSharpDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, "#define CRT_TV_SHARP\n", true};
+
 // Multi-pass effects
 
 // CRT NewPixie: phosphor persistence (each frame keeps a fading copy of the
@@ -236,6 +244,9 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::NTSC_SVIDEO: return "NTSC S-Video";
 		case ImageEffectId::NTSC_COMPOSITE: return "NTSC Composite";
 		case ImageEffectId::NTSC_RF: return "NTSC RF";
+		case ImageEffectId::CRT_TV: return "CRT TV";
+		case ImageEffectId::CRT_TV_SOFT: return "CRT TV Soft";
+		case ImageEffectId::CRT_TV_SHARP: return "CRT TV Sharp";
 	}
 	return nullptr;
 }
@@ -311,6 +322,9 @@ static constexpr VideoImageEffect::ChainDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::NTSC_SVIDEO: return {ntscSvideoPasses};
 		case ImageEffectId::NTSC_COMPOSITE: return {ntscCompositePasses};
 		case ImageEffectId::NTSC_RF: return {ntscRfPasses};
+		case ImageEffectId::CRT_TV: return single(crtTvDesc);
+		case ImageEffectId::CRT_TV_SOFT: return single(crtTvSoftDesc);
+		case ImageEffectId::CRT_TV_SHARP: return single(crtTvSharpDesc);
 	}
 	return {};
 }

@@ -150,6 +150,9 @@ FILTERS = [
     ('ntsc s-video', NTSC('0.0')),
     ('ntsc composite', NTSC('1.0')),
     ('ntsc rf', NTSC('2.0')),
+    ('crt-tv', [p('crt-tv-f.txt', '', D)]),
+    ('crt-tv soft', [p('crt-tv-f.txt', '#define CRT_TV_SOFT\n', D)]),
+    ('crt-tv sharp', [p('crt-tv-f.txt', '#define CRT_TV_SHARP\n', D)]),
 ]
 # Frames to run: feedback and frame-counter effects are checked past their first frame
 FRAMES = 3
