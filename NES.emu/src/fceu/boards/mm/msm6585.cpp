@@ -98,6 +98,8 @@ void MSM6585_setRate (MSM6585* chip, uint8_t rateByte) {
 }
 
 void MSM6585_run (MSM6585* chip) {
+	if (chip->hostClock <= 0) /* no audio rate yet: the loop below would never end */
+		return;
 	chip->count += chip->rate;
 	while (chip->count >= chip->hostClock) {
 		uint8_t nibble;

@@ -109,14 +109,22 @@ static void mapperSound_setSoundOffset (int32_t newSoundOffset) {
 	soundOffset = newSoundOffset;
 }
 
+static void mapperSound_setRate (void) {
+	adpcm.hostClock = FSettings.soundq >=1? 1789773: FSettings.SndRate*16;
+}
+
+/* NES.emu sets the audio rate only after the game has loaded, so the hooks
+   go in unconditionally and RChange picks up the rate once it is known.
+   Upstream installed them only if a rate was already set, which left the
+   ADPCM channel -- all of this game's music and voices -- silent here.
+   The chip's state is registered once, not again on every rate change. */
 static void mapperSound_init (void) {
-	if (FSettings.SndRate) {
-		GameExpSound.Fill = mapperSound_fillBufferLow;
-		GameExpSound.HiFill = mapperSound_fillBufferHigh;
-		GameExpSound.HiSync = mapperSound_setSoundOffset;
-		GameExpSound.RChange = mapperSound_init;
-	}
-	MSM6585_init(&adpcm, FSettings.soundq >=1? 1789773: FSettings.SndRate*16, serveADPCM);
+	GameExpSound.Fill = mapperSound_fillBufferLow;
+	GameExpSound.HiFill = mapperSound_fillBufferHigh;
+	GameExpSound.HiSync = mapperSound_setSoundOffset;
+	GameExpSound.RChange = mapperSound_setRate;
+	MSM6585_init(&adpcm, 0, serveADPCM);
+	mapperSound_setRate();
 }
 
 static void close () {
