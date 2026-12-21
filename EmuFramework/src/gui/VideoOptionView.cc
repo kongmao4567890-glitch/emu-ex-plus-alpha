@@ -273,6 +273,11 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"预缩放 3倍", attach, {.id = ImageEffectId::PRESCALE3X}},
 		{"预缩放 4倍", attach, {.id = ImageEffectId::PRESCALE4X}},
 		{"锐利双线性", attach, {.id = ImageEffectId::SHARP_BILINEAR}},
+		{"CRT 电视（圆点荧光）", attach, {.id = ImageEffectId::CRT_TV}},
+		{"CRT 电视（柔和明亮）", attach, {.id = ImageEffectId::CRT_TV_SOFT}},
+		{"CRT 电视（锐利点阵）", attach, {.id = ImageEffectId::CRT_TV_SHARP}},
+		{"CRT 电视（曲面辉光 / 扫描线）", attach, {.id = ImageEffectId::CRT_TV_CURVED}},
+		{"CRT 电视（平面辉光 / 扫描线）", attach, {.id = ImageEffectId::CRT_TV_CURVED_FLAT}},
 		{"CRT 扫描线（轻量）", attach, {.id = ImageEffectId::CRT_SCANLINES}},
 		{"CRT Lottes（曲面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES}},
 		{"CRT Lottes（平面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES_FLAT_BLOOM}},
@@ -324,6 +329,8 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 			.defaultItemOnSelect = [this](TextMenuItem &item)
 			{
 				videoLayer.setEffect(system(), ImageEffectId(item.id.val), app().videoEffectPixelFormat());
+				updateCrtTuningItems();
+				postDraw();
 				app().viewController().postDrawToEmuWindows();
 			}
 		},
@@ -389,6 +396,129 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 			.defaultItemOnSelect = [this](TextMenuItem &item)
 			{
 				videoLayer.setOverlayIntensity(item.id / 100.f);
+				app().viewController().postDrawToEmuWindows();
+			}
+		},
+	},
+	crtGlowItem
+	{
+		{"0%（关闭）", attach, {.id = 0}},
+		{"50%", attach, {.id = 50}},
+		{"100%（默认）", attach, {.id = 100}},
+		{"150%", attach, {.id = 150}},
+		{"200%", attach, {.id = 200}},
+		{"自定义", attach,
+			[this](const Input::Event &e)
+			{
+				pushAndShowNewCollectValueRangeInputView<int, 0, 200>(attachParams(), e, "输入 0 到 200", "",
+					[this](CollectTextInputView &, auto val)
+					{
+						videoLayer.setCrtTuning(int(val), videoLayer.crtPattern(), videoLayer.crtCurvature());
+						app().viewController().postDrawToEmuWindows();
+						crtGlow.setSelected(MenuId{val}, *this);
+						dismissPrevious();
+						return true;
+					});
+				return false;
+			}, {.id = defaultMenuId}
+		},
+	},
+	crtGlow
+	{
+		"CRT 电视：辉光强度", attach,
+		MenuId{videoLayer_.crtGlow()},
+		crtGlowItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text& t)
+			{
+				t.resetString(std::format("{}%", videoLayer.crtGlow()));
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item)
+			{
+				videoLayer.setCrtTuning(int(item.id), videoLayer.crtPattern(), videoLayer.crtCurvature());
+				app().viewController().postDrawToEmuWindows();
+			}
+		},
+	},
+	crtPatternItem
+	{
+		{"0%（关闭）", attach, {.id = 0}},
+		{"25%", attach, {.id = 25}},
+		{"50%", attach, {.id = 50}},
+		{"75%", attach, {.id = 75}},
+		{"100%（默认）", attach, {.id = 100}},
+		{"自定义", attach,
+			[this](const Input::Event &e)
+			{
+				pushAndShowNewCollectValueRangeInputView<int, 0, 100>(attachParams(), e, "输入 0 到 100", "",
+					[this](CollectTextInputView &, auto val)
+					{
+						videoLayer.setCrtTuning(videoLayer.crtGlow(), int(val), videoLayer.crtCurvature());
+						app().viewController().postDrawToEmuWindows();
+						crtPattern.setSelected(MenuId{val}, *this);
+						dismissPrevious();
+						return true;
+					});
+				return false;
+			}, {.id = defaultMenuId}
+		},
+	},
+	crtPattern
+	{
+		"CRT 电视：扫描线 / 点阵强度", attach,
+		MenuId{videoLayer_.crtPattern()},
+		crtPatternItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text& t)
+			{
+				t.resetString(std::format("{}%", videoLayer.crtPattern()));
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item)
+			{
+				videoLayer.setCrtTuning(videoLayer.crtGlow(), int(item.id), videoLayer.crtCurvature());
+				app().viewController().postDrawToEmuWindows();
+			}
+		},
+	},
+	crtCurvatureItem
+	{
+		{"0%（平面）", attach, {.id = 0}},
+		{"50%", attach, {.id = 50}},
+		{"100%（默认）", attach, {.id = 100}},
+		{"150%", attach, {.id = 150}},
+		{"200%", attach, {.id = 200}},
+		{"自定义", attach,
+			[this](const Input::Event &e)
+			{
+				pushAndShowNewCollectValueRangeInputView<int, 0, 200>(attachParams(), e, "输入 0 到 200", "",
+					[this](CollectTextInputView &, auto val)
+					{
+						videoLayer.setCrtTuning(videoLayer.crtGlow(), videoLayer.crtPattern(), int(val));
+						app().viewController().postDrawToEmuWindows();
+						crtCurvature.setSelected(MenuId{val}, *this);
+						dismissPrevious();
+						return true;
+					});
+				return false;
+			}, {.id = defaultMenuId}
+		},
+	},
+	crtCurvature
+	{
+		"CRT 电视：屏幕曲面程度", attach,
+		MenuId{videoLayer_.crtCurvature()},
+		crtCurvatureItem,
+		{
+			.onSetDisplayString = [this](auto, Gfx::Text& t)
+			{
+				t.resetString(std::format("{}%", videoLayer.crtCurvature()));
+				return true;
+			},
+			.defaultItemOnSelect = [this](TextMenuItem &item)
+			{
+				videoLayer.setCrtTuning(videoLayer.crtGlow(), videoLayer.crtPattern(), int(item.id));
 				app().viewController().postDrawToEmuWindows();
 			}
 		},
@@ -594,6 +724,15 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 	}
 }
 
+// Only the CRT TV effects read these; greyed out for any other effect
+void VideoOptionView::updateCrtTuningItems()
+{
+	auto id = videoLayer.effectId();
+	crtGlow.setActive(isCrtTvEffect(id));
+	crtPattern.setActive(isCrtTvEffect(id));
+	crtCurvature.setActive(isCurvedCrtTvEffect(id));
+}
+
 void VideoOptionView::place()
 {
 	aspectRatio.setSelected(std::bit_cast<MenuId>(app().videoAspectRatio()), *this);
@@ -604,6 +743,10 @@ void VideoOptionView::loadStockItems()
 {
 	item.emplace_back(&imgFilter);
 	item.emplace_back(&imgEffect);
+	updateCrtTuningItems();
+	item.emplace_back(&crtGlow);
+	item.emplace_back(&crtPattern);
+	item.emplace_back(&crtCurvature);
 	item.emplace_back(&overlayEffect);
 	item.emplace_back(&overlayEffectLevel);
 	item.emplace_back(&contentScale);

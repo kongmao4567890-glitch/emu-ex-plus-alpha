@@ -1,0 +1,61 @@
+/* CRT glow: one direction of a wide gaussian blur
+ *
+ * Written for EmuFramework. The first two passes of the "CRT TV (curved
+ * glow)" effect: a horizontal and then a vertical gaussian over the source,
+ * at the source's own resolution so the wide kernel stays cheap. The last
+ * pass (crt-curved-f.txt) adds the result on top of the scanlines as the
+ * halo a CRT's glass throws around bright text and borders.
+ *
+ * BLUR_HORIZONTAL reads the emulated frame and weights it towards the bright
+ * parts (linear light squared), so the halo comes from highlights and the
+ * blacks stay black; BLUR_VERTICAL reads the first pass and only blurs.
+ * Both store linear light, which the next pass filters bilinearly.
+ */
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#endif
+
+#if defined(GL_ES) && !defined(GL_FRAGMENT_PRECISION_HIGH)
+in mediump vec2 texUVOut;
+#else
+in highp vec2 texUVOut;
+#endif
+uniform vec2 srcPixels;
+
+// sigma = 2.2 source pixels, 13 taps: exp(-x*x / (2 * 2.2 * 2.2))
+const float W0 = 1.0;
+const float W1 = 0.9020;
+const float W2 = 0.6619;
+const float W3 = 0.3956;
+const float W4 = 0.1924;
+const float W5 = 0.0762;
+const float W6 = 0.0245;
+
+vec3 tap(vec2 centre, float offset)
+{
+#ifdef BLUR_HORIZONTAL
+	vec3 c = TEXTURE(TEX, (centre + vec2(offset, 0.0)) / srcPixels).rgb;
+	vec3 lin = pow(c, vec3(2.2));
+	return lin * lin;
+#else
+	return TEXTURE(TEX, (centre + vec2(0.0, offset)) / srcPixels).rgb;
+#endif
+}
+
+void main()
+{
+	vec2 centre = floor(texUVOut * srcPixels) + 0.5;
+	vec3 sum = W0 * tap(centre, 0.0)
+		+ W1 * (tap(centre, -1.0) + tap(centre, 1.0))
+		+ W2 * (tap(centre, -2.0) + tap(centre, 2.0))
+		+ W3 * (tap(centre, -3.0) + tap(centre, 3.0))
+		+ W4 * (tap(centre, -4.0) + tap(centre, 4.0))
+		+ W5 * (tap(centre, -5.0) + tap(centre, 5.0))
+		+ W6 * (tap(centre, -6.0) + tap(centre, 6.0));
+	float total = W0 + 2.0 * (W1 + W2 + W3 + W4 + W5 + W6);
+	FRAGCOLOR = vec4(sum / total, 1.0);
+}

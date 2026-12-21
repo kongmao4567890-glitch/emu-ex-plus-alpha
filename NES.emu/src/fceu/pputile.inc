@@ -40,6 +40,68 @@ if (X1 >= 2) {
 	P += 8;
 }
 
+#ifdef PPUT_RAINBOW
+{
+	// Rainbow (mapper 682): extended attributes/background, fill mode and window
+	const uint32 rnt = (RefreshAddr >> 10) & 3;
+	uint8 rctrl = RainbowPPU.ntCtrl[rnt];
+	uint32 rntofs = RefreshAddr & 0x3FF;
+	uint32 rfine = (RefreshAddr >> 12) & 7;
+	uint8 *rfpga = RainbowPPU.fpgaRam;
+	uint8 rext = 0, rtile;
+	bool rwin = false;
+	uint32 rwnt = 0, rwatt = 0;
+	uint8 rwshift = 0;
+	C = vnapage[rnt];
+	zz = RefreshAddr & 0x1F;
+	if (RainbowPPU.windowEnabled) {
+		const int rsl = scanline;
+		const int rcol = X1;
+		const bool rym = RainbowPPU.windowY1 >= RainbowPPU.windowY2
+			? (rsl <= RainbowPPU.windowY2 || rsl > RainbowPPU.windowY1)
+			: (rsl >= RainbowPPU.windowY1 && rsl <= RainbowPPU.windowY2);
+		const bool rxm = RainbowPPU.windowX1 >= RainbowPPU.windowX2
+			? (rcol <= RainbowPPU.windowX2 || rcol > RainbowPPU.windowX1)
+			: (rcol >= RainbowPPU.windowX1 && rcol <= RainbowPPU.windowX2);
+		rwin = rxm && rym;
+	}
+	if (rwin) {
+		const uint32 rwline = (scanline + RainbowPPU.windowScrollY) % 240;
+		const uint32 rwcol = (X1 + RainbowPPU.windowScrollX) & 0x1F;
+		rctrl = RainbowPPU.windowCtrl;
+		rwnt = (rwline / 8 * 32) + rwcol;
+		rwatt = 0x3C0 + (((rwline >> 2) & 0xF8) | (rwcol >> 2));
+		rwshift = ((rwnt >> 4) & 0x04) | (rwnt & 0x02);
+		rntofs = rwnt;
+		rfine = rwline & 7;
+	}
+	if (rctrl & 3)
+		rext = rfpga[(((rctrl >> 2) & 3) << 10) + (rntofs & 0x3FF)];
+	if (rctrl & 0x20)
+		rtile = RainbowPPU.fillTile;
+	else if (rwin)
+		rtile = rfpga[((RainbowPPU.windowBank << 10) + rwnt) & 0x1FFF];
+	else
+		rtile = C[rntofs];
+	vadr = (rtile << 4) + (vofs & ~7) + rfine;
+	if (rctrl & 1)
+		cc = rext >> 6;
+	else if (rctrl & 0x20)
+		cc = RainbowPPU.fillAttr;
+	else if (rwin)
+		cc = (rfpga[((RainbowPPU.windowBank << 10) + rwatt) & 0x1FFF] >> rwshift) & 3;
+	else {
+		cc = C[0x3c0 + (zz >> 2) + ((RefreshAddr & 0x380) >> 4)];
+		cc = ((cc >> ((zz & 2) + ((RefreshAddr & 0x40) >> 4))) & 3);
+	}
+	if (rctrl & 2)
+		C = RainbowPPU.chrData + (((vadr & 0xFFF) | ((rext & 0x3F) << 12) | ((uint32)RainbowPPU.bgExtModeOffset << 18)) & RainbowPPU.chrMask);
+	else if (RainbowPPU.chr512)
+		C = RainbowCHR512(vadr);
+	else
+		C = VRAMADR(vadr);
+}
+#else
 #ifdef PPUT_MMC5SP
 	vadr = (MMC5HackExNTARAMPtr[xs | (ys << 5)] << 4) + (vofs & 7);
 #else
@@ -68,12 +130,15 @@ if (X1 >= 2) {
 	#endif
 #endif
 
+#endif // PPUT_RAINBOW
+
 atlatch >>= 2;
 atlatch |= cc << 2;
 
 pshift[0] <<= 8;
 pshift[1] <<= 8;
 
+#ifndef PPUT_RAINBOW
 #ifdef PPUT_MMC5SP
 	C = MMC5HackVROMPTR + vadr;
 	C += ((MMC5HackSPPage & 0x3f & MMC5HackVROMMask) << 12);
@@ -102,6 +167,8 @@ pshift[1] <<= 8;
 
 	#endif
 #endif
+
+#endif // !PPUT_RAINBOW
 
 #ifdef PPUT_HOOK
 	PPU_hook(vadr);

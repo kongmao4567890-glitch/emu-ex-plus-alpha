@@ -132,7 +132,37 @@ constexpr VideoImageEffect::EffectDesc bSplineDesc{"filter-v.txt", "bicubic-f.tx
 constexpr VideoImageEffect::EffectDesc hermiteDesc{"filter-v.txt", "bicubic-f.txt", {3, 3}, false,
 	"#define BICUBIC_B 0.0\n#define BICUBIC_C 0.0\n", true};
 
+// CRT TV: one round phosphor dot per source pixel, gaps in both directions,
+// modelled on close-ups of a real set. Built per screen pixel, so it follows
+// the display; the dot rim is kept at least a screen pixel wide, which keeps
+// it even without supersampling.
+constexpr VideoImageEffect::EffectDesc crtTvDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, {}, true};
+constexpr VideoImageEffect::EffectDesc crtTvSoftDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, "#define CRT_TV_SOFT\n", true};
+constexpr VideoImageEffect::EffectDesc crtTvSharpDesc{"filter-v.txt", "crt-tv-f.txt", {3, 3}, false, "#define CRT_TV_SHARP\n", true};
+
 // Multi-pass effects
+
+// CRT TV curved glow: a wide bright-weighted blur at the source's own
+// resolution (horizontal, then vertical) for the halo, then the scanlines,
+// curvature and vignette at display resolution, reading the sharp frame as
+// ORIG and the halo as TEX.
+constexpr VideoImageEffect::EffectDesc crtGlowBlurPasses[]
+{
+	{"filter-v.txt", "crt-glow-blur-f.txt", {1, 1}, false, "#define BLUR_HORIZONTAL\n", false, true},
+	{"filter-v.txt", "crt-glow-blur-f.txt", {1, 1}, false, "#define BLUR_VERTICAL\n", false, true},
+};
+constexpr VideoImageEffect::EffectDesc crtTvCurvedPasses[]
+{
+	crtGlowBlurPasses[0],
+	crtGlowBlurPasses[1],
+	{"filter-v.txt", "crt-curved-f.txt", {3, 3}, false, {}, true},
+};
+constexpr VideoImageEffect::EffectDesc crtTvCurvedFlatPasses[]
+{
+	crtGlowBlurPasses[0],
+	crtGlowBlurPasses[1],
+	{"filter-v.txt", "crt-curved-f.txt", {3, 3}, false, "#define CRT_CURVED_FLAT\n", true},
+};
 
 // CRT NewPixie: phosphor persistence (each frame keeps a fading copy of the
 // last), a blurred copy for the ghosting, then the CRT itself.
@@ -236,6 +266,11 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::NTSC_SVIDEO: return "NTSC S-Video";
 		case ImageEffectId::NTSC_COMPOSITE: return "NTSC Composite";
 		case ImageEffectId::NTSC_RF: return "NTSC RF";
+		case ImageEffectId::CRT_TV: return "CRT TV";
+		case ImageEffectId::CRT_TV_SOFT: return "CRT TV Soft";
+		case ImageEffectId::CRT_TV_SHARP: return "CRT TV Sharp";
+		case ImageEffectId::CRT_TV_CURVED: return "CRT TV Curved Glow";
+		case ImageEffectId::CRT_TV_CURVED_FLAT: return "CRT TV Flat Glow";
 	}
 	return nullptr;
 }
@@ -311,6 +346,11 @@ static constexpr VideoImageEffect::ChainDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::NTSC_SVIDEO: return {ntscSvideoPasses};
 		case ImageEffectId::NTSC_COMPOSITE: return {ntscCompositePasses};
 		case ImageEffectId::NTSC_RF: return {ntscRfPasses};
+		case ImageEffectId::CRT_TV: return single(crtTvDesc);
+		case ImageEffectId::CRT_TV_SOFT: return single(crtTvSoftDesc);
+		case ImageEffectId::CRT_TV_SHARP: return single(crtTvSharpDesc);
+		case ImageEffectId::CRT_TV_CURVED: return {crtTvCurvedPasses};
+		case ImageEffectId::CRT_TV_CURVED_FLAT: return {crtTvCurvedFlatPasses};
 	}
 	return {};
 }
@@ -569,6 +609,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, Pass &p, EffectDesc desc,
 		{"targetPixels", &p.targetPixelsU},
 		{"origPixels", &p.origPixelsU},
 		{"frameCount", &p.frameCountU},
+		{"crtTuning", &p.tuningU},
 		{"ORIG", &origU},
 		{"FEEDBACK", &feedbackU},
 		{"IMAGE", &imageU},
@@ -623,6 +664,8 @@ void VideoImageEffect::updateProgramUniforms(Pass &p)
 		prog.uniform(p.srcPixelsU, (float)in.x, (float)in.y);
 	if(p.targetPixelsU != -1)
 		prog.uniform(p.targetPixelsU, (float)p.targetSize.x, (float)p.targetSize.y);
+	if(p.tuningU != -1)
+		prog.uniform(p.tuningU, tuning.glow, tuning.pattern, tuning.curvature);
 	if(p.origPixelsU != -1)
 		prog.uniform(p.origPixelsU, (float)inputImgSize.x, (float)inputImgSize.y);
 	for(int n = 0; n < maxPassInputs && n < passCount; n++)
@@ -720,6 +763,16 @@ void VideoImageEffect::draw(Gfx::RendererCommands &cmds, Gfx::TextureSpan src)
 		input = p.output();
 	}
 	frameCount++;
+}
+
+void VideoImageEffect::setTuning(Tuning t)
+{
+	tuning = t;
+	for(int i = 0; i < passCount; i++)
+	{
+		if(passes[i].prog && passes[i].tuningU != -1)
+			updateProgramUniforms(passes[i]);
+	}
 }
 
 void VideoImageEffect::setSampler(Gfx::TextureSamplerConfig samplerConf)

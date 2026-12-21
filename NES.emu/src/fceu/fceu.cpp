@@ -189,6 +189,7 @@ static void FCEU_CloseGame(void)
 		}
 
 		GameInterface(GI_CLOSE);
+		encryptOpcodes = 0;
 
 		FCEU_StateRecorderStop();
 
@@ -994,6 +995,7 @@ void hand(X6502 *X, int type, uint32 A) {
 }
 
 void PowerNES(void) {
+	encryptOpcodes = 0;
 	FCEUMOV_AddCommand(FCEUNPCMD_POWER);
 	if (!GameInfo) return;
 

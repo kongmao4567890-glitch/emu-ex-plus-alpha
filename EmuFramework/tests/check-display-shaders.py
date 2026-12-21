@@ -47,6 +47,7 @@ use = bind(GL, 'glUseProgram', None, U)
 uniform_location = bind(GL, 'glGetUniformLocation', I, U, C.c_char_p)
 uniform1f = bind(GL, 'glUniform1f', None, I, F)
 uniform2f = bind(GL, 'glUniform2f', None, I, F, F)
+uniform3f = bind(GL, 'glUniform3f', None, I, F, F, F)
 uniform1i = bind(GL, 'glUniform1i', None, I, I)
 gen_buffers = bind(GL, 'glGenBuffers', None, I, C.POINTER(U))
 bind_buffer = bind(GL, 'glBindBuffer', None, U, U)
@@ -93,6 +94,8 @@ D = 'display'
 NTSC = lambda q: [p('ntsc-adaptive-p0-f.txt', '#define NTSC_QUALITY %s\n' % q, (4, 1), linear=True),
                   p('ntsc-adaptive-p1-f.txt', '#define NTSC_QUALITY %s\n' % q, D)]
 NEWPIXIE = [p('newpixie-accum-f.txt', feedback=True), p('newpixie-blur-f.txt', '', D, linear=True)]
+CRT_GLOW = [p('crt-glow-blur-f.txt', '#define BLUR_HORIZONTAL\n', linear=True),
+            p('crt-glow-blur-f.txt', '#define BLUR_VERTICAL\n', linear=True)]
 BICUBIC = lambda b, c: [p('bicubic-f.txt', '#define BICUBIC_B %s\n#define BICUBIC_C %s\n' % (b, c), D)]
 
 # Mirrors the effect descriptors in VideoImageEffect.cc
@@ -150,6 +153,11 @@ FILTERS = [
     ('ntsc s-video', NTSC('0.0')),
     ('ntsc composite', NTSC('1.0')),
     ('ntsc rf', NTSC('2.0')),
+    ('crt-tv', [p('crt-tv-f.txt', '', D)]),
+    ('crt-tv soft', [p('crt-tv-f.txt', '#define CRT_TV_SOFT\n', D)]),
+    ('crt-tv sharp', [p('crt-tv-f.txt', '#define CRT_TV_SHARP\n', D)]),
+    ('crt-tv curved', CRT_GLOW + [p('crt-curved-f.txt', '', D)]),
+    ('crt-tv curved flat', CRT_GLOW + [p('crt-curved-f.txt', '#define CRT_CURVED_FLAT\n', D)]),
 ]
 # Frames to run: feedback and frame-counter effects are checked past their first frame
 FRAMES = 3
@@ -373,6 +381,10 @@ class Chain:
                 loc = uniform_location(prog, b'frameCount')
                 if loc >= 0:
                     uniform1f(loc, float(frame))
+                # VideoImageEffect::Tuning, as the app sets it (1 = as designed)
+                loc = uniform_location(prog, b'crtTuning')
+                if loc >= 0:
+                    uniform3f(loc, 1.0, 1.0, 1.0)
                 loc = uniform_location(prog, b'TEX')
                 if loc >= 0:
                     uniform1i(loc, 0)

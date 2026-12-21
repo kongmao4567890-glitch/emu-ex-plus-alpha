@@ -26,6 +26,7 @@
 #include "ppu.h"
 
 #include "ines.h"
+#include "boards/mm/bridge.h"
 #include "unif.h"
 #include "state.h"
 #include "file.h"
@@ -65,6 +66,12 @@ char LoadedRomFNamePatchToUse[4096];
 
 static int CHRRAMSize = -1;
 static int iNES_Init(int num);
+static int iNES_InitFCEUMM(int num);
+
+// Sizes from the header, used by the boards ported from FCEUmm
+static int mmPrgRomSize = 0;
+static int mmChrRomSize = 0;
+static size_t mmTotalFileSize = 0;
 
 static int MapperNo = 0;
 
@@ -829,6 +836,7 @@ BMAPPINGLocal bmap[] = {
 	{"DS-9-27",    452, Mapper452_Init},
 	{"NJ064",    452, Mapper534_Init},
 	{"Jncota KT-???", 523, Mapper523_Init},
+	{"Rainbow", 682, Rainbow_Init},
 
 	{"",					0, NULL}
 };
@@ -839,6 +847,7 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 	uint64 partialmd5 = 0;
 	const char* mappername = "Not Listed";
 	size_t filesize = FCEU_fgetsize(fp);
+	mmTotalFileSize = filesize;
 
 	if (FCEU_fread(&head, 1, 16, fp) != 16 || memcmp(&head, "NES\x1A", 4))
 		return LOADER_INVALID_FORMAT;
@@ -919,6 +928,16 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 
 	ROM_size = rom_size_bytes >> 14;
 	VROM_size = vrom_size_bytes >> 13;
+
+	mmPrgRomSize = (!head.ROM_size && !iNES2) ? rom_size_bytes : not_round_size;
+	if (!iNES2)
+		mmChrRomSize = head.VROM_size << 13;
+	else if ((head.Upper_ROM_VROM_size & 0xF0) != 0xF0)
+		mmChrRomSize = (head.VROM_size | ((head.Upper_ROM_VROM_size & 0xF0) << 4)) << 13;
+	else
+		mmChrRomSize = vrom_size_bytes;
+	if (mmPrgRomSize > rom_size_bytes) mmPrgRomSize = rom_size_bytes;
+	if (mmChrRomSize > vrom_size_bytes) mmChrRomSize = vrom_size_bytes;
 
 	ROM = (uint8*)FCEU_malloc(rom_size_bytes);
 	memset(ROM, 0xFF, rom_size_bytes);
@@ -1036,6 +1055,9 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 			break;
 		}
 	}
+
+	if (!strcmp(mappername, "Not Listed") && FCEUMM_MapperName(MapperNo))
+		mappername = FCEUMM_MapperName(MapperNo);
 
 	FCEU_printf(" Mapper #: %d\n", MapperNo);
 	FCEU_printf(" Mapper name: %s\n", mappername);
@@ -1254,5 +1276,61 @@ static int iNES_Init(int num) {
 		}
 		tmp++;
 	}
+	if (FCEUMM_HasMapper(num))
+		return iNES_InitFCEUMM(num);
 	return 1;
+}
+
+// Boards ported from FCEUmm expect FCEUmm's CHR-RAM defaults
+static int iNES_InitFCEUMM(int num) {
+	int chrRamSize = -1;
+	UNIFchrrama = NULL;
+	if (!VROM_size) {
+		if (iNESCart.ines2) {
+			CHRRAMSize = iNESCart.vram_size + iNESCart.battery_vram_size;
+			if (CHRRAMSize == 0) CHRRAMSize = chrRamSize = 8 * 8192;
+		} else {
+			switch (num) {
+			case 13:  CHRRAMSize = 16 * 1024; break;
+			case 6:
+			case 28:
+			case 29:
+			case 30:
+			case 45:
+			case 96:
+			case 513: CHRRAMSize = 32 * 1024; break;
+			case 176: CHRRAMSize = 128 * 1024; break;
+			case 268: CHRRAMSize = 256 * 1024; break;
+			default:  CHRRAMSize = 8 * 1024; break;
+			}
+			chrRamSize = CHRRAMSize;
+			iNESCart.vram_size = CHRRAMSize;
+		}
+		if (CHRRAMSize > 0) {
+			int mCHRRAMSize = (CHRRAMSize < 1024) ? 1024 : CHRRAMSize;
+			if ((UNIFchrrama = VROM = (uint8*)FCEU_dmalloc(mCHRRAMSize)) == NULL) return 2;
+			FCEU_MemoryRand(VROM, CHRRAMSize);
+			SetupCartCHRMapping(0, VROM, CHRRAMSize, 1);
+			AddExState(VROM, CHRRAMSize, 0, "CHRR");
+		}
+		else
+			VROM = NULL;
+	}
+	if (head.ROM_type & 8) {
+		if (ExtraNTARAM != NULL)
+			AddExState(ExtraNTARAM, 2048, 0, "EXNR");
+	}
+	FCEUMMLoadInfo li{};
+	li.prgRomSize = mmPrgRomSize;
+	li.chrRomSize = VROM_size ? mmChrRomSize : 0;
+	li.chrRamSize = chrRamSize;
+	li.mirror = iNESCart.mirror;
+	li.region = iNES2 ? (head.TV_system & 3) : 0;
+	li.miscRomSize = MiscROM ? MiscROM_size : 0;
+	li.miscRomNumber = head.misc_roms & 3;
+	li.totalFileSize = mmTotalFileSize;
+	li.prgCRC32 = CalcCRC32(0, ROM, mmPrgRomSize);
+	li.chrCRC32 = (VROM_size && VROM) ? CalcCRC32(0, VROM, mmChrRomSize) : 0;
+	FCEUMM_InitMapper(num, &iNESCart, li);
+	return 0;
 }

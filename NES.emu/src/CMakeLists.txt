@@ -3,7 +3,7 @@ target_sources(nesemu PRIVATE FILE_SET CXX_MODULES
 	FILES main/system.ccm main/io.ccm
 )
 
-file(GLOB boardSrcs "fceu/boards/*.cpp" "fceu/boards/*.c")
+file(GLOB boardSrcs "fceu/boards/*.cpp" "fceu/boards/*.c" "fceu/boards/mm/*.cpp")
 
 target_sources(nesemu PRIVATE
 	main/Main.cc

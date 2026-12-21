@@ -38,6 +38,7 @@ public:
 	VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLayer, bool customMenu = false);
 	void place() final;
 	void loadStockItems();
+	void updateCrtTuningItems();
 
 protected:
 	static constexpr size_t maxAspectRatioItems = 5;
@@ -54,12 +55,18 @@ protected:
 	MultiChoiceMenuItem contentRotation;
 	TextMenuItem placeVideo;
 	BoolMenuItem imgFilter;
-	TextMenuItem imgEffectItem[60];
+	TextMenuItem imgEffectItem[65];
 	MultiChoiceMenuItem imgEffect;
 	TextMenuItem overlayEffectItem[9];
 	MultiChoiceMenuItem overlayEffect;
 	TextMenuItem overlayEffectLevelItem[5];
 	MultiChoiceMenuItem overlayEffectLevel;
+	TextMenuItem crtGlowItem[6];
+	MultiChoiceMenuItem crtGlow;
+	TextMenuItem crtPatternItem[6];
+	MultiChoiceMenuItem crtPattern;
+	TextMenuItem crtCurvatureItem[6];
+	MultiChoiceMenuItem crtCurvature;
 	TextMenuItem imgEffectPixelFormatItem[3];
 	MultiChoiceMenuItem imgEffectPixelFormat;
 	StaticArrayList<TextMenuItem, 4> windowPixelFormatItem;
