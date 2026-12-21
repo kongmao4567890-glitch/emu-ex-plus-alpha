@@ -58,6 +58,13 @@ public:
 	ImageEffectId effectId() const { return userEffectId; }
 	void updateEffect(EmuSystem &, PixelFormat);
 	void setEffectFormat(PixelFormat);
+	// CRT TV effect adjustments, in percent: glow 0-200, scanline / dot
+	// pattern strength 0-100, curvature 0-200
+	static constexpr int maxCrtGlow = 200, maxCrtPattern = 100, maxCrtCurvature = 200;
+	void setCrtTuning(int glow, int pattern, int curvature);
+	int crtGlow() const { return crtGlow_; }
+	int crtPattern() const { return crtPattern_; }
+	int crtCurvature() const { return crtCurvature_; }
 	void setLinearFilter(bool on);
 	bool usingLinearFilter() const { return useLinearFilter; }
 	void onVideoFormatChanged(PixelFormat effectFmt);
@@ -121,6 +128,7 @@ private:
 	Rotation rotation{};
 	bool useLinearFilter{true};
 	int8_t cropX_{}, cropY_{};
+	uint8_t crtGlow_{100}, crtPattern_{100}, crtCurvature_{100};
 
 	Gfx::TextureSpan croppedTexture() const;
 	WSize effectiveCrop() const;

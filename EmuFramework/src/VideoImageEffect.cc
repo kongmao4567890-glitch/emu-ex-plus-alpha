@@ -609,6 +609,7 @@ void VideoImageEffect::compileEffect(Gfx::Renderer &r, Pass &p, EffectDesc desc,
 		{"targetPixels", &p.targetPixelsU},
 		{"origPixels", &p.origPixelsU},
 		{"frameCount", &p.frameCountU},
+		{"crtTuning", &p.tuningU},
 		{"ORIG", &origU},
 		{"FEEDBACK", &feedbackU},
 		{"IMAGE", &imageU},
@@ -663,6 +664,8 @@ void VideoImageEffect::updateProgramUniforms(Pass &p)
 		prog.uniform(p.srcPixelsU, (float)in.x, (float)in.y);
 	if(p.targetPixelsU != -1)
 		prog.uniform(p.targetPixelsU, (float)p.targetSize.x, (float)p.targetSize.y);
+	if(p.tuningU != -1)
+		prog.uniform(p.tuningU, tuning.glow, tuning.pattern, tuning.curvature);
 	if(p.origPixelsU != -1)
 		prog.uniform(p.origPixelsU, (float)inputImgSize.x, (float)inputImgSize.y);
 	for(int n = 0; n < maxPassInputs && n < passCount; n++)
@@ -760,6 +763,16 @@ void VideoImageEffect::draw(Gfx::RendererCommands &cmds, Gfx::TextureSpan src)
 		input = p.output();
 	}
 	frameCount++;
+}
+
+void VideoImageEffect::setTuning(Tuning t)
+{
+	tuning = t;
+	for(int i = 0; i < passCount; i++)
+	{
+		if(passes[i].prog && passes[i].tuningU != -1)
+			updateProgramUniforms(passes[i]);
+	}
 }
 
 void VideoImageEffect::setSampler(Gfx::TextureSamplerConfig samplerConf)

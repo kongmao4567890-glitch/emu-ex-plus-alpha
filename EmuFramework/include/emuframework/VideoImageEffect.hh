@@ -102,10 +102,31 @@ enum class ImageEffectId: uint8_t
 	CRT_TV_CURVED_FLAT = 66
 };
 
+// The effects that read the user's CRT adjustments (crtTuning)
+constexpr bool isCrtTvEffect(ImageEffectId id)
+{
+	return id >= ImageEffectId::CRT_TV && id <= ImageEffectId::CRT_TV_CURVED_FLAT;
+}
+
+constexpr bool isCurvedCrtTvEffect(ImageEffectId id)
+{
+	return id == ImageEffectId::CRT_TV_CURVED;
+}
+
 class VideoImageEffect
 {
 public:
 	using Id = ImageEffectId;
+
+	// User adjustments a shader can read as `uniform vec3 crtTuning`, each a
+	// multiplier where 1 is the effect as designed: glow, scanline / dot
+	// pattern strength, screen curvature. Shaders without it ignore it.
+	struct Tuning
+	{
+		float glow{1.f};
+		float pattern{1.f};
+		float curvature{1.f};
+	};
 	static constexpr int maxPasses = 5;
 
 	struct EffectDesc
@@ -162,6 +183,7 @@ public:
 	void setImageSize(Gfx::Renderer &r, WSize size, WSize displaySize, Gfx::TextureSamplerConfig);
 	void setFormat(Gfx::Renderer &r, PixelFormat, Gfx::ColorSpace, Gfx::TextureSamplerConfig);
 	void setSampler(Gfx::TextureSamplerConfig);
+	void setTuning(Tuning);
 	// Output of the last pass
 	Gfx::Texture &renderTarget();
 	void draw(Gfx::RendererCommands &, Gfx::TextureSpan src);
@@ -182,6 +204,7 @@ private:
 		int targetPixelsU{-1};
 		int origPixelsU{-1};
 		int frameCountU{-1};
+		int tuningU{-1};
 		int passPixelsU[maxPasses]{-1, -1, -1, -1, -1};
 		WSize scale{};
 		WSize inputSize{1, 1};
@@ -212,6 +235,7 @@ private:
 	PixelFormat format;
 	Gfx::ColorSpace colorSpace{Gfx::ColorSpace::LINEAR};
 	Gfx::TextureSamplerConfig outputSamplerConf{};
+	Tuning tuning{};
 	bool supersampled{};
 
 	bool followsDisplay() const;

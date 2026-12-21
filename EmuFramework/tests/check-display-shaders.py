@@ -47,6 +47,7 @@ use = bind(GL, 'glUseProgram', None, U)
 uniform_location = bind(GL, 'glGetUniformLocation', I, U, C.c_char_p)
 uniform1f = bind(GL, 'glUniform1f', None, I, F)
 uniform2f = bind(GL, 'glUniform2f', None, I, F, F)
+uniform3f = bind(GL, 'glUniform3f', None, I, F, F, F)
 uniform1i = bind(GL, 'glUniform1i', None, I, I)
 gen_buffers = bind(GL, 'glGenBuffers', None, I, C.POINTER(U))
 bind_buffer = bind(GL, 'glBindBuffer', None, U, U)
@@ -380,6 +381,10 @@ class Chain:
                 loc = uniform_location(prog, b'frameCount')
                 if loc >= 0:
                     uniform1f(loc, float(frame))
+                # VideoImageEffect::Tuning, as the app sets it (1 = as designed)
+                loc = uniform_location(prog, b'crtTuning')
+                if loc >= 0:
+                    uniform3f(loc, 1.0, 1.0, 1.0)
                 loc = uniform_location(prog, b'TEX')
                 if loc >= 0:
                     uniform1i(loc, 0)

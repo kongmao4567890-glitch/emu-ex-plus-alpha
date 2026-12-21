@@ -892,6 +892,36 @@ protected:
 					}), e);
 			});
 		}
+		if(isCrtTvEffect(layer.effectId()))
+		{
+			int glow = layer.crtGlow();
+			rowSlider(y, x, x2, "CRT 辉光强度", std::format("{}%", glow), glow / 200.f, 40, [this, postDraw](float f, bool)
+			{
+				auto &l = app().videoLayer;
+				l.setCrtTuning(std::lround(f * 200.f), l.crtPattern(), l.crtCurvature());
+				postDraw();
+				rebuild();
+			});
+			int pattern = layer.crtPattern();
+			rowSlider(y, x, x2, "CRT 扫描线 / 点阵强度", std::format("{}%", pattern), pattern / 100.f, 20, [this, postDraw](float f, bool)
+			{
+				auto &l = app().videoLayer;
+				l.setCrtTuning(l.crtGlow(), std::lround(f * 100.f), l.crtCurvature());
+				postDraw();
+				rebuild();
+			});
+			if(isCurvedCrtTvEffect(layer.effectId()))
+			{
+				int curve = layer.crtCurvature();
+				rowSlider(y, x, x2, "CRT 屏幕曲面程度", std::format("{}%", curve), curve / 200.f, 40, [this, postDraw](float f, bool)
+				{
+					auto &l = app().videoLayer;
+					l.setCrtTuning(l.crtGlow(), l.crtPattern(), std::lround(f * 200.f));
+					postDraw();
+					rebuild();
+				});
+			}
+		}
 		rowSwitch(y, x, x2, "图像插值", "开启后画面更平滑，关闭后像素更锐利", layer.usingLinearFilter(), [this, postDraw]
 		{
 			app().videoLayer.setLinearFilter(!app().videoLayer.usingLinearFilter());

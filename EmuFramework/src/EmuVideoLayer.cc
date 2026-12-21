@@ -251,9 +251,19 @@ void EmuVideoLayer::updateEffect(EmuSystem &sys, PixelFormat fmt)
 	else
 	{
 		userEffect = {renderer(), userEffectId, fmt, colorSpace(), samplerConfig(), video.size()};
+		userEffect.setTuning({crtGlow_ / 100.f, crtPattern_ / 100.f, crtCurvature_ / 100.f});
 		buildEffectChain();
 		video.setRenderPixelFormat(sys, video.renderPixelFormat(), Gfx::ColorSpace::LINEAR);
 	}
+}
+
+void EmuVideoLayer::setCrtTuning(int glow, int pattern, int curvature)
+{
+	crtGlow_ = std::clamp(glow, 0, maxCrtGlow);
+	crtPattern_ = std::clamp(pattern, 0, maxCrtPattern);
+	crtCurvature_ = std::clamp(curvature, 0, maxCrtCurvature);
+	if(isCrtTvEffect(userEffectId))
+		userEffect.setTuning({crtGlow_ / 100.f, crtPattern_ / 100.f, crtCurvature_ / 100.f});
 }
 
 void EmuVideoLayer::setLinearFilter(bool on)
@@ -454,6 +464,12 @@ bool EmuVideoLayer::readConfig(MapIO &io, unsigned key)
 				cropX_ = std::clamp(v & 0xFF, 0, maxCrop);
 				cropY_ = std::clamp((v >> 8) & 0xFF, 0, maxCrop);
 			});
+		case CFGKEY_VIDEO_CRT_TUNING: return readOptionValue<int32_t>(io, [&](auto v)
+			{
+				crtGlow_ = std::clamp(int(v & 0xFF), 0, maxCrtGlow);
+				crtPattern_ = std::clamp(int((v >> 8) & 0xFF), 0, maxCrtPattern);
+				crtCurvature_ = std::clamp(int((v >> 16) & 0xFF), 0, maxCrtCurvature);
+			});
 		case CFGKEY_OVERLAY_EFFECT_LEVEL: return readOptionValue<int8_t>(io, [&](auto i){if(i >= 0 && i <= 100) setOverlayIntensity(i / 100.f); });
 	}
 }
@@ -469,6 +485,8 @@ void EmuVideoLayer::writeConfig(FileIO &io) const
 	writeOptionValueIfNotDefault(io, CFGKEY_OVERLAY_EFFECT_LEVEL, int8_t(overlayIntensity() * 100.f), 75);
 	if(cropX_ || cropY_)
 		writeOptionValue(io, CFGKEY_VIDEO_CROP, int16_t(cropX_ | (cropY_ << 8)));
+	if(crtGlow_ != 100 || crtPattern_ != 100 || crtCurvature_ != 100)
+		writeOptionValue(io, CFGKEY_VIDEO_CRT_TUNING, int32_t(crtGlow_ | (crtPattern_ << 8) | (crtCurvature_ << 16)));
 }
 
 void EmuVideoLayer::setCrop(int x, int y)
