@@ -23,6 +23,8 @@
 #include "x6502struct.h"
 
 extern X6502 X;
+extern uint8 encryptOpcodes;
+extern uint8 encryptOpcodesConfig;
 
 
 //the opsize table is used to quickly grab the instruction sizes (in bytes)

@@ -513,6 +513,29 @@ void TriggerNMI2(void)
  _IRQlow|=FCEU_IQNMI2;
 }
 
+// OneBus (VT03) opcode scrambling used by some FCEUmm-ported boards (submappers 10-14).
+uint8 encryptOpcodes = 0;
+uint8 encryptOpcodesConfig = 0;
+
+static inline uint8 DecryptOpcode(uint8 b1) {
+	switch (encryptOpcodes) {
+	case 10:
+		return (b1 & ~0x36) | ((b1 >> 1) & 0x12) | ((b1 << 1) & 0x24);
+	case 11:
+		if (encryptOpcodesConfig & 0x02)
+			b1 = (b1 & ~0x30) | ((b1 >> 1) & 0x10) | ((b1 << 1) & 0x20);
+		if (encryptOpcodesConfig & 0x40)
+			b1 = (b1 & ~0xC6) | ((b1 >> 1) & 0x42) | ((b1 << 1) & 0x84);
+		return b1;
+	case 12:
+		return (b1 & ~0xC6) | ((b1 >> 1) & 0x42) | ((b1 << 1) & 0x84);
+	case 14:
+		return (b1 & ~0xC0) | ((b1 >> 1) & 0x40) | ((b1 << 1) & 0x80);
+	default:
+		return b1;
+	}
+}
+
 void X6502_Reset(void)
 {
  _IRQlow=FCEU_IQRESET;
@@ -629,6 +652,8 @@ extern int test; test++;
 
    _PI=_P;
    b1=RdMem(_PC);
+   if (encryptOpcodes)
+    b1 = DecryptOpcode(b1);
 
    ADDCYC(CycTable[b1]);
 

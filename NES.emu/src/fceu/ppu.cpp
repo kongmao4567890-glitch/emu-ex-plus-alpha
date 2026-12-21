@@ -36,6 +36,7 @@
 #include "input.h"
 #include "driver.h"
 #include "debug.h"
+#include "boards/rainbow.h"
 		 
 #include <cstring>
 #include <cstdio>
@@ -1060,6 +1061,25 @@ void FCEUI_GetRenderPlanes(bool& sprites, bool& bg) {
 	bg = renderbg;
 }
 
+
+// Rainbow (mapper 682) 512-byte CHR banks and extended sprites
+static inline uint8 *RainbowCHR512(uint32 vadr) {
+	uint32 a = (uint32)RainbowPPU.chrBanks[(vadr >> 9) & 15] * 0x200 + (vadr & 0x1FF);
+	return RainbowPPU.chrData + (a & RainbowPPU.chrMask);
+}
+
+static inline uint8 *RainbowSpriteCHR(uint32 vadr, int sprIndex, bool tall) {
+	if (RainbowPPU.spriteExtMode) {
+		uint32 a;
+		if (tall)
+			a = ((uint32)RainbowPPU.spriteExtBank << 21) | ((uint32)RainbowPPU.spriteExtData[sprIndex] << 13) | (vadr & 0x1FFF);
+		else
+			a = ((uint32)RainbowPPU.spriteExtBank << 20) | ((uint32)RainbowPPU.spriteExtData[sprIndex] << 12) | (vadr & 0xFFF);
+		return RainbowPPU.chrData + (a & RainbowPPU.chrMask);
+	}
+	return RainbowCHR512(vadr);
+}
+
 static void CheckSpriteHit(int p);
 
 static void EndRL(void) {
@@ -1162,6 +1182,13 @@ static void RefreshLine(int lastpixel) {
 	//This high-level graphics MMC5 emulation code was written for MMC5 carts in "CL" mode.
 	//It's probably not totally correct for carts in "SL" mode.
 
+	if (RainbowPPU.active) {
+		#define PPUT_RAINBOW
+		for (X1 = firsttile; X1 < lasttile; X1++) {
+			#include "pputile.inc"
+		}
+		#undef PPUT_RAINBOW
+	} else
 #define PPUT_MMC5
 	if (MMC5Hack && geniestage != 1) {
 		if (MMC5HackCHRMode == 0 && (MMC5HackSPMode & 0x80)) {
@@ -1465,7 +1492,9 @@ static void FetchSpriteData(void) {
 					}
 
 					/* Fix this geniestage hack */
-					if (MMC5Hack && geniestage != 1)
+					if (RainbowPPU.active && (RainbowPPU.spriteExtMode || RainbowPPU.chr512))
+						C = RainbowSpriteCHR(vadr, 63 - n, Sprite16);
+					else if (MMC5Hack && geniestage != 1)
 						C = MMC5SPRVRAMADR(vadr);
 					else
 						C = VRAMADR(vadr);
