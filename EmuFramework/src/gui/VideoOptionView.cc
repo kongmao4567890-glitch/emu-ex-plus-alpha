@@ -276,6 +276,8 @@ VideoOptionView::VideoOptionView(ViewAttachParams attach, EmuVideoLayer &videoLa
 		{"CRT 电视（圆点荧光）", attach, {.id = ImageEffectId::CRT_TV}},
 		{"CRT 电视（柔和明亮）", attach, {.id = ImageEffectId::CRT_TV_SOFT}},
 		{"CRT 电视（锐利点阵）", attach, {.id = ImageEffectId::CRT_TV_SHARP}},
+		{"CRT 电视（曲面辉光 / 扫描线）", attach, {.id = ImageEffectId::CRT_TV_CURVED}},
+		{"CRT 电视（平面辉光 / 扫描线）", attach, {.id = ImageEffectId::CRT_TV_CURVED_FLAT}},
 		{"CRT 扫描线（轻量）", attach, {.id = ImageEffectId::CRT_SCANLINES}},
 		{"CRT Lottes（曲面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES}},
 		{"CRT Lottes（平面 / 辉光）", attach, {.id = ImageEffectId::CRT_LOTTES_FLAT_BLOOM}},

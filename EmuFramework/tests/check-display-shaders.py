@@ -93,6 +93,8 @@ D = 'display'
 NTSC = lambda q: [p('ntsc-adaptive-p0-f.txt', '#define NTSC_QUALITY %s\n' % q, (4, 1), linear=True),
                   p('ntsc-adaptive-p1-f.txt', '#define NTSC_QUALITY %s\n' % q, D)]
 NEWPIXIE = [p('newpixie-accum-f.txt', feedback=True), p('newpixie-blur-f.txt', '', D, linear=True)]
+CRT_GLOW = [p('crt-glow-blur-f.txt', '#define BLUR_HORIZONTAL\n', linear=True),
+            p('crt-glow-blur-f.txt', '#define BLUR_VERTICAL\n', linear=True)]
 BICUBIC = lambda b, c: [p('bicubic-f.txt', '#define BICUBIC_B %s\n#define BICUBIC_C %s\n' % (b, c), D)]
 
 # Mirrors the effect descriptors in VideoImageEffect.cc
@@ -153,6 +155,8 @@ FILTERS = [
     ('crt-tv', [p('crt-tv-f.txt', '', D)]),
     ('crt-tv soft', [p('crt-tv-f.txt', '#define CRT_TV_SOFT\n', D)]),
     ('crt-tv sharp', [p('crt-tv-f.txt', '#define CRT_TV_SHARP\n', D)]),
+    ('crt-tv curved', CRT_GLOW + [p('crt-curved-f.txt', '', D)]),
+    ('crt-tv curved flat', CRT_GLOW + [p('crt-curved-f.txt', '#define CRT_CURVED_FLAT\n', D)]),
 ]
 # Frames to run: feedback and frame-counter effects are checked past their first frame
 FRAMES = 3

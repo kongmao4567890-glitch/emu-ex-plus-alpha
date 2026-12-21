@@ -97,7 +97,9 @@ enum class ImageEffectId: uint8_t
 	NTSC_RF = 61,
 	CRT_TV = 62,
 	CRT_TV_SOFT = 63,
-	CRT_TV_SHARP = 64
+	CRT_TV_SHARP = 64,
+	CRT_TV_CURVED = 65,
+	CRT_TV_CURVED_FLAT = 66
 };
 
 class VideoImageEffect

@@ -142,6 +142,28 @@ constexpr VideoImageEffect::EffectDesc crtTvSharpDesc{"filter-v.txt", "crt-tv-f.
 
 // Multi-pass effects
 
+// CRT TV curved glow: a wide bright-weighted blur at the source's own
+// resolution (horizontal, then vertical) for the halo, then the scanlines,
+// curvature and vignette at display resolution, reading the sharp frame as
+// ORIG and the halo as TEX.
+constexpr VideoImageEffect::EffectDesc crtGlowBlurPasses[]
+{
+	{"filter-v.txt", "crt-glow-blur-f.txt", {1, 1}, false, "#define BLUR_HORIZONTAL\n", false, true},
+	{"filter-v.txt", "crt-glow-blur-f.txt", {1, 1}, false, "#define BLUR_VERTICAL\n", false, true},
+};
+constexpr VideoImageEffect::EffectDesc crtTvCurvedPasses[]
+{
+	crtGlowBlurPasses[0],
+	crtGlowBlurPasses[1],
+	{"filter-v.txt", "crt-curved-f.txt", {3, 3}, false, {}, true},
+};
+constexpr VideoImageEffect::EffectDesc crtTvCurvedFlatPasses[]
+{
+	crtGlowBlurPasses[0],
+	crtGlowBlurPasses[1],
+	{"filter-v.txt", "crt-curved-f.txt", {3, 3}, false, "#define CRT_CURVED_FLAT\n", true},
+};
+
 // CRT NewPixie: phosphor persistence (each frame keeps a fading copy of the
 // last), a blurred copy for the ghosting, then the CRT itself.
 constexpr VideoImageEffect::EffectDesc newPixiePasses[]
@@ -247,6 +269,8 @@ static constexpr const char *effectName(ImageEffectId id)
 		case ImageEffectId::CRT_TV: return "CRT TV";
 		case ImageEffectId::CRT_TV_SOFT: return "CRT TV Soft";
 		case ImageEffectId::CRT_TV_SHARP: return "CRT TV Sharp";
+		case ImageEffectId::CRT_TV_CURVED: return "CRT TV Curved Glow";
+		case ImageEffectId::CRT_TV_CURVED_FLAT: return "CRT TV Flat Glow";
 	}
 	return nullptr;
 }
@@ -325,6 +349,8 @@ static constexpr VideoImageEffect::ChainDesc effectDesc(ImageEffectId id)
 		case ImageEffectId::CRT_TV: return single(crtTvDesc);
 		case ImageEffectId::CRT_TV_SOFT: return single(crtTvSoftDesc);
 		case ImageEffectId::CRT_TV_SHARP: return single(crtTvSharpDesc);
+		case ImageEffectId::CRT_TV_CURVED: return {crtTvCurvedPasses};
+		case ImageEffectId::CRT_TV_CURVED_FLAT: return {crtTvCurvedFlatPasses};
 	}
 	return {};
 }
