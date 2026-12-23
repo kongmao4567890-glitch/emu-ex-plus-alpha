@@ -46,9 +46,9 @@ std::string NetplaySettings::serialize() const
 		std::ranges::replace(s, '\r', ' ');
 		return s;
 	};
-	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\n",
+	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
-		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync));
+		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -80,6 +80,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "vvol") voiceVolume = num(v, 0, 300, 100);
 		else if(k == "mvol") micVolume = num(v, 0, 400, 100);
 		else if(k == "resync") autoResync = num(v, 0, 1, 1);
+		else if(k == "upnp") portMapping = num(v, 0, 1, 1);
 	}
 }
 
@@ -167,6 +168,7 @@ struct NetplayManager::Impl
 	bool lastTalking{};
 	bool micMuted{};
 	unsigned ticks{};
+	Netplay::PortMapStatus::State lastPortMap{};
 };
 
 NetplayManager::NetplayManager(EmuApp &app):
@@ -251,6 +253,7 @@ static void prepareCore(NetplayManager &mgr, Netplay::Core &c, EmuApp &app)
 	c.config.maxPlayers = std::clamp(AppMeta::maxPlayers, 2, Netplay::maxSlots);
 	c.config.inputDelay = mgr.settings.inputDelay;
 	c.config.autoResync = mgr.settings.autoResync;
+	c.config.portMapping = mgr.settings.portMapping;
 	double hz = app.system().hasContent() ? app.system().frameRate().hz() : 60.;
 	c.config.frameMs = 1000. / std::clamp(hz, 30., 120.);
 }
@@ -336,8 +339,7 @@ std::string NetplayManager::invitationText() const
 	std::string game = app.system().hasContent() ? app.system().contentDisplayName() : std::string{};
 	if(!c.roomCode().empty())
 		return Netplay::makeInvitation(ApplicationMeta::name, nickname(), game, {}, c.relayAddress(), c.roomCode());
-	auto addrs = Netplay::joinAddressList(networkAddresses(), roomPort());
-	return Netplay::makeInvitation(ApplicationMeta::name, nickname(), game, addrs, {}, {});
+	return Netplay::makeInvitation(ApplicationMeta::name, nickname(), game, roomAddresses(), {}, {});
 }
 
 void NetplayManager::shareInvitation()
@@ -441,6 +443,19 @@ std::string NetplayManager::networkAddresses() const
 uint16_t NetplayManager::roomPort() const
 {
 	return impl->core.port() ? impl->core.port() : settings.port;
+}
+
+std::vector<Netplay::JoinAddress> NetplayManager::roomAddresses() const
+{
+	auto list = Netplay::joinAddressList(networkAddresses(), roomPort());
+	auto pm = impl->core.portMapStatus();
+	if(pm.state == Netplay::PortMapStatus::State::mapped && !pm.externalIp.empty())
+	{
+		auto text = pm.externalPort == Netplay::defaultPort ? pm.externalIp : std::format("{}:{}", pm.externalIp, pm.externalPort);
+		if(std::ranges::none_of(list, [&](auto &a){ return a.text == text; }))
+			list.push_back({.kind = Netplay::AddressKind::internet4, .text = text, .iface = "upnp"});
+	}
+	return list;
 }
 
 std::string NetplayManager::statusText() const
@@ -689,6 +704,11 @@ void NetplayManager::tick()
 	{
 		impl->micPermissionAsked = false;
 		applyVoiceSettings();
+	}
+	if(auto pm = c.portMapStatus(); pm.state != impl->lastPortMap)
+	{
+		impl->lastPortMap = pm.state;
+		log.info("router port forward: state:{} {}:{} {}", int(pm.state), pm.externalIp, pm.externalPort, pm.detail);
 	}
 	if(++impl->ticks % 5 == 0)
 	{

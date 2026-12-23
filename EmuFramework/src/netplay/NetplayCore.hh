@@ -43,6 +43,7 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#include "PortMap.hh"
 
 struct sockaddr_storage;
 
@@ -147,6 +148,9 @@ public:
 		int inputDelay{}; // frames, 0 = from the measured ping
 		double frameMs{1000. / 60.};
 		bool autoResync{true};
+		// host: ask the home router to forward the port (UPnP)
+		bool portMapping{true};
+		std::string portMapSearchAddr{PortMapper::defaultSearchAddr};
 	};
 
 	using WakeDelegate = std::function<void()>;
@@ -205,6 +209,7 @@ public:
 	// player names lockstep is waiting on, empty if none
 	std::string waitingFor(std::chrono::milliseconds minWait) const;
 	bool autoResyncDisabled() const;
+	PortMapStatus portMapStatus() const;
 	// for the log: how play is going
 	struct Stats
 	{
@@ -321,6 +326,7 @@ private:
 	uint32_t emuEpoch{};
 	std::array<std::vector<InputEvent>, maxSlots> held;
 	std::vector<uint8_t> hashBuf; // stateHash()
+	std::unique_ptr<PortMapper> portMapper;
 
 	// main thread input, under inputMutex
 	std::mutex inputMutex;

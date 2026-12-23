@@ -40,6 +40,7 @@ namespace Netplay
 {
 class Core;
 struct Invitation;
+struct JoinAddress;
 }
 
 struct NetplaySettings
@@ -54,6 +55,7 @@ struct NetplaySettings
 	bool pushToTalk{}; // off: talk whenever there's a voice
 	uint8_t voiceVolume{100}, micVolume{100}; // percent
 	bool autoResync{true};
+	bool portMapping{true}; // ask the home router to open the room's port (UPnP)
 
 	std::string serialize() const;
 	void parse(std::string_view);
@@ -98,6 +100,8 @@ public:
 	// see Netplay::joinAddressList()) and the room's port
 	std::string networkAddresses() const;
 	uint16_t roomPort() const;
+	// the room's addresses by kind, the router's forward included
+	std::vector<Netplay::JoinAddress> roomAddresses() const;
 	void sendChat(std::string_view);
 	void addSystemLine(std::string text);
 	// voice

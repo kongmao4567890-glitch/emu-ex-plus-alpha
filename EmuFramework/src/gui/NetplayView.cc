@@ -122,7 +122,8 @@ static constexpr std::string_view helpText =
 	"手机流量一般有公网 IPv6，邀请里的「不同网络」地址就是它，双方都要有 IPv6。房主页面没有「互联网地址 IPv6」一栏时，说明当前网络没有 IPv6，"
 	"可以换用流量，或者用中转服务器：在一台有公网地址的电脑或服务器上运行本项目 tools/netplay-relay/relay.py（只需 Python 3），"
 	"房主在「更多联机方式」里填中转服务器地址，点「通过中转服务器创建房间」，再照常邀请好友（服务器地址和房间号都在邀请里，好友不用另外填）。\n"
-	"也可以让房主的路由器做端口转发（TCP 55435），把公网 IP 发给好友。\n"
+	"房主在家里 WiFi 下时，模拟器会自动请求路由器打开端口（UPnP，大多数路由器默认支持），成功后房主页面会出现「互联网地址 IPv4」，"
+	"邀请里也会带上，不同网络的好友直接就能连。宽带没有公网 IPv4（运营商内网）时这招无效，页面会提示。\n"
 	"地址在重新联网后会变，每次开房请重新发邀请。\n""\n"
 	"【对战】房主是 1P，加入的人依次是 2P、3P…，超过游戏支持的人数时为观战。"
 	"双方的游戏画面完全同步：任何一方按键都会在同一帧生效，网络慢时会稍微等一下对方。"
@@ -586,6 +587,16 @@ public:
 				refresh();
 			}
 		},
+		portMapping
+		{
+			"自动打开路由器端口（UPnP）", attach, app().netplay.settings.portMapping,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.portMapping = item.flipBoolValue(*this);
+				if(app().netplay.isActive())
+					app().postMessage(3, false, "下次创建房间时生效");
+			}
+		},
 		autoResync
 		{
 			"不同步时自动纠正", attach, app().netplay.settings.autoResync,
@@ -641,7 +652,7 @@ private:
 	DualTextMenuItem talkMode, voiceVolume, micVolume;
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem inputDelay;
-	BoolMenuItem autoResync;
+	BoolMenuItem portMapping, autoResync;
 	TextMenuItem help;
 	std::vector<MenuItem*> items;
 
@@ -719,7 +730,7 @@ private:
 			}
 			else
 			{
-				joinAddrs = Netplay::joinAddressList(np.networkAddresses(), np.roomPort());
+				joinAddrs = np.roomAddresses();
 				bool hasInternet = false;
 				std::optional<Netplay::AddressKind> lastKind;
 				for(size_t i = 0; i < joinAddrs.size(); i++)
@@ -743,11 +754,27 @@ private:
 					}
 					if(a.kind == Netplay::AddressKind::internet6 || a.kind == Netplay::AddressKind::internet4)
 						hasInternet = true;
-					auto where = a.hotspot ? "  热点" : a.cellular ? "  流量" : "";
+					auto where = a.hotspot ? "  热点" : a.cellular ? "  流量" : a.iface == "upnp" ? "  路由器已开端口" : "";
 					addrRows.push_back({std::format("{}{}", a.text, where), int(i)});
 				}
-				if(!hasInternet)
-					addrRows.push_back({"当前网络没有 IPv6，不在同一网络的人请用中转服务器", -2});
+				// the router's port forward, and what's left when nothing reaches this device from outside
+				using PM = Netplay::PortMapStatus::State;
+				auto pm = c.portMapStatus().state;
+				std::string_view note;
+				if(pm == PM::working)
+					note = "正在请求路由器打开端口…";
+				else if(pm == PM::noPublicIp)
+					note = hasInternet ? "宽带没有公网 IPv4（运营商内网），路由器开端口无效" :
+						"宽带没有公网 IPv4、也没有 IPv6，不在同一网络的人请用中转服务器";
+				else if(!hasInternet)
+					note = pm == PM::noRouter ? "没有 IPv6，路由器也没开 UPnP，不在同一网络的人请用中转服务器" :
+						pm == PM::failed ? "没有 IPv6，路由器拒绝打开端口，不在同一网络的人请用中转服务器" :
+						"当前网络没有 IPv6，不在同一网络的人请用中转服务器";
+				for(auto &line : wrapText(note, 34))
+				{
+					if(!line.empty())
+						addrRows.push_back({line, -2});
+				}
 			}
 		}
 		auto peers = active ? c.peers() : std::vector<Netplay::PeerInfo>{};
@@ -845,6 +872,7 @@ private:
 		}
 		items.push_back(&advancedHeading);
 		items.push_back(&inputDelay);
+		items.push_back(&portMapping);
 		items.push_back(&autoResync);
 		items.push_back(&help);
 		if(active)

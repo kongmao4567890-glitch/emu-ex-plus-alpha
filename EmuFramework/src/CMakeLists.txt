@@ -26,6 +26,7 @@ target_sources(
 	KeyConfig.cc
 	Netplay.cc
 	netplay/NetplayCore.cc
+	netplay/PortMap.cc
 	netplay/Voice.cc
 	OutputTimingManager.cc
 	RecentContent.cc

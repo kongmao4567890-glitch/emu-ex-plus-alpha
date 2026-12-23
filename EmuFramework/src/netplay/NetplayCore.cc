@@ -826,6 +826,18 @@ bool Core::startHost(uint16_t port, std::string &err)
 	}
 	running = true;
 	netThread = std::thread{[this]{ netLoop(); }};
+	// friends on other networks: have the home router forward the port
+	if(config.portMapping)
+	{
+		portMapper = std::make_unique<PortMapper>(port, config.portMapSearchAddr, [this]
+		{
+			{
+				std::scoped_lock l{m};
+				post(EventType::status);
+			}
+			wake();
+		});
+	}
 	return true;
 }
 
@@ -915,6 +927,8 @@ bool Core::startClientRelay(const std::string &relayAddr, const std::string &cod
 
 void Core::stop()
 {
+	// first, its updates take the lock and use the wake pipe
+	portMapper.reset();
 	if(netThread.joinable())
 	{
 		running = false;
@@ -1041,6 +1055,12 @@ int Core::localSlot() const { std::scoped_lock l{m}; return localSlot_; }
 int Core::inputDelay() const { std::scoped_lock l{m}; return delay_; }
 bool Core::forceReady() const { std::scoped_lock l{m}; return forceReady_; }
 bool Core::autoResyncDisabled() const { std::scoped_lock l{m}; return autoResyncOff || !hashChecks; }
+
+PortMapStatus Core::portMapStatus() const
+{
+	std::scoped_lock l{m};
+	return portMapper ? portMapper->status() : PortMapStatus{};
+}
 
 Core::Stats Core::stats() const
 {

@@ -17,6 +17,9 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <poll.h>
+#include <mutex>
+#include <atomic>
 #include <sys/wait.h>
 
 using namespace EmuEx::Netplay;
@@ -114,6 +117,7 @@ struct Node
 		core.config.nickname = name;
 		core.config.app = "TEST.emu";
 		core.config.maxPlayers = 4;
+		core.config.portMapping = false; // testPortMapping() turns it on with its own router
 		core.onWake = [this]
 		{
 			auto evs = core.takeEvents();
@@ -567,12 +571,226 @@ static void testFallback()
 	close(bh);
 }
 
+// a home router that speaks just enough UPnP
+struct FakeRouter
+{
+	int udpFd{-1}, httpFd{-1};
+	uint16_t udpPort{}, httpPort{};
+	std::string externalIp{"203.0.113.7"};
+	bool permanentOnly{};
+	std::atomic_int adds{}, deletes{};
+	std::mutex mtx;
+	std::string lastAdd;
+	std::atomic_bool run{true};
+	std::thread th;
+
+	FakeRouter()
+	{
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		socklen_t len = sizeof(a);
+		udpFd = socket(AF_INET, SOCK_DGRAM, 0);
+		bind(udpFd, (sockaddr*)&a, sizeof(a));
+		getsockname(udpFd, (sockaddr*)&a, &len);
+		udpPort = ntohs(a.sin_port);
+		a.sin_port = 0;
+		httpFd = socket(AF_INET, SOCK_STREAM, 0);
+		bind(httpFd, (sockaddr*)&a, sizeof(a));
+		listen(httpFd, 8);
+		getsockname(httpFd, (sockaddr*)&a, &len);
+		httpPort = ntohs(a.sin_port);
+		th = std::thread{[this]{ loop(); }};
+	}
+
+	~FakeRouter()
+	{
+		run = false;
+		th.join();
+		close(udpFd);
+		close(httpFd);
+	}
+
+	void loop()
+	{
+		while(run)
+		{
+			pollfd p[2]{{udpFd, POLLIN, 0}, {httpFd, POLLIN, 0}};
+			if(poll(p, 2, 50) <= 0)
+				continue;
+			if(p[0].revents & POLLIN)
+			{
+				char buf[1024];
+				sockaddr_in from{};
+				socklen_t len = sizeof(from);
+				auto n = recvfrom(udpFd, buf, sizeof(buf), 0, (sockaddr*)&from, &len);
+				if(n > 0 && std::string_view{buf, size_t(n)}.starts_with("M-SEARCH"))
+				{
+					auto resp = std::format("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+						"Location: http://127.0.0.1:{}/rootDesc.xml\r\n\r\n", httpPort);
+					sendto(udpFd, resp.data(), resp.size(), 0, (sockaddr*)&from, len);
+				}
+			}
+			if(p[1].revents & POLLIN)
+			{
+				int c = accept(httpFd, nullptr, nullptr);
+				if(c >= 0)
+				{
+					serve(c);
+					close(c);
+				}
+			}
+		}
+	}
+
+	void serve(int c)
+	{
+		std::string req;
+		char buf[4096];
+		while(true)
+		{
+			auto n = recv(c, buf, sizeof(buf), 0);
+			if(n <= 0)
+				break;
+			req.append(buf, n);
+			auto he = req.find("\r\n\r\n");
+			if(he == std::string::npos)
+				continue;
+			auto cl = req.find("Content-Length: ");
+			size_t want = cl == std::string::npos ? 0 : std::atoi(req.c_str() + cl + 16);
+			if(req.size() >= he + 4 + want)
+				break;
+		}
+		auto reply = [&](int code, std::string body, bool chunked = false)
+		{
+			std::string head = std::format("HTTP/1.1 {} {}\r\nContent-Type: text/xml\r\nConnection: close\r\n", code, code == 200 ? "OK" : "Internal Server Error");
+			std::string out;
+			if(chunked)
+			{
+				head += "Transfer-Encoding: chunked\r\n\r\n";
+				for(size_t i = 0; i < body.size(); i += 100)
+				{
+					auto part = body.substr(i, 100);
+					out += std::format("{:x}\r\n{}\r\n", part.size(), part);
+				}
+				out += "0\r\n\r\n";
+			}
+			else
+			{
+				head += std::format("Content-Length: {}\r\n\r\n", body.size());
+				out = body;
+			}
+			auto all = head + out;
+			send(c, all.data(), all.size(), MSG_NOSIGNAL);
+		};
+		auto soapOk = [](std::string_view action, std::string_view inner)
+		{
+			return std::format("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body>"
+				"<u:{}Response xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\">{}</u:{}Response></s:Body></s:Envelope>", action, inner, action);
+		};
+		if(req.starts_with("GET /rootDesc.xml"))
+		{
+			reply(200, "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device>"
+				"<deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><deviceList><device>"
+				"<deviceType>urn:schemas-upnp-org:device:WANDevice:1</deviceType><serviceList><service>"
+				"<serviceType>urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1</serviceType><controlURL>/ctl/CmnIfCfg</controlURL>"
+				"</service></serviceList><deviceList><device><deviceType>urn:schemas-upnp-org:device:WANConnectionDevice:1</deviceType>"
+				"<serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>"
+				"<serviceId>urn:upnp-org:serviceId:WANIPConn1</serviceId><controlURL>/ctl/IPConn</controlURL></service></serviceList>"
+				"</device></deviceList></device></deviceList></device></root>", true);
+		}
+		else if(req.find("#AddPortMapping") != std::string::npos)
+		{
+			{
+				std::scoped_lock l{mtx};
+				lastAdd = req;
+			}
+			if(permanentOnly && req.find("<NewLeaseDuration>0<") == std::string::npos)
+			{
+				reply(500, "<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>725</errorCode>"
+					"<errorDescription>OnlyPermanentLeasesSupported</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>");
+				return;
+			}
+			adds++;
+			reply(200, soapOk("AddPortMapping", ""));
+		}
+		else if(req.find("#GetExternalIPAddress") != std::string::npos)
+		{
+			reply(200, soapOk("GetExternalIPAddress", std::format("<NewExternalIPAddress>{}</NewExternalIPAddress>", externalIp)));
+		}
+		else if(req.find("#DeletePortMapping") != std::string::npos)
+		{
+			deletes++;
+			reply(200, soapOk("DeletePortMapping", ""));
+		}
+		else
+		{
+			reply(404, "");
+		}
+	}
+};
+
+static void testPortMapping()
+{
+	std::printf("== router port forwarding (UPnP)\n");
+	uint16_t port = 50100 + getpid() % 200;
+	{
+		FakeRouter router;
+		router.permanentOnly = true;
+		Node host{"开房的人", 61};
+		host.core.config.portMapping = true;
+		host.core.config.portMapSearchAddr = std::format("127.0.0.1:{}", router.udpPort);
+		std::string err;
+		CHECK(host.core.startHost(port, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return host.core.portMapStatus().state == PortMapStatus::State::mapped; }, 6s),
+			"not mapped, state %d", int(host.core.portMapStatus().state));
+		auto st = host.core.portMapStatus();
+		std::printf("   forwarded %s:%u\n", st.externalIp.c_str(), st.externalPort);
+		CHECK(st.externalIp == "203.0.113.7" && st.externalPort == port, "external %s:%u", st.externalIp.c_str(), st.externalPort);
+		{
+			std::scoped_lock l{router.mtx};
+			CHECK(router.lastAdd.find(std::format("<NewInternalPort>{}<", port)) != std::string::npos &&
+				router.lastAdd.find("<NewInternalClient>127.0.0.1<") != std::string::npos &&
+				router.lastAdd.find("<NewLeaseDuration>0<") != std::string::npos, "AddPortMapping request");
+		}
+		host.core.stop();
+		CHECK(router.deletes == 1, "forward not removed on close: %d", router.deletes.load());
+	}
+	{
+		// the router itself behind the provider's NAT
+		FakeRouter router;
+		router.externalIp = "100.64.3.4";
+		Node host{"内网宽带", 62};
+		host.core.config.portMapping = true;
+		host.core.config.portMapSearchAddr = std::format("127.0.0.1:{}", router.udpPort);
+		std::string err;
+		CHECK(host.core.startHost(port + 1, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return host.core.portMapStatus().state == PortMapStatus::State::noPublicIp; }, 6s),
+			"CGNAT not noticed, state %d", int(host.core.portMapStatus().state));
+		CHECK(waitFor([&]{ return router.deletes == 1; }, 2s), "useless forward left on the router");
+	}
+	{
+		// nobody answers
+		Node host{"没有路由器", 63};
+		host.core.config.portMapping = true;
+		host.core.config.portMapSearchAddr = "127.0.0.1:9";
+		std::string err;
+		CHECK(host.core.startHost(port + 2, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return host.core.portMapStatus().state == PortMapStatus::State::noRouter; }, 6s),
+			"no router not noticed, state %d", int(host.core.portMapStatus().state));
+		auto t0 = Clock::now();
+		host.core.stop();
+		CHECK(Clock::now() - t0 < 1s, "closing took long");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
 	testAddresses();
 	testRejects();
 	testFallback();
+	testPortMapping();
 	testDiscovery();
 	testDirect();
 	testUnstableState();
