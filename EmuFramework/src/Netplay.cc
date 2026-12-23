@@ -105,7 +105,6 @@ public:
 		try
 		{
 			app.system().readState(app, buff);
-			app.autosaveManager.resetTimer();
 			return true;
 		}
 		catch(std::exception &e)
