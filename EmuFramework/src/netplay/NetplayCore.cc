@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <optional>
@@ -1039,6 +1041,13 @@ int Core::localSlot() const { std::scoped_lock l{m}; return localSlot_; }
 int Core::inputDelay() const { std::scoped_lock l{m}; return delay_; }
 bool Core::forceReady() const { std::scoped_lock l{m}; return forceReady_; }
 bool Core::autoResyncDisabled() const { std::scoped_lock l{m}; return autoResyncOff || !hashChecks; }
+
+Core::Stats Core::stats() const
+{
+	std::scoped_lock l{m};
+	return {.frame = frame, .epoch = epoch, .hashMatches = hashMatches, .hashMismatches = hashMismatches,
+		.syncs = syncCount, .delay = delay_, .synced = synced};
+}
 
 std::vector<PeerInfo> Core::peers() const
 {
@@ -2540,7 +2549,14 @@ void Core::compareHashes()
 		if(mine != myHashes.end())
 		{
 			if(mine->second != it->second)
+			{
+				hashMismatches++;
 				onDesync();
+			}
+			else
+			{
+				hashMatches++;
+			}
 			it = peerHashes.erase(it);
 		}
 		else if(!myHashes.empty() && f + uint32_t(hashInterval) * 8 < myHashes.rbegin()->first)
@@ -2654,6 +2670,7 @@ void Core::broadcastState(EmuHooks &hooks)
 		}
 		wasSynced = synced;
 		epoch++;
+		syncCount++;
 		newEpoch = epoch;
 		delay_ = computeDelay();
 		delayFrames = delay_;
@@ -2765,6 +2782,7 @@ void Core::applySync(EmuHooks &hooks, SyncData &sd)
 		if(epoch != sd.epoch)
 			return; // a newer one is on its way
 		synced = true;
+		syncCount++;
 		slot = localSlot_;
 		if(auto c = hostConn())
 		{
@@ -2909,6 +2927,16 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 		if(hashDue && frame % uint32_t(hashInterval) == 0)
 		{
 			auto h = stateHash(hooks);
+			// debugging desyncs: EMUEX_NETPLAY_DUMP=<dir> keeps every compared state
+			if(static const char *dumpDir = std::getenv("EMUEX_NETPLAY_DUMP"); dumpDir)
+			{
+				auto path = std::format("{}/{}-{}-{}.state", dumpDir, role_ == Role::host ? "host" : "client", emuEpoch, frame);
+				if(auto f = std::fopen(path.c_str(), "wb"))
+				{
+					std::fwrite(hashBuf.data(), 1, hooks.stateSize(), f);
+					std::fclose(f);
+				}
+			}
 			std::scoped_lock l{m};
 			if(epoch != emuEpoch)
 				return;

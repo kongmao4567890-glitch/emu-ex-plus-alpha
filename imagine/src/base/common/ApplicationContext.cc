@@ -418,7 +418,8 @@ FS::PathString ApplicationContext::shareDirectory() const { return FS::pathStrin
 		{
 			continue;
 		}
-		list += std::format("{} {} {}\n", a->ifa_name, host, bcast[0] ? bcast : "-");
+		// (as string_views: a char array would be formatted whole, NULs and all)
+		list += std::format("{} {} {}\n", a->ifa_name, std::string_view{host}, bcast[0] ? std::string_view{bcast} : "-");
 	}
 	freeifaddrs(addrs);
 	#endif

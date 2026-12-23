@@ -68,6 +68,7 @@ void FrameSoundUpdate(void);
 void FCEUSND_Power(void);
 void FCEUSND_Reset(void);
 void FCEUSND_SaveState(void);
+uint16 FCEUSND_swapNoiseReg(uint16 v);
 void FCEUSND_LoadState(int version);
 
 void FCEU_SoundCPUHook(int);

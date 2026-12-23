@@ -449,22 +449,13 @@ public:
 			"通过中转服务器加入（输入房间号）", attach,
 			[this](const Input::Event &e)
 			{
+				// no server yet: ask for it, then straight on to the room code
 				if(app().netplay.settings.relayAddr.empty())
 				{
-					askRelay(e, {});
+					askRelay(e, [this, e]{ askRoomCode(e); });
 					return;
 				}
-				askText(*this, "房间号", "房主那边显示的 6 位数字", app().netplay.settings.lastRoomCode,
-					[this](std::string code)
-					{
-						std::erase_if(code, [](char c){ return c < '0' || c > '9'; });
-						if(code.empty())
-							return;
-						std::string err;
-						if(!app().netplay.joinRelayRoom(code, err))
-							app().postErrorMessage(5, err);
-						refresh();
-					}, e);
+				askRoomCode(e);
 			}
 		},
 		relayAddr
@@ -662,6 +653,21 @@ private:
 		else
 			app().postMessage(3, false, inv.host.empty() ? std::string{"正在加入…"} : std::format("正在加入 {} 的房间…", inv.host));
 		refresh();
+	}
+
+	void askRoomCode(const Input::Event &e)
+	{
+		askText(*this, "房间号", "房主那边显示的 6 位数字", app().netplay.settings.lastRoomCode,
+			[this](std::string code)
+			{
+				std::erase_if(code, [](char c){ return c < '0' || c > '9'; });
+				if(code.empty())
+					return;
+				std::string err;
+				if(!app().netplay.joinRelayRoom(code, err))
+					app().postErrorMessage(5, err);
+				refresh();
+			}, e);
 	}
 
 	void startRelayHost()

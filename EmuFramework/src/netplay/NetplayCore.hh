@@ -205,6 +205,14 @@ public:
 	// player names lockstep is waiting on, empty if none
 	std::string waitingFor(std::chrono::milliseconds minWait) const;
 	bool autoResyncDisabled() const;
+	// for the log: how play is going
+	struct Stats
+	{
+		uint32_t frame{}, epoch{};
+		int hashMatches{}, hashMismatches{}, syncs{}, delay{};
+		bool synced{};
+	};
+	Stats stats() const;
 
 	// any thread
 	// key from this side's player: false when not playing in sync, apply it directly then
@@ -302,6 +310,7 @@ private:
 	Clock::time_point lastAutoResync{};
 	int desyncStreak{};
 	bool autoResyncOff{};
+	int hashMatches{}, hashMismatches{}, syncCount{};
 	uint8_t waitMask{};
 	Clock::time_point waitSince{};
 	bool waiting{};

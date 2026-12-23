@@ -154,6 +154,7 @@ public:
 	bool enableBlankFrameInsertion{};
 private:
 	bool waitingForPresent_{};
+	uint8_t netplayWaitFrames{};
 	bool shouldWaitForPresent{};
 	bool isSuspended{};
 

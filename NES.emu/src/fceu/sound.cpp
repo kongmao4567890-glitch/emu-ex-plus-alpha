@@ -1377,6 +1377,16 @@ SFORMAT FCEUSND_STATEINFO[]={
  { 0 }
 };
 
+// 「联机对战」: the noise channel's shift register only shapes the sound and is stepped
+// along with the audio output, which differs between devices; the game can't read it,
+// so netplay compares states with it set to a fixed value
+uint16 FCEUSND_swapNoiseReg(uint16 v)
+{
+ uint16 old = nreg;
+ nreg = v;
+ return old;
+}
+
 void FCEUSND_SaveState(void)
 {
 

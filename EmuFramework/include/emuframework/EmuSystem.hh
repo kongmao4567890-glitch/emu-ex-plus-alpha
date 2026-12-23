@@ -99,6 +99,9 @@ inline constexpr const char *optionUserPathContentToken = ":CONTENT:";
 struct SaveStateFlags
 {
 	uint8_t uncompressed:1{};
+	// 「联机对战」: state compared between devices, output-only details (that the game
+	// can't see and that follow each device's audio/video settings) at fixed values
+	uint8_t netplay:1{};
 };
 
 class EmuSystem
@@ -286,6 +289,9 @@ public:
 	void flushBackupMemory(EmuApp &, BackupMemoryDirtyFlags flags = 0xFF);
 	void onBackupMemoryWritten(BackupMemoryDirtyFlags flags = 0xFF);
 	bool updateBackupMemoryCounter();
+	// 「联机对战」: frames run without video are emulated exactly as drawn ones, so a
+	// side that skips drawing a frame stays in step with one that draws it
+	bool netplayFrames{};
 	bool usesBackupMemory() const;
 	FileIO openStaticBackupMemoryFile(CStringView uri, size_t staticSize, uint8_t initValue = 0) const;
 	void sessionOptionSet();

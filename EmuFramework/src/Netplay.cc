@@ -97,7 +97,7 @@ public:
 
 	size_t saveState(std::span<uint8_t> buff) final
 	{
-		return app.system().writeState(buff, {.uncompressed = true});
+		return app.system().writeState(buff, {.uncompressed = true, .netplay = true});
 	}
 
 	bool loadState(std::span<uint8_t> buff, std::string &err) final
@@ -124,13 +124,17 @@ public:
 		auto flags = std::bit_cast<KeyFlags>(e.flags);
 		flags.deviceId = player;
 		flags.turbo = flags.toggle = flags.appCode = 0;
-		app.system().handleInputAction(&app, {e.code, flags, Input::Action(e.state), e.meta});
+		// the engine's events are pressed (non-zero) or released (zero)
+		app.system().handleInputAction(&app, {e.code, flags, e.state ? Input::Action::PUSHED : Input::Action::RELEASED, e.meta});
 	}
 
 	void runFrame(bool render) final
 	{
 		auto v = render ? video : nullptr;
-		app.system().runFrame(task, v, audio);
+		auto &sys = app.system();
+		sys.netplayFrames = true;
+		sys.runFrame(task, v, audio);
+		sys.netplayFrames = false;
 		if(v)
 			rendered = true;
 	}
@@ -162,6 +166,7 @@ struct NetplayManager::Impl
 	SteadyClockTimePoint waitMsgTime{};
 	bool lastTalking{};
 	bool micMuted{};
+	unsigned ticks{};
 };
 
 NetplayManager::NetplayManager(EmuApp &app):
@@ -595,6 +600,9 @@ void NetplayManager::processEvents()
 				changed = true;
 				break;
 			case Netplay::EventType::chat:
+				log.info("chat {}: {}", e.name, e.text);
+				if(e.fromId == c.selfId())
+					break; // sendChat() already put it in the log
 				chat.push_back({.name = e.name, .text = e.text});
 				if(chat.size() > 300)
 					chat.erase(chat.begin(), chat.begin() + 100);
@@ -603,10 +611,12 @@ void NetplayManager::processEvents()
 				changed = true;
 				break;
 			case Netplay::EventType::notice:
+				log.info("notice: {}", e.text);
 				addSystemLine(e.text);
 				app.postMessage(3, false, e.text);
 				break;
 			case Netplay::EventType::error:
+				log.warn("error: {}", e.text);
 				addSystemLine(e.text);
 				app.postErrorMessage(5, e.text);
 				changed = true;
@@ -680,6 +690,12 @@ void NetplayManager::tick()
 		impl->micPermissionAsked = false;
 		applyVoiceSettings();
 	}
+	if(++impl->ticks % 5 == 0)
+	{
+		auto st = c.stats();
+		log.info("{} frame:{} epoch:{} synced:{} delay:{} hash ok:{} bad:{} syncs:{}", c.isHost() ? "host" : "client",
+			st.frame, st.epoch, st.synced, st.delay, st.hashMatches, st.hashMismatches, st.syncs);
+	}
 	bool talking = impl->voice.isTalking();
 	if(talking != impl->lastTalking)
 	{
@@ -696,7 +712,7 @@ bool NetplayManager::captureInput(const InputAction &a)
 	KeyFlags f = a.flags;
 	f.deviceId = 0;
 	return impl->core.captureInput({.code = a.code, .flags = std::bit_cast<uint8_t>(f),
-		.state = uint8_t(a.state), .meta = a.metaState});
+		.state = uint8_t(a.state == Input::Action::PUSHED ? 1 : 0), .meta = a.metaState});
 }
 
 int NetplayManager::prepareFrames(int wanted)

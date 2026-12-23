@@ -445,7 +445,13 @@ bool EmuSystemTask::advanceFrames(FrameParams frameParams)
 	// 「联机对战」: only the frames everyone's keys have arrived for
 	int netFrames = app.netplay.prepareFrames(frameInfo.advanced);
 	if(netFrames == 0)
+	{
+		// waiting for someone: keep the screen (and messages like who's being waited for) drawn
+		if(!frameParams.isFromRenderer() && ++netplayWaitFrames % 4 == 0)
+			drawWindowNow();
 		return false;
+	}
+	netplayWaitFrames = 0;
 	bool shouldWait{};
 	if(videoPtr)
 	{

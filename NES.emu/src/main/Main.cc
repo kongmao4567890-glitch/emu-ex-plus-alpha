@@ -91,7 +91,12 @@ size_t NesSystem::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
 {
 	assume(buff.size() >= saveStateSize);
 	EmuFileIO memFile{buff};
+	uint16 noiseReg{};
+	if(flags.netplay)
+		noiseReg = FCEUSND_swapNoiseReg(1);
 	FCEUSS_SaveMS(&memFile, -1);
+	if(flags.netplay)
+		FCEUSND_swapNoiseReg(noiseReg);
 	return memFile.ftell();
 }
 
@@ -391,7 +396,8 @@ void NesSystem::renderVideo(EmuSystemTaskContext taskCtx, EmuVideo &video, uint8
 
 void NesSystem::runFrame(EmuSystemTaskContext taskCtx, EmuVideo *video, EmuAudio *audio)
 {
-	bool skip = !video && !optionCompatibleFrameskip;
+	// 「联机对战」 never takes the frameskip shortcut: its sprite 0 hit guess changes how the game runs
+	bool skip = !video && !optionCompatibleFrameskip && !netplayFrames;
 	FCEUI_Emulate(taskCtx, static_cast<NesSystemHolder&>(*this), video, skip, audio);
 }
 
