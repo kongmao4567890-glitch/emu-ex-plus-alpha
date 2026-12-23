@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <zlib.h>
@@ -300,6 +301,331 @@ uint64_t hashBytes(std::span<const uint8_t> data)
 	return h;
 }
 
+static bool startsWithAny(std::string_view s, std::initializer_list<std::string_view> prefixes)
+{
+	return std::ranges::any_of(prefixes, [&](auto p){ return s.starts_with(p); });
+}
+
+static bool parseV4(std::string_view s, std::array<int, 4> &o)
+{
+	int part = 0, val = -1;
+	for(char c : s)
+	{
+		if(c == '.')
+		{
+			if(val < 0 || part > 2)
+				return false;
+			o[part++] = val;
+			val = -1;
+		}
+		else if(c >= '0' && c <= '9')
+		{
+			val = (val < 0 ? 0 : val * 10) + (c - '0');
+			if(val > 255)
+				return false;
+		}
+		else
+		{
+			return false;
+		}
+	}
+	if(val < 0 || part != 3)
+		return false;
+	o[3] = val;
+	return true;
+}
+
+std::vector<JoinAddress> joinAddressList(std::string_view list, uint16_t port)
+{
+	std::vector<JoinAddress> out;
+	auto add = [&](JoinAddress a)
+	{
+		if(std::ranges::none_of(out, [&](auto &o){ return o.text == a.text; }))
+			out.push_back(std::move(a));
+	};
+	while(!list.empty())
+	{
+		auto end = list.find('\n');
+		auto line = list.substr(0, end);
+		list = end == std::string_view::npos ? std::string_view{} : list.substr(end + 1);
+		// interface address broadcast
+		std::string_view f[3];
+		int n = 0;
+		while(n < 3 && !line.empty())
+		{
+			auto sp = line.find(' ');
+			auto tok = line.substr(0, sp);
+			line = sp == std::string_view::npos ? std::string_view{} : line.substr(sp + 1);
+			if(!tok.empty())
+				f[n++] = tok;
+		}
+		if(n < 2)
+			continue;
+		std::string iface{f[0]};
+		auto addr = f[1];
+		bool cellular = startsWithAny(iface, {"rmnet", "ccmni", "ccemni", "seth", "pdp", "wwan", "clat", "v4-",
+			"rev_rmnet", "qmi", "sipa", "mhi", "usb_rmnet", "radio"});
+		bool vpn = startsWithAny(iface, {"tun", "zt", "wg", "tailscale", "ppp", "ipsec", "utun", "nordlynx"});
+		bool hotspot = startsWithAny(iface, {"ap", "swlan", "softap", "wigig"});
+		if(addr.find(':') != std::string_view::npos)
+		{
+			// global unicast only (2000::/3), not link-local or unique-local
+			auto c = addr[0];
+			if(c != '2' && c != '3')
+				continue;
+			auto text = port == defaultPort ? std::string{addr} : std::format("[{}]:{}", addr, port);
+			add({.kind = vpn ? AddressKind::vpn : AddressKind::internet6, .text = text, .iface = iface,
+				.cellular = cellular, .hotspot = false});
+			continue;
+		}
+		std::array<int, 4> o{};
+		if(!parseV4(addr, o))
+			continue;
+		bool loopback = o[0] == 127 || o[0] == 0;
+		bool linkLocal = o[0] == 169 && o[1] == 254;
+		bool clat = o[0] == 192 && o[1] == 0 && o[2] == 0;
+		bool cgnat = o[0] == 100 && o[1] >= 64 && o[1] <= 127;
+		bool priv = o[0] == 10 || (o[0] == 172 && o[1] >= 16 && o[1] <= 31) || (o[0] == 192 && o[1] == 168);
+		if(loopback || linkLocal || clat)
+			continue;
+		auto text = port == defaultPort ? std::string{addr} : std::format("{}:{}", addr, port);
+		JoinAddress a{.kind = AddressKind::lan, .text = text, .iface = iface, .cellular = cellular, .hotspot = hotspot};
+		if(vpn)
+			a.kind = AddressKind::vpn;
+		else if(priv || cgnat)
+		{
+			// the carrier's own network or NAT, nobody outside can reach it
+			if(cellular || cgnat)
+				continue;
+			a.kind = AddressKind::lan;
+		}
+		else
+			a.kind = AddressKind::internet4;
+		add(std::move(a));
+	}
+	// LAN, VPN, then internet: Wi-Fi's IPv6 before the phone network's, at most 2 each
+	std::ranges::stable_sort(out, [](auto &a, auto &b)
+	{
+		if(a.kind != b.kind)
+			return a.kind < b.kind;
+		return !a.cellular && b.cellular;
+	});
+	std::vector<JoinAddress> capped;
+	for(auto &a : out)
+	{
+		auto same = std::ranges::count_if(capped, [&](auto &c){ return c.kind == a.kind && c.iface == a.iface; });
+		if(a.kind == AddressKind::internet6 && same >= 2)
+			continue;
+		capped.push_back(std::move(a));
+	}
+	return capped;
+}
+
+// invitations
+
+static constexpr std::string_view inviteTail = " 联机邀请】";
+static constexpr std::string_view lanLabel = "同一WiFi：";
+static constexpr std::string_view netLabel = "不同网络：";
+static constexpr std::string_view relayLabel = "中转服务器：";
+static constexpr std::string_view codeLabel = "房间号：";
+
+std::string makeInvitation(std::string_view app, std::string_view hostName, std::string_view game,
+	std::span<const JoinAddress> addrs, std::string_view relay, std::string_view roomCode)
+{
+	std::string s = std::format("【{}{}{} 邀请你一起玩{}\n", app, inviteTail, hostName,
+		game.empty() ? std::string{} : std::format("《{}》", game));
+	if(!roomCode.empty())
+	{
+		s += std::format("复制这整条消息，打开 {} → 联机对战 → 点「加入好友的房间」\n", app);
+		s += std::format("{}{}\n{}{}\n", relayLabel, relay, codeLabel, roomCode);
+		return s;
+	}
+	s += std::format("复制这整条消息，打开 {} → 联机对战 → 点「加入好友的房间」\n", app);
+	std::string lan, net;
+	for(auto &a : addrs)
+	{
+		auto &dst = a.kind == AddressKind::lan || a.kind == AddressKind::vpn ? lan : net;
+		dst += dst.empty() ? a.text : " " + a.text;
+	}
+	if(!lan.empty())
+		s += std::format("{}{}\n", lanLabel, lan);
+	if(!net.empty())
+		s += std::format("{}{}\n", netLabel, net);
+	return s;
+}
+
+static bool isAddrChar(char c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.' || c == '[' || c == ']';
+}
+
+static bool validV6(const std::string &a)
+{
+	in6_addr tmp{};
+	return inet_pton(AF_INET6, a.c_str(), &tmp) == 1;
+}
+
+static std::optional<std::string> addressFromToken(std::string_view t)
+{
+	while(!t.empty() && (t.back() == '.' || t.back() == ':'))
+		t.remove_suffix(1);
+	while(!t.empty() && (t.front() == '.' || t.front() == ':') && !t.starts_with("::"))
+		t.remove_prefix(1);
+	if(t.size() < 7)
+		return {};
+	auto validPort = [](std::string_view p)
+	{
+		if(p.empty() || p.size() > 5 || !std::ranges::all_of(p, [](char c){ return c >= '0' && c <= '9'; }))
+			return false;
+		int v = std::atoi(std::string{p}.c_str());
+		return v > 0 && v <= 65535;
+	};
+	if(t.front() == '[')
+	{
+		auto end = t.find(']');
+		if(end == std::string_view::npos)
+			return {};
+		std::string host{t.substr(1, end - 1)};
+		auto rest = t.substr(end + 1);
+		if(!validV6(host) || host.starts_with("fe80") || host == "::1")
+			return {};
+		if(rest.empty())
+			return host;
+		if(rest.front() != ':' || !validPort(rest.substr(1)))
+			return {};
+		return std::format("[{}]:{}", host, rest.substr(1));
+	}
+	auto colons = std::ranges::count(t, ':');
+	if(colons <= 1)
+	{
+		auto host = t.substr(0, t.find(':'));
+		std::array<int, 4> o{};
+		if(!parseV4(host, o) || o[0] == 0 || o[0] == 127 || o[0] >= 224)
+			return {};
+		if(colons == 1 && !validPort(t.substr(t.find(':') + 1)))
+			return {};
+		return std::string{t};
+	}
+	// bare IPv6, global unicast only so times and such aren't taken for one
+	std::string host{t};
+	if(!validV6(host) || (host[0] != '2' && host[0] != '3'))
+		return {};
+	return host;
+}
+
+std::vector<std::string> findAddresses(std::string_view text)
+{
+	std::vector<std::string> out;
+	size_t i = 0;
+	while(i < text.size())
+	{
+		if(!isAddrChar(text[i]))
+		{
+			i++;
+			continue;
+		}
+		size_t j = i;
+		while(j < text.size() && isAddrChar(text[j]))
+			j++;
+		if(auto a = addressFromToken(text.substr(i, j - i)); a && std::ranges::find(out, *a) == out.end())
+			out.push_back(*a);
+		i = j;
+	}
+	return out;
+}
+
+// the text after a label, to the end of its line or a space
+static std::string_view afterLabel(std::string_view text, std::string_view label)
+{
+	auto pos = text.find(label);
+	if(pos == std::string_view::npos)
+	{
+		// the label with an ASCII colon
+		auto plain = label.substr(0, label.size() - std::string_view{"："}.size());
+		auto p2 = text.find(std::string{plain} + ":");
+		if(p2 == std::string_view::npos)
+			return {};
+		pos = p2;
+		label = std::string_view{text}.substr(p2, plain.size() + 1);
+	}
+	auto rest = text.substr(pos + label.size());
+	while(!rest.empty() && rest.front() == ' ')
+		rest.remove_prefix(1);
+	auto end = rest.find_first_of(" \n\r\t");
+	return rest.substr(0, end);
+}
+
+Invitation parseInvitation(std::string_view text)
+{
+	Invitation inv;
+	if(auto tail = text.find(inviteTail); tail != std::string_view::npos)
+	{
+		auto open = text.rfind("【", tail);
+		if(open != std::string_view::npos)
+			inv.app = text.substr(open + std::string_view{"【"}.size(), tail - open - std::string_view{"【"}.size());
+		auto rest = text.substr(tail + inviteTail.size());
+		auto who = rest.find(" 邀请你一起玩");
+		if(who != std::string_view::npos)
+		{
+			inv.host = rest.substr(0, who);
+			auto g = rest.find("《");
+			auto ge = rest.find("》");
+			if(g != std::string_view::npos && ge != std::string_view::npos && ge > g)
+				inv.game = rest.substr(g + std::string_view{"《"}.size(), ge - g - std::string_view{"《"}.size());
+		}
+	}
+	// a relay room: its code, and the server unless the joiner has one set
+	auto code = afterLabel(text, codeLabel);
+	std::string digits;
+	for(char c : code)
+	{
+		if(c >= '0' && c <= '9')
+			digits += c;
+		else
+			break;
+	}
+	if(digits.size() >= 4 && digits.size() <= 8)
+	{
+		inv.roomCode = digits;
+		inv.relay = afterLabel(text, relayLabel);
+		return inv;
+	}
+	inv.addrs = findAddresses(text);
+	return inv;
+}
+
+std::vector<std::string> orderAddresses(std::vector<std::string> addrs, std::string_view myIfaceList)
+{
+	auto mine = joinAddressList(myIfaceList, defaultPort);
+	bool haveV6 = std::ranges::any_of(mine, [](auto &a){ return a.kind == AddressKind::internet6; });
+	auto prefix24 = [](std::string_view a)
+	{
+		auto host = a.substr(0, a.find(':'));
+		auto last = host.rfind('.');
+		return last == std::string_view::npos ? std::string{} : std::string{host.substr(0, last + 1)};
+	};
+	auto rank = [&](const std::string &a)
+	{
+		bool v6 = a.front() == '[' || std::ranges::count(a, ':') >= 2;
+		if(v6)
+			return haveV6 ? 1 : 3;
+		std::array<int, 4> o{};
+		if(!parseV4(a.substr(0, a.find(':')), o))
+			return 4;
+		bool priv = o[0] == 10 || (o[0] == 172 && o[1] >= 16 && o[1] <= 31) || (o[0] == 192 && o[1] == 168) ||
+			(o[0] == 100 && o[1] >= 64 && o[1] <= 127);
+		if(!priv)
+			return 2;
+		// on this device's own network
+		auto p = prefix24(a);
+		if(std::ranges::any_of(mine, [&](auto &m){ return (m.kind == AddressKind::lan || m.kind == AddressKind::vpn) && prefix24(m.text) == p; }))
+			return 0;
+		return 3;
+	};
+	std::ranges::stable_sort(addrs, [&](auto &a, auto &b){ return rank(a) < rank(b); });
+	return addrs;
+}
+
 bool parseHostPort(const std::string &addrIn, uint16_t defaultPort, std::string &host, uint16_t &port)
 {
 	std::string addr = cleanText(addrIn, 255);
@@ -365,7 +691,7 @@ struct Core::Conn
 	bool ready{};
 	bool synced{};
 	int rttMs{-1};
-	Clock::time_point created{}, lastRecv{}, lastVoice{};
+	Clock::time_point created{}, lastRecv{}, lastVoice{}, attemptStart{};
 	std::string token;
 	bool closing{};
 	bool dead{};
@@ -526,19 +852,30 @@ bool Core::startHostRelay(const std::string &relayAddr, std::string &err)
 
 bool Core::startClient(const std::string &addr, std::string &err)
 {
-	std::string host;
-	uint16_t port;
-	if(!parseHostPort(addr, defaultPort, host, port))
+	return startClient(std::vector<std::string>{addr}, err);
+}
+
+bool Core::startClient(const std::vector<std::string> &addrs, std::string &err)
+{
+	std::vector<std::pair<std::string, uint16_t>> targets;
+	for(auto &addr : addrs)
 	{
-		err = "地址格式不正确，例如 192.168.1.5 或 192.168.1.5:55435";
+		std::string host;
+		uint16_t port;
+		if(parseHostPort(addr, defaultPort, host, port))
+			targets.emplace_back(host, port);
+	}
+	if(targets.empty())
+	{
+		err = "地址格式不正确，例如 192.168.1.5 或 2409:8a00::1";
 		return false;
 	}
 	if(!startCommon(Role::client, err))
 		return false;
 	{
 		std::scoped_lock l{m};
-		connectAddr_ = host;
-		port_ = port;
+		connectTargets_ = std::move(targets);
+		port_ = connectTargets_.front().second;
 	}
 	running = true;
 	netThread = std::thread{[this]{ netLoop(); }};
@@ -604,7 +941,7 @@ void Core::stop()
 	relayAddr_.clear();
 	relayHost_.clear();
 	roomCode_.clear();
-	connectAddr_.clear();
+	connectTargets_.clear();
 	port_ = 0;
 	selfId_ = -1;
 	localSlot_ = -1;
@@ -1090,6 +1427,11 @@ bool Core::connectTo(const std::string &host, uint16_t port, int kind, std::stri
 	auto addrs = resolve(host, port, SOCK_STREAM, err);
 	if(addrs.empty())
 		return false;
+	return connectToAddrs(std::move(addrs), kind, host, err);
+}
+
+bool Core::connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err)
+{
 	for(size_t i = 0; i < addrs.size(); i++)
 	{
 		auto &a = addrs[i];
@@ -1108,9 +1450,34 @@ bool Core::connectTo(const std::string &host, uint16_t port, int kind, std::stri
 		c->connecting = true;
 		c->addrs = std::move(addrs);
 		c->addrIdx = i;
+		c->attemptStart = Clock::now();
 		return true;
 	}
-	err = std::format("无法连接到 {}", host);
+	err = std::format("无法连接到 {}", name);
+	return false;
+}
+
+// the connection's next address after one that failed or didn't answer
+bool Core::tryNextAddress(Conn &c)
+{
+	while(++c.addrIdx < c.addrs.size())
+	{
+		auto &a = c.addrs[c.addrIdx];
+		int fd = socket(a.ss_family, SOCK_STREAM, 0);
+		if(fd < 0)
+			continue;
+		setNonBlocking(fd);
+		setTcpOptions(fd);
+		if(::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS)
+		{
+			::close(fd);
+			continue;
+		}
+		::close(c.fd);
+		c.fd = fd;
+		c.attemptStart = Clock::now();
+		return true;
+	}
 	return false;
 }
 
@@ -1884,9 +2251,11 @@ void Core::periodic(Clock::time_point now)
 	{
 		if(c->dead)
 			continue;
-		if(c->connecting && now - c->created > connectTimeout)
+		// an address that doesn't answer gets a short wait when there are others to try
+		if(c->connecting && now - c->attemptStart > (c->addrIdx + 1 < c->addrs.size() ? 4s : connectTimeout))
 		{
-			closeConn(*c, "连接超时，请检查地址，或对方的网络是否允许连入");
+			if(!tryNextAddress(*c))
+				closeConn(*c, "连接超时，请检查地址，或对方的网络是否允许连入");
 		}
 		else if(c->kind == kRelayJoin && now - c->created > relayJoinTimeout)
 		{
@@ -1931,15 +2300,15 @@ void Core::onConnClosed(Conn &c, const std::string &reason)
 void Core::netLoop()
 {
 	// lookups can take a while, done before anything else and without the lock
-	std::string connectHost, relayHost, err;
-	uint16_t connectPort{}, relayPort{};
+	std::string relayHost, err;
+	std::vector<std::pair<std::string, uint16_t>> targets;
+	uint16_t relayPort{};
 	Role r;
 	bool relayClient{};
 	{
 		std::scoped_lock l{m};
 		r = role_;
-		connectHost = connectAddr_;
-		connectPort = port_;
+		targets = connectTargets_;
 		relayHost = relayHost_;
 		relayPort = relayPort_;
 		relayClient = !roomCode_.empty();
@@ -1947,11 +2316,29 @@ void Core::netLoop()
 	if(r == Role::client || (r == Role::host && !relayHost.empty()))
 	{
 		bool ok;
+		// every address of every target, in the order given
+		std::vector<sockaddr_storage> addrs;
+		std::string name;
+		if(relayHost.empty())
+		{
+			for(auto &[host, port] : targets)
+			{
+				std::string resolveErr;
+				auto list = resolve(host, port, SOCK_STREAM, resolveErr);
+				if(list.empty() && err.empty())
+					err = resolveErr;
+				addrs.insert(addrs.end(), list.begin(), list.end());
+				if(name.empty())
+					name = host;
+			}
+		}
 		std::unique_lock l{m};
 		if(!relayHost.empty())
 			ok = connectTo(relayHost, relayPort, r == Role::host ? kRelayControl : (relayClient ? kRelayJoin : kPeer), err);
+		else if(addrs.empty())
+			ok = false;
 		else
-			ok = connectTo(connectHost, connectPort, kPeer, err);
+			ok = connectToAddrs(std::move(addrs), kPeer, name, err);
 		if(!ok)
 		{
 			phase_ = Phase::failed;
@@ -2043,26 +2430,7 @@ void Core::netLoop()
 						if(soErr)
 						{
 							// try the host's other addresses
-							bool retried = false;
-							while(++c.addrIdx < c.addrs.size())
-							{
-								auto &a = c.addrs[c.addrIdx];
-								int fd = socket(a.ss_family, SOCK_STREAM, 0);
-								if(fd < 0)
-									continue;
-								setNonBlocking(fd);
-								setTcpOptions(fd);
-								if(::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS)
-								{
-									::close(fd);
-									continue;
-								}
-								::close(c.fd);
-								c.fd = fd;
-								retried = true;
-								break;
-							}
-							if(!retried)
+							if(!tryNextAddress(c))
 							{
 								closeConn(c, soErr == ECONNREFUSED ? "对方没有开房间，或端口不对" : "无法连接，请检查地址和网络");
 							}

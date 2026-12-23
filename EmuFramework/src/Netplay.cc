@@ -301,6 +301,66 @@ bool NetplayManager::joinRoom(const std::string &addr, std::string &err)
 	return true;
 }
 
+bool NetplayManager::joinRoom(std::vector<std::string> addrs, std::string &err)
+{
+	if(addrs.size() == 1)
+		return joinRoom(addrs.front(), err);
+	if(addrs.empty())
+	{
+		err = "没有找到联机地址";
+		return false;
+	}
+	addrs = Netplay::orderAddresses(std::move(addrs), networkAddresses());
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	c.setGame(gameInfo(app));
+	if(!c.startClient(addrs, err))
+		return false;
+	settings.lastAddr = addrs.front();
+	chat.clear();
+	unreadChat = 0;
+	addSystemLine(std::format("正在连接 {}…", addrs.front()));
+	setActive(true);
+	return true;
+}
+
+std::string NetplayManager::invitationText() const
+{
+	auto &c = impl->core;
+	std::string game = app.system().hasContent() ? app.system().contentDisplayName() : std::string{};
+	if(!c.roomCode().empty())
+		return Netplay::makeInvitation(ApplicationMeta::name, nickname(), game, {}, c.relayAddress(), c.roomCode());
+	auto addrs = Netplay::joinAddressList(networkAddresses(), roomPort());
+	return Netplay::makeInvitation(ApplicationMeta::name, nickname(), game, addrs, {}, {});
+}
+
+void NetplayManager::shareInvitation()
+{
+	auto text = invitationText();
+	auto ctx = app.appContext();
+	if(ctx.shareText(text))
+		return;
+	ctx.setClipboardText(text);
+	app.postMessage(4, false, "邀请已复制，粘贴发给好友即可");
+}
+
+bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string &err)
+{
+	if(!inv.app.empty() && inv.app != std::string_view{ApplicationMeta::name})
+	{
+		err = std::format("这是 {} 的联机邀请，请用 {} 打开", inv.app, inv.app);
+		return false;
+	}
+	if(!inv.roomCode.empty())
+	{
+		if(!inv.relay.empty())
+			settings.relayAddr = inv.relay;
+		return joinRelayRoom(inv.roomCode, err);
+	}
+	return joinRoom(inv.addrs, err);
+}
+
 bool NetplayManager::joinRelayRoom(const std::string &code, std::string &err)
 {
 	if(settings.relayAddr.empty())
@@ -368,46 +428,14 @@ void NetplayManager::updateMulticastLock()
 	}
 }
 
-static bool isPrivateV4(std::string_view a)
+std::string NetplayManager::networkAddresses() const
 {
-	if(a.starts_with("10.") || a.starts_with("192.168."))
-		return true;
-	if(a.starts_with("172."))
-	{
-		int second = std::atoi(std::string{a.substr(4)}.c_str());
-		return second >= 16 && second <= 31;
-	}
-	return false;
+	return app.appContext().networkAddresses();
 }
 
-std::vector<std::string> NetplayManager::joinAddresses() const
+uint16_t NetplayManager::roomPort() const
 {
-	std::vector<std::string> lan, other, v6;
-	auto list = app.appContext().networkAddresses();
-	std::istringstream in{list};
-	std::string iface, addr, b;
-	auto port = impl->core.port() ? impl->core.port() : settings.port;
-	while(in >> iface >> addr >> b)
-	{
-		if(addr.find(':') != std::string::npos)
-		{
-			// public IPv6 only: phone networks often give one, and it's reachable straight from the internet
-			auto c = addr.empty() ? 0 : addr[0];
-			if(c == '2' || c == '3')
-				v6.push_back(std::format("[{}]:{}", addr, port));
-		}
-		else if(isPrivateV4(addr))
-		{
-			lan.push_back(port == Netplay::defaultPort ? addr : std::format("{}:{}", addr, port));
-		}
-		else if(!addr.starts_with("127.") && !addr.starts_with("169.254."))
-		{
-			other.push_back(port == Netplay::defaultPort ? addr : std::format("{}:{}", addr, port));
-		}
-	}
-	lan.insert(lan.end(), other.begin(), other.end());
-	lan.insert(lan.end(), v6.begin(), v6.end());
-	return lan;
+	return impl->core.port() ? impl->core.port() : settings.port;
 }
 
 std::string NetplayManager::statusText() const

@@ -8,11 +8,15 @@
 
 #include "NetplayCore.hh"
 #include <cstdio>
+#include <format>
 #include <cstring>
 #include <random>
 #include <set>
 #include <csignal>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 
 using namespace EmuEx::Netplay;
@@ -448,10 +452,127 @@ static void testRejects()
 	CHECK(!parseHostPort("1.2.3.4:99999", 7, h, p), "bad port");
 }
 
+static void testAddresses()
+{
+	std::printf("== addresses and invitations\n");
+	// a phone on Wi-Fi with mobile data still up, its hotspot, a VPN and the phone network's own NAT
+	std::string_view ifs =
+		"wlan0 192.168.1.23 192.168.1.255\n"
+		"wlan0 2409:8a1e:6c3b:1::23 -\n"
+		"wlan0 fe80::1 -\n"
+		"rmnet_data0 10.123.4.5 -\n"
+		"rmnet_data0 2409:8900:aaaa::5 -\n"
+		"rmnet_data0 2409:8900:aaaa::6 -\n"
+		"rmnet_data0 2409:8900:aaaa::7 -\n"
+		"v4-rmnet_data0 192.0.0.4 -\n"
+		"ap0 192.168.43.1 192.168.43.255\n"
+		"tun0 100.101.102.103 -\n"
+		"eth0 203.0.113.9 203.0.113.255\n"
+		"eth1 100.70.1.2 -\n";
+	auto list = joinAddressList(ifs, defaultPort);
+	std::string got;
+	for(auto &a : list)
+		got += std::format("{}:{}{}{} ", int(a.kind), a.text, a.cellular ? "/cell" : "", a.hotspot ? "/ap" : "");
+	std::printf("   %s\n", got.c_str());
+	CHECK(got == "0:192.168.1.23 0:192.168.43.1/ap 1:100.101.102.103 2:2409:8a1e:6c3b:1::23 "
+		"2:2409:8900:aaaa::5/cell 2:2409:8900:aaaa::6/cell 3:203.0.113.9 ", "address list");
+	auto withPort = joinAddressList("wlan0 192.168.1.23 -\nwlan0 2409::9 -\n", 6000);
+	CHECK(withPort.size() == 2 && withPort[0].text == "192.168.1.23:6000" && withPort[1].text == "[2409::9]:6000", "ports");
+
+	// addresses in chat text, full-width punctuation and all
+	auto found = findAddresses("地址：192.168.1.5，还有 [2409:8a00::1]:6000 和 2409:8a00::2。12:30 见，版本 1.2.3");
+	std::string f;
+	for(auto &a : found)
+		f += a + " ";
+	CHECK(f == "192.168.1.5 [2409:8a00::1]:6000 2409:8a00::2 ", "found: %s", f.c_str());
+	CHECK(findAddresses("127.0.0.1 0.0.0.0 fe80::1 [fe80::2] 999.1.1.1").empty(), "junk addresses");
+
+	// invitation round trips
+	auto inv = makeInvitation("NES.emu", "小红", "魂斗罗 (J)", list, "", "");
+	std::printf("%s", inv.c_str());
+	auto back = parseInvitation(inv);
+	CHECK(back.app == "NES.emu" && back.host == "小红" && back.game == "魂斗罗 (J)", "invite names: '%s' '%s' '%s'",
+		back.app.c_str(), back.host.c_str(), back.game.c_str());
+	CHECK(back.addrs.size() == list.size() && back.roomCode.empty(), "invite addrs %zu", back.addrs.size());
+	auto relayInv = makeInvitation("MD.emu", "阿明", "", {}, "relay.example.com:6000", "123456");
+	auto rback = parseInvitation(relayInv);
+	CHECK(rback.app == "MD.emu" && rback.roomCode == "123456" && rback.relay == "relay.example.com:6000" && rback.addrs.empty(),
+		"relay invite: '%s' '%s'", rback.roomCode.c_str(), rback.relay.c_str());
+	CHECK(parseInvitation("房间号:654321").roomCode == "654321", "ascii colon code");
+	CHECK(parseInvitation("hello").empty(), "no invite");
+	CHECK(parseInvitation("2409:8a00::1").addrs.size() == 1, "bare address");
+
+	// which to try first
+	auto order = [](std::vector<std::string> a, std::string_view mine)
+	{
+		std::string o;
+		for(auto &x : orderAddresses(std::move(a), mine))
+			o += x + " ";
+		return o;
+	};
+	std::vector<std::string> cand{"192.168.1.23", "192.168.43.1", "2409:8a1e:6c3b:1::23", "203.0.113.9"};
+	CHECK(order(cand, "wlan0 192.168.1.50 -\n") == "192.168.1.23 203.0.113.9 192.168.43.1 2409:8a1e:6c3b:1::23 ", "same wifi: %s",
+		order(cand, "wlan0 192.168.1.50 -\n").c_str());
+	CHECK(order(cand, "rmnet0 10.1.2.3 -\nrmnet0 2409:89::1 -\n") == "2409:8a1e:6c3b:1::23 203.0.113.9 192.168.1.23 192.168.43.1 ",
+		"phone network: %s", order(cand, "rmnet0 10.1.2.3 -\nrmnet0 2409:89::1 -\n").c_str());
+	CHECK(order(cand, "wlan0 192.168.43.77 -\n").starts_with("192.168.43.1 "), "on the host's hotspot");
+}
+
+static void testFallback()
+{
+	std::printf("== trying an invitation's addresses in turn\n");
+	uint16_t port = 49900 + getpid() % 50;
+	Node host{"房主", 51}, a{"加入者", 52};
+	std::string err;
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	// one that refuses, one that never answers, then the right one
+	auto t0 = Clock::now();
+	CHECK(a.core.startClient(std::vector<std::string>{"127.0.0.1:" + std::to_string(port + 1), "10.255.255.1:" + std::to_string(port),
+		"127.0.0.1:" + std::to_string(port)}, err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.phase() == Phase::open; }, 12s), "didn't reach the host, phase %d", int(a.core.phase()));
+	std::printf("   connected after %.1fs\n", std::chrono::duration<double>(Clock::now() - t0).count());
+	a.core.stop();
+
+	// an address that takes the connection attempt and never answers: a listener whose queue is full
+	int bh = socket(AF_INET, SOCK_STREAM, 0);
+	sockaddr_in sa{};
+	sa.sin_family = AF_INET;
+	sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	bind(bh, (sockaddr*)&sa, sizeof(sa));
+	listen(bh, 0);
+	socklen_t len = sizeof(sa);
+	getsockname(bh, (sockaddr*)&sa, &len);
+	auto bhPort = ntohs(sa.sin_port);
+	std::vector<int> fillers;
+	for(int i = 0; i < 3; i++)
+	{
+		int f = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+		connect(f, (sockaddr*)&sa, sizeof(sa));
+		fillers.push_back(f);
+	}
+	std::this_thread::sleep_for(200ms);
+	Node b{"加入者2", 53};
+	b.core.setGame(game);
+	t0 = Clock::now();
+	CHECK(b.core.startClient(std::vector<std::string>{"127.0.0.1:" + std::to_string(bhPort), "127.0.0.1:" + std::to_string(port)}, err),
+		"%s", err.c_str());
+	CHECK(waitFor([&]{ return b.core.phase() == Phase::open; }, 12s), "silent address: phase %d", int(b.core.phase()));
+	auto secs = std::chrono::duration<double>(Clock::now() - t0).count();
+	std::printf("   past a silent address after %.1fs\n", secs);
+	CHECK(secs >= 3 && secs < 8, "silent address wait %.1fs", secs);
+	for(int f : fillers)
+		close(f);
+	close(bh);
+}
+
 int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
+	testAddresses();
 	testRejects();
+	testFallback();
 	testDiscovery();
 	testDirect();
 	testUnstableState();

@@ -25,6 +25,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 import imagine;
@@ -111,16 +112,18 @@ private:
 };
 
 static constexpr std::string_view helpText =
-	"【局域网联机】两台设备连同一个 Wi-Fi（或一台开热点、另一台连上）。\n"
-	"房主：打开游戏 → 联机对战 → 创建房间。\n"
-	"加入：同一个模拟器打开同一个游戏 → 联机对战 → 搜索局域网房间，点房间加入；搜不到时用「输入地址加入」，填房主页面上显示的本机地址。\n"
+	"【最简单的玩法】\n"
+	"房主：打开游戏 → 联机对战 → 「邀请好友一起玩」→ 「邀请好友（发到微信 / QQ）」，选好友发送。\n"
+	"好友：在微信 / QQ 里长按邀请消息 → 复制，打开同一个模拟器的同一个游戏 → 联机对战，点最上面的「发现好友的邀请」或「加入好友的房间」。\n"
+	"在同一个 WiFi（或连着对方的热点）时，好友不用复制邀请，直接点「加入好友的房间」，在列表里点房间就行。\n"
+	"邀请里同时带着局域网地址和互联网地址，加入时会自动选能连上的那个。\n"
 	"\n"
-	"【互联网联机】\n"
-	"方法一：中转服务器。在一台有公网地址的电脑或服务器上运行本项目 tools/netplay-relay/relay.py（只需 Python 3），"
-	"双方在「中转服务器地址」填写它的地址。房主点「通过中转服务器创建房间」得到 6 位房间号，对方点「通过中转服务器加入」输入房间号。\n"
-	"方法二：IPv6 直连。手机流量一般有公网 IPv6，房主页面会列出 [IPv6]:端口 地址，对方用「输入地址加入」填写即可（双方都要有 IPv6）。\n"
-	"方法三：房主的路由器做端口转发（TCP 55435），对方填房主的公网 IP。\n"
-	"\n"
+	"【不同网络、手机流量】\n"
+	"手机流量一般有公网 IPv6，邀请里的「不同网络」地址就是它，双方都要有 IPv6。房主页面没有「互联网地址 IPv6」一栏时，说明当前网络没有 IPv6，"
+	"可以换用流量，或者用中转服务器：在一台有公网地址的电脑或服务器上运行本项目 tools/netplay-relay/relay.py（只需 Python 3），"
+	"房主在「更多联机方式」里填中转服务器地址，点「通过中转服务器创建房间」，再照常邀请好友（服务器地址和房间号都在邀请里，好友不用另外填）。\n"
+	"也可以让房主的路由器做端口转发（TCP 55435），把公网 IP 发给好友。\n"
+	"地址在重新联网后会变，每次开房请重新发邀请。\n""\n"
 	"【对战】房主是 1P，加入的人依次是 2P、3P…，超过游戏支持的人数时为观战。"
 	"双方的游戏画面完全同步：任何一方按键都会在同一帧生效，网络慢时会稍微等一下对方。"
 	"联机时只有房主可以读档、重启、切换游戏，房主读档后所有人自动同步。"
@@ -134,12 +137,57 @@ static constexpr std::string_view helpText =
 	"\n"
 	"【不同步】画面不一致时会自动以房主为准重新同步；有的游戏在不同设备上存档略有差别，会自动关闭这项检查，必要时可手动点「重新同步」。";
 
+// the host's address, typed or pasted (a whole invitation works too), the clipboard's filled in
+static void askAddress(View &v, const Input::Event &e)
+{
+	auto &app = v.appContext().applicationAs<EmuApp>();
+	auto clip = Netplay::findAddresses(v.appContext().clipboardText());
+	std::string initial;
+	for(auto &a : clip)
+		initial += initial.empty() ? a : " " + a;
+	if(initial.empty())
+		initial = app.netplay.settings.lastAddr;
+	askText(v, "房主的地址", "例如 192.168.1.5 或 2409:8a00::1，可直接粘贴整条邀请", initial,
+		[&app](std::string text)
+		{
+			auto addrs = Netplay::findAddresses(text);
+			if(addrs.empty())
+			{
+				// maybe a name, like example.com:55435
+				std::erase_if(text, [](char c){ return c == ' ' || c == '\n' || c == '\r'; });
+				if(text.empty())
+					return;
+				std::string host;
+				uint16_t port;
+				if(!Netplay::parseHostPort(text, Netplay::defaultPort, host, port) || host.find('.') == std::string::npos)
+				{
+					app.postErrorMessage(5, "没看懂这个地址，例如 192.168.1.5 或 2409:8a00::1");
+					return;
+				}
+				addrs.push_back(text);
+			}
+			std::string err;
+			if(!app.netplay.joinRoom(addrs, err))
+				app.postErrorMessage(5, err);
+		}, e);
+}
+
 class NetplayRoomsView : public TableView, public EmuAppHelper
 {
 public:
 	NetplayRoomsView(ViewAttachParams attach):
 		TableView{"局域网房间", attach, items},
 		searching{"正在搜索同一网络里的房间…", attach},
+		hint1{"搜不到？让好友点「邀请好友」发邀请给你，", attach},
+		hint2{"复制整条消息后回来点「加入好友的房间」", attach},
+		manual
+		{
+			"手动输入地址", attach,
+			[this](const Input::Event &e)
+			{
+				askAddress(*this, e);
+			}
+		},
 		refreshTimer{{.debugLabel = "NetplayRoomsView::refreshTimer"}, [this]
 		{
 			refresh();
@@ -158,7 +206,8 @@ public:
 	}
 
 private:
-	TextHeadingMenuItem searching;
+	TextHeadingMenuItem searching, hint1, hint2;
+	TextMenuItem manual;
 	std::vector<DualTextMenuItem> roomItems;
 	std::vector<Netplay::RoomInfo> rooms;
 	std::vector<MenuItem*> items;
@@ -202,6 +251,9 @@ private:
 		items.push_back(&searching);
 		for(auto &i : roomItems)
 			items.push_back(&i);
+		items.push_back(&hint1);
+		items.push_back(&hint2);
+		items.push_back(&manual);
 		searching.compile(rooms.empty() ? "正在搜索同一网络里的房间…" : "点房间加入（灰色的是别的模拟器或已满）");
 		place();
 		postDraw();
@@ -295,6 +347,42 @@ public:
 	NetplayView(ViewAttachParams attach):
 		TableView{"联机对战", attach, items},
 		status{"", attach},
+		foundInvite
+		{
+			"", attach,
+			[this]
+			{
+				if(!clipInvite)
+					return;
+				auto inv = *clipInvite;
+				clipInvite.reset();
+				join(inv);
+			}
+		},
+		joinFriend
+		{
+			"加入好友的房间", attach,
+			[this](const Input::Event &e)
+			{
+				// a copied invitation joins right away, otherwise look on this network
+				auto inv = Netplay::parseInvitation(appContext().clipboardText());
+				if(!inv.empty())
+				{
+					join(inv);
+					return;
+				}
+				pushAndShow(makeView<NetplayRoomsView>(), e);
+			}
+		},
+		invite
+		{
+			"邀请好友（发到微信 / QQ）", attach,
+			[this]
+			{
+				app().netplay.shareInvitation();
+			}
+		},
+		moreHeading{"更多联机方式", attach},
 		nickname
 		{
 			"我的昵称", "", attach,
@@ -314,14 +402,16 @@ public:
 		},
 		host
 		{
-			"创建房间（局域网 / IPv6）", attach,
+			"邀请好友一起玩（创建房间）", attach,
 			[this]
 			{
 				std::string err;
 				if(!app().netplay.hostRoom(err))
 					app().postErrorMessage(5, err);
 				else if(!system().hasContent())
-					app().postMessage(4, false, "房间已创建，请打开要玩的游戏");
+					app().postMessage(5, false, "房间已创建，请打开要玩的游戏，再点「邀请好友」");
+				else
+					app().postMessage(5, false, "房间已创建：点「邀请好友」发给好友，同一 WiFi 的好友直接点「加入好友的房间」");
 				refresh();
 			}
 		},
@@ -338,17 +428,7 @@ public:
 			"输入地址加入", attach,
 			[this](const Input::Event &e)
 			{
-				askText(*this, "房主的地址", "例如 192.168.1.5 或 [IPv6]:55435", app().netplay.settings.lastAddr,
-					[this](std::string addr)
-					{
-						std::erase_if(addr, [](char c){ return c == ' ' || c == '\n'; });
-						if(addr.empty())
-							return;
-						std::string err;
-						if(!app().netplay.joinRoom(addr, err))
-							app().postErrorMessage(5, err);
-						refresh();
-					}, e);
+				askAddress(*this, e);
 			}
 		},
 		relayHost
@@ -533,6 +613,13 @@ public:
 			}
 		}
 	{
+		// someone sent an invitation and it's been copied: offer it at the top
+		if(!app().netplay.isActive())
+		{
+			auto inv = Netplay::parseInvitation(appContext().clipboardText());
+			if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}))
+				clipInvite = std::move(inv);
+		}
 		app().netplay.addListener(this, [this]{ refresh(); });
 		refresh();
 	}
@@ -544,11 +631,17 @@ public:
 
 private:
 	TextHeadingMenuItem status;
+	TextMenuItem foundInvite, joinFriend, invite;
+	TextHeadingMenuItem moreHeading;
+	std::optional<Netplay::Invitation> clipInvite;
 	DualTextMenuItem nickname;
 	TextMenuItem host, search, joinAddr, relayHost, relayJoin;
 	DualTextMenuItem relayAddr, port;
 	TextHeadingMenuItem roomHeading;
 	std::vector<TextMenuItem> addrItems;
+	std::vector<TextHeadingMenuItem> addrHeadings;
+	std::vector<MenuItem*> addrOrder;
+	std::vector<Netplay::JoinAddress> joinAddrs;
 	std::vector<DualTextMenuItem> peerItems;
 	DualTextMenuItem chat;
 	TextMenuItem forceSync, resync, leave;
@@ -560,6 +653,16 @@ private:
 	BoolMenuItem autoResync;
 	TextMenuItem help;
 	std::vector<MenuItem*> items;
+
+	void join(const Netplay::Invitation &inv)
+	{
+		std::string err;
+		if(!app().netplay.joinInvitation(inv, err))
+			app().postErrorMessage(5, err);
+		else
+			app().postMessage(3, false, inv.host.empty() ? std::string{"正在加入…"} : std::format("正在加入 {} 的房间…", inv.host));
+		refresh();
+	}
 
 	void startRelayHost()
 	{
@@ -598,15 +701,48 @@ private:
 		micVolume.set2ndName(!np.voiceActive() || np.micActive() ? std::format("{}%", s.micVolume) : std::string{"未开启"});
 		inputDelay.set2ndName(s.inputDelay ? std::format("{} 帧", s.inputDelay) :
 			(np.inSync() ? std::format("自动（{} 帧）", c.inputDelay()) : std::string{"自动"}));
-		// the room: where to join, who's in it
-		std::vector<std::string> addrs;
+		// the room: where to join, by kind of network, then who's in it
+		joinAddrs.clear();
+		addrHeadings.clear();
+		std::vector<std::pair<std::string, int>> addrRows; // text, index in joinAddrs (-1: room code, -2: a note)
 		if(active && c.isHost() && c.phase() == Netplay::Phase::open)
 		{
 			if(!c.roomCode().empty())
-				addrs.push_back(std::format("房间号：{}（点击复制）", c.roomCode()));
+			{
+				addrRows.push_back({std::format("房间号：{}（点击复制）", c.roomCode()), -1});
+			}
 			else
-				for(auto &a : np.joinAddresses())
-					addrs.push_back(std::format("本机地址：{}（点击复制）", a));
+			{
+				joinAddrs = Netplay::joinAddressList(np.networkAddresses(), np.roomPort());
+				bool hasInternet = false;
+				std::optional<Netplay::AddressKind> lastKind;
+				for(size_t i = 0; i < joinAddrs.size(); i++)
+				{
+					auto &a = joinAddrs[i];
+					if(a.kind != lastKind)
+					{
+						lastKind = a.kind;
+						switch(a.kind)
+						{
+							case Netplay::AddressKind::lan:
+								addrHeadings.emplace_back("局域网地址（同一 WiFi 或热点，点击复制）", attachParams()); break;
+							case Netplay::AddressKind::vpn:
+								addrHeadings.emplace_back("虚拟局域网地址（VPN，点击复制）", attachParams()); break;
+							case Netplay::AddressKind::internet6:
+								addrHeadings.emplace_back("互联网地址 IPv6（不同网络、手机流量，点击复制）", attachParams()); break;
+							case Netplay::AddressKind::internet4:
+								addrHeadings.emplace_back("互联网地址 IPv4（点击复制）", attachParams()); break;
+						}
+						addrRows.push_back({"", -3 - int(addrHeadings.size() - 1)});
+					}
+					if(a.kind == Netplay::AddressKind::internet6 || a.kind == Netplay::AddressKind::internet4)
+						hasInternet = true;
+					auto where = a.hotspot ? "  热点" : a.cellular ? "  流量" : "";
+					addrRows.push_back({std::format("{}{}", a.text, where), int(i)});
+				}
+				if(!hasInternet)
+					addrRows.push_back({"当前网络没有 IPv6，不在同一网络的人请用中转服务器", -2});
+			}
 		}
 		auto peers = active ? c.peers() : std::vector<Netplay::PeerInfo>{};
 		std::ranges::sort(peers, [](auto &a, auto &b)
@@ -615,21 +751,32 @@ private:
 			return key(a) < key(b);
 		});
 		addrItems.clear();
-		for(size_t i = 0; i < addrs.size(); i++)
+		addrItems.reserve(addrRows.size());
+		for(auto &[text, idx] : addrRows)
 		{
-			addrItems.emplace_back(addrs[i], attachParams(), [this, i]
+			if(idx <= -3)
+				continue; // a heading
+			addrItems.emplace_back(text, attachParams(), [this, idx]
 			{
 				auto &np = app().netplay;
-				std::string text;
-				if(!np.core().roomCode().empty())
-					text = np.core().roomCode();
-				else if(auto list = np.joinAddresses(); i < list.size())
-					text = list[i];
-				if(text.empty())
+				std::string copy;
+				if(idx == -1)
+					copy = np.core().roomCode();
+				else if(idx >= 0 && size_t(idx) < joinAddrs.size())
+					copy = joinAddrs[idx].text;
+				if(copy.empty())
 					return;
-				appContext().setClipboardText(text);
-				app().postMessage(std::format("已复制：{}", text));
+				appContext().setClipboardText(copy);
+				app().postMessage(std::format("已复制：{}", copy));
 			});
+			if(idx == -2)
+				addrItems.back().setActive(false);
+		}
+		addrOrder.clear();
+		{
+			size_t item = 0;
+			for(auto &[text, idx] : addrRows)
+				addrOrder.push_back(idx <= -3 ? static_cast<MenuItem*>(&addrHeadings[-3 - idx]) : &addrItems[item++]);
 		}
 		peerItems.clear();
 		for(auto &p : peers)
@@ -648,7 +795,16 @@ private:
 		items.push_back(&status);
 		if(!active)
 		{
+			if(clipInvite)
+			{
+				auto &inv = *clipInvite;
+				foundInvite.compile(std::format("发现好友的邀请：{}{}，点这里加入", inv.host.empty() ? std::string{"好友"} : inv.host,
+					inv.game.empty() ? std::string{} : std::format("的《{}》", inv.game)));
+				items.push_back(&foundInvite);
+			}
+			items.push_back(&joinFriend);
 			items.push_back(&host);
+			items.push_back(&moreHeading);
 			items.push_back(&search);
 			items.push_back(&joinAddr);
 			items.push_back(&relayHost);
@@ -659,8 +815,10 @@ private:
 		}
 		else
 		{
-			for(auto &a : addrItems)
-				items.push_back(&a);
+			if(c.isHost() && c.phase() == Netplay::Phase::open)
+				items.push_back(&invite);
+			for(auto *a : addrOrder)
+				items.push_back(a);
 			items.push_back(&roomHeading);
 			for(auto &p : peerItems)
 				items.push_back(&p);

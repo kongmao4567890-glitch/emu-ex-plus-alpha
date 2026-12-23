@@ -40,8 +40,11 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
+
+struct sockaddr_storage;
 
 namespace EmuEx::Netplay
 {
@@ -165,6 +168,8 @@ public:
 	bool startHost(uint16_t port, std::string &err);
 	bool startHostRelay(const std::string &relayAddr, std::string &err);
 	bool startClient(const std::string &addr, std::string &err);
+	// tries each address in turn until one answers (an invitation's LAN and internet addresses)
+	bool startClient(const std::vector<std::string> &addrs, std::string &err);
 	bool startClientRelay(const std::string &relayAddr, const std::string &roomCode, std::string &err);
 	void stop();
 	// LAN room search, the extra broadcast addresses are the interfaces' own
@@ -264,7 +269,8 @@ private:
 	std::map<std::string, RoomInfo> roomList;
 	Clock::time_point lastScan{}, lastPing{}, lastPeerList{}, lastRelayPing{};
 	uint16_t port_{};
-	std::string relayAddr_, relayHost_, roomCode_, connectAddr_;
+	std::string relayAddr_, relayHost_, roomCode_;
+	std::vector<std::pair<std::string, uint16_t>> connectTargets_;
 	uint16_t relayPort_{};
 	int selfId_{-1};
 	int localSlot_{-1};
@@ -333,6 +339,8 @@ private:
 	void clientHandle(Conn &, uint8_t type, std::span<const uint8_t>);
 	void acceptClient(int listenFd);
 	bool connectTo(const std::string &host, uint16_t port, int kind, std::string &err);
+	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err);
+	bool tryNextAddress(Conn &);
 	void sendPeerList();
 	void sendGameInfo(Conn *only = nullptr);
 	void updateReady();
@@ -356,5 +364,46 @@ private:
 
 // address helpers
 bool parseHostPort(const std::string &addr, uint16_t defaultPort, std::string &host, uint16_t &port);
+
+// Where others can reach this device, from "interface address broadcast" lines
+// (ApplicationContext::networkAddresses()), sorted by kind. The phone network's
+// own IPv4 addresses (carrier NAT, unreachable from outside) are left out.
+enum class AddressKind : uint8_t
+{
+	lan,       // same Wi-Fi or hotspot
+	vpn,       // a virtual LAN (Tailscale, ZeroTier, ...)
+	internet6, // public IPv6: reachable from any network with IPv6
+	internet4, // public IPv4 (a computer with its own, or a forwarded port)
+};
+
+struct JoinAddress
+{
+	AddressKind kind{};
+	std::string text; // what to type in to join
+	std::string iface;
+	bool cellular{};  // the phone network, not Wi-Fi
+	bool hotspot{};   // this device's own hotspot
+};
+
+std::vector<JoinAddress> joinAddressList(std::string_view ifaceList, uint16_t port);
+
+// The invitation a host sends through a chat app, and reading one back from
+// whatever got copied (the whole message, or just an address in it)
+struct Invitation
+{
+	std::string app, host, game;
+	std::vector<std::string> addrs; // direct addresses, as written
+	std::string relay, roomCode;    // a room on a relay server
+	bool empty() const { return addrs.empty() && roomCode.empty(); }
+};
+
+std::string makeInvitation(std::string_view app, std::string_view hostName, std::string_view game,
+	std::span<const JoinAddress> addrs, std::string_view relay, std::string_view roomCode);
+Invitation parseInvitation(std::string_view text);
+// addresses written in text: IPv4 with an optional port, IPv6 bare or as [addr]:port
+std::vector<std::string> findAddresses(std::string_view text);
+// the order to try an invitation's addresses in from this device: its own LAN
+// first, then the internet, other LANs last
+std::vector<std::string> orderAddresses(std::vector<std::string> addrs, std::string_view myIfaceList);
 
 }

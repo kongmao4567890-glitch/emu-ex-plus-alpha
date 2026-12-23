@@ -39,6 +39,7 @@ class EmuAudio;
 namespace Netplay
 {
 class Core;
+struct Invitation;
 }
 
 struct NetplaySettings
@@ -81,14 +82,22 @@ public:
 	bool hostRoom(std::string &err);
 	bool hostRelayRoom(std::string &err);
 	bool joinRoom(const std::string &addr, std::string &err);
+	// several addresses tried in turn, the best for this device's network first
+	bool joinRoom(std::vector<std::string> addrs, std::string &err);
+	// what a host sends to invite people, and joining from one that got copied
+	std::string invitationText() const;
+	void shareInvitation();
+	bool joinInvitation(const Netplay::Invitation &, std::string &err);
 	bool joinRelayRoom(const std::string &code, std::string &err);
 	void leave();
 	bool startSearch();
 	void stopSearch();
 	std::string statusText() const;
 	std::string nickname() const;
-	// where others can reach this device, LAN IPv4 first, then public IPv6
-	std::vector<std::string> joinAddresses() const;
+	// where others can reach this device ("interface address broadcast" lines,
+	// see Netplay::joinAddressList()) and the room's port
+	std::string networkAddresses() const;
+	uint16_t roomPort() const;
 	void sendChat(std::string_view);
 	void addSystemLine(std::string text);
 	// voice

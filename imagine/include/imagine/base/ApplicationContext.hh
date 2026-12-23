@@ -264,6 +264,10 @@ public:
 	// Wi-Fi may drop broadcast packets to save power, this lets them in (LAN room search)
 	void setMulticastLock(bool on) const;
 	void setClipboardText(std::string_view text) const;
+	// the clipboard's text, empty if none (main thread, when the app is in front)
+	std::string clipboardText() const;
+	// the system share sheet with some text (a chat app's "send to")
+	bool shareText(std::string_view text) const;
 
 	// Permissions
 	bool usesPermission(Permission p) const;

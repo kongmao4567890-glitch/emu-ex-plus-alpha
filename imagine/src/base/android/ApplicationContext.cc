@@ -642,6 +642,40 @@ void ApplicationContext::setClipboardText(std::string_view text) const
 	env->DeleteLocalRef(jText);
 }
 
+std::string ApplicationContext::clipboardText() const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jstring()> jClipboardText{env, baseActivity, "clipboardText", "()Ljava/lang/String;"};
+	auto jStr = jClipboardText(env, baseActivity);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return {};
+	}
+	if(!jStr)
+		return {};
+	std::string text{std::string_view{JNI::StringChars{env, jStr}}};
+	env->DeleteLocalRef(jStr);
+	return text;
+}
+
+bool ApplicationContext::shareText(std::string_view text) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jstring)> jShareText{env, baseActivity, "shareText", "(Ljava/lang/String;)Z"};
+	auto jText = env->NewStringUTF(std::string{text}.c_str());
+	bool ok = jShareText(env, baseActivity, jText);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		ok = false;
+	}
+	env->DeleteLocalRef(jText);
+	return ok;
+}
+
 void ApplicationContext::openURL(CStringView url) const
 {
 	auto env = mainThreadJniEnv();

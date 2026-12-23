@@ -431,6 +431,10 @@ FS::PathString ApplicationContext::shareDirectory() const { return FS::pathStrin
 
 [[gnu::weak]] void ApplicationContext::setClipboardText(std::string_view) const {}
 
+[[gnu::weak]] std::string ApplicationContext::clipboardText() const { return {}; }
+
+[[gnu::weak]] bool ApplicationContext::shareText(std::string_view) const { return false; }
+
 [[gnu::weak]] bool ApplicationContext::usesPermission(Permission) const { return false; }
 
 [[gnu::weak]] bool ApplicationContext::permissionIsRestricted(Permission) const { return false; }

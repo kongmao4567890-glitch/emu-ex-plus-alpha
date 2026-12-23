@@ -924,6 +924,43 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		}
 	}
 
+	String clipboardText()
+	{
+		try
+		{
+			android.content.ClipboardManager cm = (android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+			if(cm == null || !cm.hasPrimaryClip())
+				return "";
+			android.content.ClipData clip = cm.getPrimaryClip();
+			if(clip == null || clip.getItemCount() == 0)
+				return "";
+			CharSequence text = clip.getItemAt(0).coerceToText(this);
+			return text != null ? text.toString() : "";
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "clipboard read: " + e);
+			return "";
+		}
+	}
+
+	boolean shareText(String text)
+	{
+		try
+		{
+			Intent intent = new Intent(Intent.ACTION_SEND);
+			intent.setType("text/plain");
+			intent.putExtra(Intent.EXTRA_TEXT, text);
+			startActivity(Intent.createChooser(intent, "发送给好友"));
+			return true;
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "share text: " + e);
+			return false;
+		}
+	}
+
 	void setClipboardText(String text)
 	{
 		try
