@@ -117,6 +117,8 @@ void EmuApp::saveConfigFile(FileIO &io)
 		writeOptionValue(io, CFGKEY_SHOW_SYSTEM_INFO, true);
 	if(!gameMenu.isDefault())
 		writeStringOptionValue(io, CFGKEY_GAME_MENU_SETTINGS, gameMenu.serialize());
+	if(!netplay.settings.isDefault())
+		writeStringOptionValue(io, CFGKEY_NETPLAY_SETTINGS, netplay.settings.serialize());
 	writeStringOptionValue(io, CFGKEY_SCREENSHOTS_PATH, userScreenshotPath);
 	system().writeConfig(ConfigType::MAIN, io);
 	inputManager.writeCustomKeyConfigs(io);
@@ -243,6 +245,8 @@ EmuApp::ConfigParams EmuApp::loadConfigFile(ApplicationContext ctx)
 				case CFGKEY_SHOW_SYSTEM_INFO: return readOptionValue<bool>(io, [&](auto on){ showSystemInfo = on; });
 				case CFGKEY_GAME_MENU_SETTINGS:
 					return readStringOptionValue<std::string>(io, [&](auto &&s){ gameMenu.parse(s); });
+				case CFGKEY_NETPLAY_SETTINGS:
+					return readStringOptionValue<std::string>(io, [&](auto &&s){ netplay.settings.parse(s); });
 				case CFGKEY_SAVE_PATH_V2:
 					return readStringOptionValue<FS::PathString>(io, [&](auto &&path){system().setUserSaveDirectory(path);});
 				case CFGKEY_SCREENSHOTS_PATH: return readStringOptionValue(io, userScreenshotPath);

@@ -24,6 +24,9 @@ target_sources(
 	InputDeviceConfig.cc
 	InputDeviceData.cc
 	KeyConfig.cc
+	Netplay.cc
+	netplay/NetplayCore.cc
+	netplay/Voice.cc
 	OutputTimingManager.cc
 	RecentContent.cc
 	RewindManager.cc
@@ -54,6 +57,7 @@ target_sources(
 	gui/InputOverridesView.cc
 	gui/LoadProgressView.cc
 	gui/MainMenuView.cc
+	gui/NetplayView.cc
 	gui/PlaceVControlsView.cc
 	gui/PlaceVideoView.cc
 	gui/RecentContentView.cc

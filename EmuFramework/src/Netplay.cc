@@ -1,0 +1,729 @@
+/*  This file is part of EmuFramework.
+
+	Imagine is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Imagine is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
+
+#include <emuframework/NetplayManager.hh>
+#include <emuframework/EmuApp.hh>
+#include <emuframework/EmuSystem.hh>
+#include <emuframework/EmuViewController.hh>
+#include "netplay/NetplayCore.hh"
+#include "netplay/Voice.hh"
+#include <algorithm>
+#include <bit>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <format>
+#include <map>
+#include <random>
+#include <sstream>
+#include <utility>
+import imagine;
+
+namespace EmuEx
+{
+
+constexpr SystemLogger log{"Netplay"};
+
+// settings
+
+std::string NetplaySettings::serialize() const
+{
+	auto clean = [](std::string s)
+	{
+		std::ranges::replace(s, '\n', ' ');
+		std::ranges::replace(s, '\r', ' ');
+		return s;
+	};
+	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\n",
+		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
+		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync));
+}
+
+void NetplaySettings::parse(std::string_view str)
+{
+	auto num = [](std::string_view v, int lo, int hi, int def)
+	{
+		int n{};
+		auto [ptr, ec] = std::from_chars(v.data(), v.data() + v.size(), n);
+		return ec == std::errc{} ? std::clamp(n, lo, hi) : def;
+	};
+	while(!str.empty())
+	{
+		auto end = str.find('\n');
+		auto line = str.substr(0, end);
+		str = end == std::string_view::npos ? std::string_view{} : str.substr(end + 1);
+		auto eq = line.find('=');
+		if(eq == std::string_view::npos)
+			continue;
+		auto k = line.substr(0, eq);
+		auto v = line.substr(eq + 1);
+		if(k == "nick") nickname = v;
+		else if(k == "relay") relayAddr = v;
+		else if(k == "addr") lastAddr = v;
+		else if(k == "code") lastRoomCode = v;
+		else if(k == "port") port = num(v, 1024, 65535, 55435);
+		else if(k == "delay") inputDelay = num(v, 0, 8, 0);
+		else if(k == "voice") voice = num(v, 0, 1, 1);
+		else if(k == "ptt") pushToTalk = num(v, 0, 1, 1);
+		else if(k == "vvol") voiceVolume = num(v, 0, 300, 100);
+		else if(k == "mvol") micVolume = num(v, 0, 400, 100);
+		else if(k == "resync") autoResync = num(v, 0, 1, 1);
+	}
+}
+
+// the emulator as the netplay engine sees it, used on the emulation thread
+class AppHooks final : public Netplay::EmuHooks
+{
+public:
+	AppHooks(EmuApp &app): app{app} {}
+	EmuSystemTaskContext task{};
+	EmuVideo *video{};
+	EmuAudio *audio{};
+	bool rendered{};
+
+	size_t stateSize() final { return app.system().stateSize(); }
+
+	size_t saveState(std::span<uint8_t> buff) final
+	{
+		return app.system().writeState(buff, {.uncompressed = true});
+	}
+
+	bool loadState(std::span<uint8_t> buff, std::string &err) final
+	{
+		try
+		{
+			app.system().readState(app, buff);
+			app.autosaveManager.resetTimer();
+			return true;
+		}
+		catch(std::exception &e)
+		{
+			err = e.what();
+			return false;
+		}
+	}
+
+	void clearInput() final
+	{
+		app.system().clearInputBuffers();
+	}
+
+	void applyInput(int player, Netplay::InputEvent e) final
+	{
+		auto flags = std::bit_cast<KeyFlags>(e.flags);
+		flags.deviceId = player;
+		flags.turbo = flags.toggle = flags.appCode = 0;
+		app.system().handleInputAction(&app, {e.code, flags, Input::Action(e.state), e.meta});
+	}
+
+	void runFrame(bool render) final
+	{
+		auto v = render ? video : nullptr;
+		app.system().runFrame(task, v, audio);
+		if(v)
+			rendered = true;
+	}
+
+private:
+	EmuApp &app;
+};
+
+struct NetplayManager::Impl
+{
+	Impl(EmuApp &app, NetplayManager &mgr):
+		hooks{app},
+		tickTimer{{.debugLabel = "NetplayManager::tickTimer"}, [&mgr]
+		{
+			mgr.tick();
+			return true;
+		}} {}
+	Netplay::Core core;
+	AppHooks hooks;
+	Netplay::VoiceEngine voice;
+	Timer tickTimer;
+	std::atomic_bool eventsPosted{};
+	std::atomic_bool active{};
+	std::map<const void*, std::function<void()>> listeners;
+	bool micPermissionAsked{};
+	bool multicastLocked{};
+	bool wasInSync{};
+	std::string lastWaitMsg;
+	SteadyClockTimePoint waitMsgTime{};
+	bool lastTalking{};
+	bool micMuted{};
+};
+
+NetplayManager::NetplayManager(EmuApp &app):
+	app{app},
+	impl{std::make_unique<Impl>(app, *this)}
+{
+	auto &c = impl->core;
+	c.onWake = [this]
+	{
+		if(impl->eventsPosted.exchange(true))
+			return;
+		this->app.runOnMainThread([this](ApplicationContext)
+		{
+			impl->eventsPosted = false;
+			processEvents();
+		});
+	};
+	c.onVoice = [this](int fromId, std::span<const uint8_t> pkt)
+	{
+		impl->voice.receive(fromId, pkt);
+	};
+}
+
+NetplayManager::~NetplayManager()
+{
+	impl->tickTimer.cancel();
+	impl->voice.stop();
+	impl->core.onWake = {};
+	impl->core.stop();
+}
+
+Netplay::Core &NetplayManager::core() { return impl->core; }
+bool NetplayManager::isActive() const { return impl->active.load(std::memory_order_relaxed); }
+bool NetplayManager::inSync() const { return isActive() && impl->core.inSync(); }
+bool NetplayManager::isHost() const { return impl->core.isHost(); }
+
+std::string NetplayManager::nickname() const
+{
+	if(!settings.nickname.empty())
+		return settings.nickname;
+	return "玩家";
+}
+
+static Netplay::GameInfo gameInfo(EmuApp &app)
+{
+	auto &sys = app.system();
+	if(!sys.hasContent())
+		return {};
+	return {.hasGame = true, .system = std::string{sys.shortSystemName()},
+		.contentName = sys.contentDisplayName(), .fileName = std::string{std::string_view{sys.contentFileName()}}};
+}
+
+void NetplayManager::setActive(bool on)
+{
+	log.info("netplay session {}", on ? "started" : "ended");
+	impl->active = on;
+	if(on)
+	{
+		impl->tickTimer.runIn(Seconds{1}, Seconds{1});
+		applyVoiceSettings();
+	}
+	else
+	{
+		impl->tickTimer.cancel();
+		impl->voice.stop();
+		impl->wasInSync = false;
+		impl->lastWaitMsg.clear();
+	}
+	updateMulticastLock();
+	notify();
+}
+
+static void prepareCore(NetplayManager &mgr, Netplay::Core &c, EmuApp &app)
+{
+	if(mgr.settings.nickname.empty())
+	{
+		std::random_device rd;
+		mgr.settings.nickname = std::format("玩家{}", 100 + rd() % 900);
+	}
+	c.config.nickname = mgr.settings.nickname;
+	c.config.app = ApplicationMeta::name;
+	c.config.maxPlayers = std::clamp(AppMeta::maxPlayers, 2, Netplay::maxSlots);
+	c.config.inputDelay = mgr.settings.inputDelay;
+	c.config.autoResync = mgr.settings.autoResync;
+	double hz = app.system().hasContent() ? app.system().frameRate().hz() : 60.;
+	c.config.frameMs = 1000. / std::clamp(hz, 30., 120.);
+}
+
+bool NetplayManager::hostRoom(std::string &err)
+{
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	c.setGame(gameInfo(app));
+	if(!c.startHost(settings.port, err))
+		return false;
+	chat.clear();
+	unreadChat = 0;
+	addSystemLine(std::format("房间已创建，端口 {}", settings.port));
+	setActive(true);
+	return true;
+}
+
+bool NetplayManager::hostRelayRoom(std::string &err)
+{
+	if(settings.relayAddr.empty())
+	{
+		err = "请先设置中转服务器地址";
+		return false;
+	}
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	c.setGame(gameInfo(app));
+	if(!c.startHostRelay(settings.relayAddr, err))
+		return false;
+	chat.clear();
+	unreadChat = 0;
+	addSystemLine("正在通过中转服务器创建房间…");
+	setActive(true);
+	return true;
+}
+
+bool NetplayManager::joinRoom(const std::string &addr, std::string &err)
+{
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	c.setGame(gameInfo(app));
+	if(!c.startClient(addr, err))
+		return false;
+	settings.lastAddr = addr;
+	chat.clear();
+	unreadChat = 0;
+	addSystemLine(std::format("正在连接 {}…", addr));
+	setActive(true);
+	return true;
+}
+
+bool NetplayManager::joinRelayRoom(const std::string &code, std::string &err)
+{
+	if(settings.relayAddr.empty())
+	{
+		err = "请先设置中转服务器地址";
+		return false;
+	}
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	c.setGame(gameInfo(app));
+	if(!c.startClientRelay(settings.relayAddr, code, err))
+		return false;
+	settings.lastRoomCode = code;
+	chat.clear();
+	unreadChat = 0;
+	addSystemLine(std::format("正在加入房间 {}…", code));
+	setActive(true);
+	return true;
+}
+
+void NetplayManager::leave()
+{
+	if(!isActive())
+		return;
+	// the emulation thread may be inside the engine
+	{
+		auto suspendCtx = app.suspendEmulationThread();
+		impl->core.stop();
+	}
+	setActive(false);
+	addSystemLine("已退出联机");
+	app.postMessage("已退出联机");
+}
+
+bool NetplayManager::startSearch()
+{
+	std::vector<std::string> bcast;
+	auto list = app.appContext().networkAddresses();
+	std::istringstream in{list};
+	std::string iface, addr, b;
+	while(in >> iface >> addr >> b)
+	{
+		if(b != "-" && b.find(':') == std::string::npos)
+			bcast.push_back(b);
+	}
+	bool ok = impl->core.startDiscovery(std::move(bcast));
+	updateMulticastLock();
+	return ok;
+}
+
+void NetplayManager::stopSearch()
+{
+	impl->core.stopDiscovery();
+	updateMulticastLock();
+}
+
+void NetplayManager::updateMulticastLock()
+{
+	bool want = impl->core.isDiscovering() || (isActive() && impl->core.isHost() && impl->core.relayAddress().empty());
+	if(want != impl->multicastLocked)
+	{
+		impl->multicastLocked = want;
+		app.appContext().setMulticastLock(want);
+	}
+}
+
+static bool isPrivateV4(std::string_view a)
+{
+	if(a.starts_with("10.") || a.starts_with("192.168."))
+		return true;
+	if(a.starts_with("172."))
+	{
+		int second = std::atoi(std::string{a.substr(4)}.c_str());
+		return second >= 16 && second <= 31;
+	}
+	return false;
+}
+
+std::vector<std::string> NetplayManager::joinAddresses() const
+{
+	std::vector<std::string> lan, other, v6;
+	auto list = app.appContext().networkAddresses();
+	std::istringstream in{list};
+	std::string iface, addr, b;
+	auto port = impl->core.port() ? impl->core.port() : settings.port;
+	while(in >> iface >> addr >> b)
+	{
+		if(addr.find(':') != std::string::npos)
+		{
+			// public IPv6 only: phone networks often give one, and it's reachable straight from the internet
+			auto c = addr.empty() ? 0 : addr[0];
+			if(c == '2' || c == '3')
+				v6.push_back(std::format("[{}]:{}", addr, port));
+		}
+		else if(isPrivateV4(addr))
+		{
+			lan.push_back(port == Netplay::defaultPort ? addr : std::format("{}:{}", addr, port));
+		}
+		else if(!addr.starts_with("127.") && !addr.starts_with("169.254."))
+		{
+			other.push_back(port == Netplay::defaultPort ? addr : std::format("{}:{}", addr, port));
+		}
+	}
+	lan.insert(lan.end(), other.begin(), other.end());
+	lan.insert(lan.end(), v6.begin(), v6.end());
+	return lan;
+}
+
+std::string NetplayManager::statusText() const
+{
+	auto &c = impl->core;
+	if(!isActive())
+		return "未联机";
+	switch(c.phase())
+	{
+		case Netplay::Phase::idle: return "未联机";
+		case Netplay::Phase::failed: return "连接已断开";
+		case Netplay::Phase::connecting: return "正在连接…";
+		case Netplay::Phase::waitingRoom: return "正在创建房间…";
+		case Netplay::Phase::open: break;
+	}
+	auto peers = c.peers();
+	int players = peers.size();
+	if(c.isHost())
+	{
+		std::string where = c.roomCode().empty() ? std::format("端口 {}", c.port()) : std::format("房间号 {}", c.roomCode());
+		if(players <= 1)
+			return std::format("房间已开（{}），等待玩家加入", where);
+		return std::format("房主（{}）· {} 人{}", where, players, c.inSync() ? " · 对战中" : "");
+	}
+	if(c.inSync())
+		return std::format("已加入 · {}P · {} 人 · 延迟 {} 帧", c.localSlot() + 1, players, c.inputDelay());
+	auto host = c.hostGame();
+	if(!host.hasGame)
+		return std::format("已加入 · {} 人 · 等待房主打开游戏", players);
+	if(!c.wantsReady())
+		return std::format("已加入 · 请打开与房主相同的游戏：{}", host.contentName);
+	return std::format("已加入 · {} 人 · 正在同步…", players);
+}
+
+void NetplayManager::sendChat(std::string_view text)
+{
+	std::string t{text};
+	while(!t.empty() && (t.back() == '\n' || t.back() == ' '))
+		t.pop_back();
+	if(t.empty() || !isActive())
+		return;
+	impl->core.sendChat(t);
+	chat.push_back({.name = nickname(), .text = t, .self = true});
+	if(chat.size() > 300)
+		chat.erase(chat.begin(), chat.begin() + 100);
+	notify();
+}
+
+void NetplayManager::addSystemLine(std::string text)
+{
+	chat.push_back({.text = std::move(text), .system = true});
+	if(chat.size() > 300)
+		chat.erase(chat.begin(), chat.begin() + 100);
+	notify();
+}
+
+void NetplayManager::applyVoiceSettings()
+{
+	auto &v = impl->voice;
+	v.setPushToTalk(settings.pushToTalk);
+	v.setVolumes(settings.voiceVolume / 100.f, settings.micVolume / 100.f);
+	if(!isActive() || !settings.voice)
+	{
+		v.stop();
+		impl->core.setTalking(false);
+		return;
+	}
+	auto ctx = app.appContext();
+	bool micAllowed = !ctx.usesPermission(Permission::RECORD_AUDIO) || ctx.hasPermission(Permission::RECORD_AUDIO);
+	if(!micAllowed && !impl->micPermissionAsked)
+	{
+		impl->micPermissionAsked = true;
+		micAllowed = ctx.requestPermission(Permission::RECORD_AUDIO);
+	}
+	std::string err;
+	if(!v.start(app.audio.manager, [this](std::span<const uint8_t> pkt){ impl->core.sendVoice(pkt); }, micAllowed, err))
+	{
+		if(!err.empty())
+		{
+			addSystemLine(std::format("语音：{}", err));
+			app.postErrorMessage(4, std::format("语音：{}", err));
+		}
+	}
+}
+
+void NetplayManager::toggleMic()
+{
+	auto &v = impl->voice;
+	if(!v.micRunning())
+	{
+		if(settings.voice)
+			app.postMessage(4, false, "麦克风未开启，请允许本应用使用麦克风");
+		applyVoiceSettings();
+		return;
+	}
+	if(settings.pushToTalk)
+	{
+		v.setTalkKey(!v.talkKey());
+	}
+	else
+	{
+		impl->micMuted = !impl->micMuted;
+		v.setMuted(impl->micMuted);
+	}
+}
+
+bool NetplayManager::micLive() const
+{
+	return settings.pushToTalk ? impl->voice.talkKey() : !impl->micMuted;
+}
+
+bool NetplayManager::voiceActive() const { return impl->voice.isRunning(); }
+bool NetplayManager::micActive() const { return impl->voice.micRunning(); }
+bool NetplayManager::talking() const { return impl->voice.isTalking(); }
+
+void NetplayManager::setTalkKey(bool down)
+{
+	impl->voice.setTalkKey(down);
+	if(down && isActive() && settings.voice && !micActive())
+	{
+		if(!settings.pushToTalk)
+			return;
+		app.postMessage("麦克风未开启，请在联机对战页面打开语音并允许使用麦克风");
+	}
+}
+
+void NetplayManager::addListener(const void *owner, std::function<void()> f)
+{
+	impl->listeners[owner] = std::move(f);
+}
+
+void NetplayManager::removeListener(const void *owner)
+{
+	impl->listeners.erase(owner);
+}
+
+void NetplayManager::notify()
+{
+	auto copy = impl->listeners;
+	for(auto &[owner, f] : copy)
+	{
+		if(impl->listeners.contains(owner))
+			f();
+	}
+}
+
+void NetplayManager::processEvents()
+{
+	auto &c = impl->core;
+	auto events = c.takeEvents();
+	bool changed = false;
+	for(auto &e : events)
+	{
+		switch(e.type)
+		{
+			case Netplay::EventType::status:
+				changed = true;
+				break;
+			case Netplay::EventType::chat:
+				chat.push_back({.name = e.name, .text = e.text});
+				if(chat.size() > 300)
+					chat.erase(chat.begin(), chat.begin() + 100);
+				unreadChat++;
+				app.postMessage(4, false, std::format("{}：{}", e.name, e.text));
+				changed = true;
+				break;
+			case Netplay::EventType::notice:
+				addSystemLine(e.text);
+				app.postMessage(3, false, e.text);
+				break;
+			case Netplay::EventType::error:
+				addSystemLine(e.text);
+				app.postErrorMessage(5, e.text);
+				changed = true;
+				break;
+			case Netplay::EventType::gameInfo:
+			{
+				auto g = c.hostGame();
+				if(g.hasGame && !c.isHost())
+				{
+					auto msg = c.wantsReady() ? std::format("房主打开了游戏：{}", g.contentName) :
+						std::format("房主打开了游戏：{}，请打开相同的游戏", g.contentName);
+					addSystemLine(msg);
+					app.postMessage(4, false, msg);
+				}
+				changed = true;
+				break;
+			}
+		}
+	}
+	if(isActive() && (!c.isActive() || c.phase() == Netplay::Phase::failed))
+	{
+		// the session ended (host gone, rejected, ...), the chat keeps the reason
+		{
+			auto suspendCtx = app.suspendEmulationThread();
+			c.stop();
+		}
+		setActive(false);
+		changed = true;
+	}
+	bool sync = c.inSync();
+	if(sync != impl->wasInSync)
+	{
+		impl->wasInSync = sync;
+		if(sync)
+		{
+			auto msg = c.localSlot() >= 0 ? std::format("联机开始，你是 {}P", c.localSlot() + 1) : std::string{"联机开始（观战）"};
+			addSystemLine(msg);
+			app.postMessage(3, false, msg);
+		}
+		changed = true;
+	}
+	if(changed)
+		notify();
+}
+
+void NetplayManager::tick()
+{
+	auto &c = impl->core;
+	if(!isActive())
+		return;
+	// someone fell behind: say who's being waited for
+	auto who = c.waitingFor(Milliseconds{1500});
+	if(!who.empty() && app.viewController().isShowingEmulation())
+	{
+		auto now = SteadyClock::now();
+		if(who != impl->lastWaitMsg || now - impl->waitMsgTime > Seconds{4})
+		{
+			impl->lastWaitMsg = who;
+			impl->waitMsgTime = now;
+			app.postMessage(3, false, std::format("正在等待 {}…", who));
+		}
+	}
+	else if(who.empty())
+	{
+		impl->lastWaitMsg.clear();
+	}
+	// the microphone was allowed after asking
+	if(settings.voice && impl->voice.isRunning() && !impl->voice.micRunning() && impl->micPermissionAsked &&
+		app.appContext().hasPermission(Permission::RECORD_AUDIO))
+	{
+		impl->micPermissionAsked = false;
+		applyVoiceSettings();
+	}
+	bool talking = impl->voice.isTalking();
+	if(talking != impl->lastTalking)
+	{
+		impl->lastTalking = talking;
+		c.setTalking(talking);
+	}
+	notify(); // ping times and who's talking
+}
+
+bool NetplayManager::captureInput(const InputAction &a)
+{
+	if(!isActive())
+		return false;
+	KeyFlags f = a.flags;
+	f.deviceId = 0;
+	return impl->core.captureInput({.code = a.code, .flags = std::bit_cast<uint8_t>(f),
+		.state = uint8_t(a.state), .meta = a.metaState});
+}
+
+int NetplayManager::prepareFrames(int wanted)
+{
+	if(!isActive())
+		return -1;
+	return impl->core.prepareFrames(impl->hooks, wanted);
+}
+
+bool NetplayManager::runFrames(EmuSystemTaskContext task, EmuVideo *video, EmuAudio *audio, int frames)
+{
+	auto &h = impl->hooks;
+	h.task = task;
+	h.video = video;
+	h.audio = audio;
+	h.rendered = false;
+	impl->core.runFrames(h, frames);
+	app.system().updateBackupMemoryCounter();
+	return h.rendered;
+}
+
+void NetplayManager::onContentChanged()
+{
+	if(!isActive())
+		return;
+	auto &c = impl->core;
+	double hz = app.system().hasContent() ? app.system().frameRate().hz() : 60.;
+	c.config.frameMs = 1000. / std::clamp(hz, 30., 120.);
+	c.setGame(gameInfo(app));
+	// the same game loaded again starts over: everyone takes the host's state
+	if(c.inSync())
+		c.requestResync();
+	notify();
+}
+
+bool NetplayManager::allowLocalStateChange(bool quiet)
+{
+	if(!isActive() || impl->core.allowsLocalStateChange())
+		return true;
+	if(!quiet)
+		app.postMessage(3, false, "联机对战中，只有房主可以读档或重启");
+	return false;
+}
+
+void NetplayManager::onInputCleared()
+{
+	if(isActive())
+		impl->core.notifyInputCleared();
+}
+
+void NetplayManager::onLocalStateChanged()
+{
+	if(isActive())
+		impl->core.notifyStateChanged();
+}
+
+}

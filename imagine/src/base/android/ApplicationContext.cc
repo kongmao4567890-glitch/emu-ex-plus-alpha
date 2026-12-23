@@ -243,6 +243,7 @@ static jstring permissionToJString(JNIEnv *env, Permission p)
 	{
 		case Permission::WRITE_EXT_STORAGE: return env->NewStringUTF("android.permission.WRITE_EXTERNAL_STORAGE");
 		case Permission::COARSE_LOCATION: return env->NewStringUTF("android.permission.ACCESS_COARSE_LOCATION");
+		case Permission::RECORD_AUDIO: return env->NewStringUTF("android.permission.RECORD_AUDIO");
 		default: return nullptr;
 	}
 }
@@ -359,6 +360,8 @@ bool ApplicationContext::usesPermission(Permission p) const
 {
 	if(androidSDK() < 23)
 		return false;
+	if(p == Permission::RECORD_AUDIO)
+		return true;
 	if(androidSDK() >= 30) // WRITE_EXT_STORAGE maps to "all files access", see BaseActivity.requestPermission()
 		return p == Permission::WRITE_EXT_STORAGE;
 	return true;
@@ -380,6 +383,21 @@ bool ApplicationContext::requestPermission(Permission p)
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<jboolean(jstring)> requestPermission{env, baseActivity, "requestPermission", "(Ljava/lang/String;)Z"};
 	return requestPermission(env, baseActivity, permissionJStr);
+}
+
+bool ApplicationContext::hasPermission(Permission p) const
+{
+	if(androidSDK() < 23)
+		return true;
+	auto env = mainThreadJniEnv();
+	auto permissionJStr = permissionToJString(env, p);
+	if(!permissionJStr)
+		return false;
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jstring)> jHasPermission{env, baseActivity, "hasPermission", "(Ljava/lang/String;)Z"};
+	bool granted = jHasPermission(env, baseActivity, permissionJStr);
+	env->DeleteLocalRef(permissionJStr);
+	return granted;
 }
 
 JNIEnv *AndroidApplicationContext::mainThreadJniEnv() const
@@ -581,6 +599,46 @@ void ApplicationContext::setBackgroundService(bool on, std::string_view title, s
 	if(env->ExceptionCheck())
 		env->ExceptionClear();
 	env->DeleteLocalRef(jTitle);
+	env->DeleteLocalRef(jText);
+}
+
+std::string ApplicationContext::networkAddresses() const
+{
+	auto env = thisThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jstring()> jNetAddresses{env, baseActivity, "netAddresses", "()Ljava/lang/String;"};
+	auto jStr = jNetAddresses(env, baseActivity);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return {};
+	}
+	if(!jStr)
+		return {};
+	std::string list{std::string_view{JNI::StringChars{env, jStr}}};
+	env->DeleteLocalRef(jStr);
+	return list;
+}
+
+void ApplicationContext::setMulticastLock(bool on) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jboolean)> jSetMulticastLock{env, baseActivity, "setMulticastLock", "(Z)V"};
+	jSetMulticastLock(env, baseActivity, on);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
+}
+
+void ApplicationContext::setClipboardText(std::string_view text) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<void(jstring)> jSetClipboardText{env, baseActivity, "setClipboardText", "(Ljava/lang/String;)V"};
+	auto jText = env->NewStringUTF(std::string{text}.c_str());
+	jSetClipboardText(env, baseActivity, jText);
+	if(env->ExceptionCheck())
+		env->ExceptionClear();
 	env->DeleteLocalRef(jText);
 }
 

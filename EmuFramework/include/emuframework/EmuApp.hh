@@ -29,6 +29,7 @@
 #include <thread>
 #include <emuframework/RecentContent.hh>
 #include <emuframework/RewindManager.hh>
+#include <emuframework/NetplayManager.hh>
 #include <emuframework/AssetManager.hh>
 #include <emuframework/InputManager.hh>
 #include <emuframework/AppMeta.hh>
@@ -131,11 +132,17 @@ public:
 	void showLastViewFromSystem(ViewAttachParams, const Input::Event &);
 	void showExitAlert(ViewAttachParams, const Input::Event &);
 	void showEmulation();
+	// a reset from the menu or a key, 「联机对战」 decides if it's allowed
+	void resetSystem(EmuSystem::ResetMode);
+	// 「联机对战」's page and its chat
+	void showNetplay(const Input::Event &);
+	void showNetplayChat(const Input::Event &);
 	void startEmulation();
 	void pauseEmulation();
 	// 「后台运行」: the game keeps going on its own thread (sound only) while the
 	// app is in the background, a foreground service keeps the process alive
 	void setRunInBackground(bool on);
+	bool runBackgroundFrame(EmuAudio *);
 	// how bright the game shows behind the menu: the more see-through the
 	// menu is made, the less the game is dimmed
 	float menuVideoBrightness() const;
@@ -387,6 +394,7 @@ public:
 	AutosaveManager autosaveManager{*this};
 	InputManager inputManager;
 	RewindManager rewindManager{*this};
+	NetplayManager netplay{*this};
 	AssetManager assetManager;
 	FrameTimingStats frameTimingStats;
 	OutputTimingManager outputTimingManager;

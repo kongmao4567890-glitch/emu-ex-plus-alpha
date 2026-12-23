@@ -50,7 +50,6 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 {
 	bool isPushed = action.state == Input::Action::PUSHED;
 	auto& viewController = app.viewController();
-	auto& system = app.system();
 	assume(action.flags.appCode);
 	using enum AppKeyCode;
 	switch(AppKeyCode(action.code))
@@ -193,16 +192,14 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		{
 			if(!isPushed)
 				break;
-			auto suspendCtx = app.suspendEmulationThread();
-			system.reset(app, EmuSystem::ResetMode::SOFT);
+			app.resetSystem(EmuSystem::ResetMode::SOFT);
 		}
 		break;
 		case hardReset:
 		{
 			if(!isPushed)
 				break;
-			auto suspendCtx = app.suspendEmulationThread();
-			system.reset(app, EmuSystem::ResetMode::HARD);
+			app.resetSystem(EmuSystem::ResetMode::HARD);
 		}
 		break;
 		case resetMenu:
@@ -218,6 +215,13 @@ bool InputManager::handleAppActionKeyInput(EmuApp& app, InputAction action, cons
 		case macro4:
 			if(isPushed)
 				runMacro(app, int(action.code) - int(macro1));
+			return true;
+		case netplayTalk:
+			app.netplay.setTalkKey(isPushed);
+			return true;
+		case netplayChat:
+			if(isPushed)
+				app.showNetplayChat(srcEvent);
 			return true;
 	}
 	return false;
@@ -247,7 +251,11 @@ void InputManager::handleSystemKeyInput(EmuApp& app, KeyInfo keyInfo, Input::Act
 		app.defaultVController().updateSystemKeys(keyInfo, act == Input::Action::PUSHED);
 		for(auto code : keyInfo.codes)
 		{
-			app.system().handleInputAction(&app, {code, keyInfo.flags, act, metaState});
+			InputAction a{code, keyInfo.flags, act, metaState};
+			// 「联机对战」 sends the key to everyone, it's applied on the frame they all run it
+			if(app.netplay.captureInput(a))
+				continue;
+			app.system().handleInputAction(&app, a);
 		}
 	}
 }
@@ -695,6 +703,7 @@ void EmuApp::setDisabledInputKeys(std::span<const KeyCode> keys)
 		return;
 	vController.place();
 	system().clearInputBuffers();
+	netplay.onInputCleared();
 }
 
 void EmuApp::unsetDisabledInputKeys()
@@ -788,6 +797,8 @@ std::string_view toString(AppKeyCode code)
 		case AppKeyCode::macro2: return "C2";
 		case AppKeyCode::macro3: return "C3";
 		case AppKeyCode::macro4: return "C4";
+		case AppKeyCode::netplayTalk: return "联机：按住说话";
+		case AppKeyCode::netplayChat: return "联机：聊天";
 	};
 	return "";
 }

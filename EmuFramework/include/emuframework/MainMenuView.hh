@@ -43,7 +43,7 @@ public:
 	void loadStandardItems();
 	virtual void reloadItems();
 
-	static constexpr int STANDARD_ITEMS = 15;
+	static constexpr int STANDARD_ITEMS = 16;
 	static constexpr int MAX_SYSTEM_ITEMS = 5;
 
 protected:
@@ -55,6 +55,7 @@ protected:
 	TextMenuItem options;
 	TextMenuItem onScreenInputManager;
 	TextMenuItem inputManager;
+	TextMenuItem netplay;
 	TextMenuItem benchmark;
 	ConditionalMember<Config::Input::BLUETOOTH, TextMenuItem> scanWiimotes;
 	ConditionalMember<Config::Input::BLUETOOTH, TextMenuItem> bluetoothDisconnect;

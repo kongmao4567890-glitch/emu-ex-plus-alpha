@@ -108,6 +108,8 @@ bool RewindManager::rewindTo(EmuApp &app, size_t stepsBack)
 {
 	if(!maxStates || !stepsBack || stepsBack > availableStates())
 		return false;
+	if(!app.netplay.allowLocalStateChange())
+		return false;
 	// drop the saves newer than the one asked for, rewindState() loads the next
 	for(size_t i = 1; i < stepsBack; i++)
 	{
@@ -129,6 +131,8 @@ void RewindManager::rewindState(EmuApp &app)
 	auto prevIdx = stateIdx ? stateIdx - 1 : maxStates - 1;
 	auto &entry = stateEntries[prevIdx];
 	if(!entry.size)
+		return;
+	if(!app.netplay.allowLocalStateChange())
 		return;
 	log.info("rewinding to state index:{}", prevIdx);
 	app.readState({entry.data, std::exchange(entry.size, 0)});

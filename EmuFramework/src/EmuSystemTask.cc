@@ -394,7 +394,8 @@ bool EmuSystemTask::advanceFrames(FrameParams frameParams)
 	{
 		viewCtrl.presentTime = frameParams.presentTime(interval);
 	}
-	if(sys.shouldFastForward()) [[unlikely]]
+	// 「联机对战」: every side runs the same frames, so no skipping ahead
+	if(sys.shouldFastForward() && !app.netplay.inSync()) [[unlikely]]
 	{
 		// for skipping loading on disk-based computers
 		if(sys.skipForwardFrames({this}, 20))
@@ -441,6 +442,10 @@ bool EmuSystemTask::advanceFrames(FrameParams frameParams)
 	if(frameInfo.duration > Milliseconds{70})
 		frameInfo.advanced = std::min(frameInfo.advanced, 4);
 	EmuVideo *videoPtr = savedAdvancedFrames ? nullptr : &app.video;
+	// 「联机对战」: only the frames everyone's keys have arrived for
+	int netFrames = app.netplay.prepareFrames(frameInfo.advanced);
+	if(netFrames == 0)
+		return false;
 	bool shouldWait{};
 	if(videoPtr)
 	{
@@ -449,7 +454,20 @@ bool EmuSystemTask::advanceFrames(FrameParams frameParams)
 		shouldWait = setWaitForPresent();
 	}
 	//log.debug("running {} frame(s), skip:{}", frameInfo.advanced, !videoPtr);
-	sys.runFrames({this}, videoPtr, audioPtr, frameInfo.advanced);
+	if(netFrames > 0)
+	{
+		if(!app.netplay.runFrames({this}, videoPtr, audioPtr, netFrames) && videoPtr)
+		{
+			// the session changed under it, nothing went to the screen to wait for
+			waitingForPresent_ = false;
+			app.inputManager.turboActions.update(app);
+			return false;
+		}
+	}
+	else
+	{
+		sys.runFrames({this}, videoPtr, audioPtr, frameInfo.advanced);
+	}
 	app.inputManager.turboActions.update(app);
 	if(!videoPtr)
 		return false;

@@ -14,6 +14,12 @@
 	along with Imagine.  If not, see <http://www.gnu.org/licenses/> */
 
 #include <imagine/base/ApplicationContext.hh>
+#if !defined __ANDROID__
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#endif
 #include <imagine/base/Application.hh>
 #include <imagine/base/PerformanceHintManager.hh>
 #include <imagine/base/GameManager.hh>
@@ -385,6 +391,45 @@ FS::PathString ApplicationContext::shareDirectory() const { return FS::pathStrin
 [[gnu::weak]] bool ApplicationContext::shareFiles(std::span<const std::string>, std::string_view) const { return false; }
 
 [[gnu::weak]] void ApplicationContext::setBackgroundService(bool, std::string_view, std::string_view) const {}
+
+[[gnu::weak]] std::string ApplicationContext::networkAddresses() const
+{
+	std::string list;
+	#if !defined __ANDROID__
+	ifaddrs *addrs{};
+	if(getifaddrs(&addrs) != 0)
+		return list;
+	for(auto a = addrs; a; a = a->ifa_next)
+	{
+		if(!a->ifa_addr || (a->ifa_flags & IFF_LOOPBACK) || !(a->ifa_flags & IFF_UP))
+			continue;
+		char host[INET6_ADDRSTRLEN]{}, bcast[INET6_ADDRSTRLEN]{};
+		if(a->ifa_addr->sa_family == AF_INET)
+		{
+			inet_ntop(AF_INET, &((sockaddr_in*)a->ifa_addr)->sin_addr, host, sizeof(host));
+			if((a->ifa_flags & IFF_BROADCAST) && a->ifa_broadaddr)
+				inet_ntop(AF_INET, &((sockaddr_in*)a->ifa_broadaddr)->sin_addr, bcast, sizeof(bcast));
+		}
+		else if(a->ifa_addr->sa_family == AF_INET6)
+		{
+			inet_ntop(AF_INET6, &((sockaddr_in6*)a->ifa_addr)->sin6_addr, host, sizeof(host));
+		}
+		else
+		{
+			continue;
+		}
+		list += std::format("{} {} {}\n", a->ifa_name, host, bcast[0] ? bcast : "-");
+	}
+	freeifaddrs(addrs);
+	#endif
+	return list;
+}
+
+[[gnu::weak]] void ApplicationContext::setMulticastLock(bool) const {}
+
+[[gnu::weak]] bool ApplicationContext::hasPermission(Permission) const { return true; }
+
+[[gnu::weak]] void ApplicationContext::setClipboardText(std::string_view) const {}
 
 [[gnu::weak]] bool ApplicationContext::usesPermission(Permission) const { return false; }
 

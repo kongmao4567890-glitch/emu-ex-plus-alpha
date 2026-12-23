@@ -55,6 +55,9 @@ enum class AppKeyCode : KeyCode
 	macro2,
 	macro3,
 	macro4,
+	// 「联机对战」
+	netplayTalk,
+	netplayChat,
 };
 
 inline constexpr struct AppKeys
@@ -78,6 +81,8 @@ inline constexpr struct AppKeys
 	softReset = KeyInfo::appKey(AppKeyCode::softReset),
 	hardReset = KeyInfo::appKey(AppKeyCode::hardReset),
 	resetMenu = KeyInfo::appKey(AppKeyCode::resetMenu),
+	netplayTalk = KeyInfo::appKey(AppKeyCode::netplayTalk),
+	netplayChat = KeyInfo::appKey(AppKeyCode::netplayChat),
 	exitApp = KeyInfo::appKey(AppKeyCode::exitApp);
 
 	constexpr const KeyInfo *data() const { return &openMenu; }

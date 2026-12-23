@@ -814,6 +814,13 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		return false;
 	}
 
+	boolean hasPermission(String permission)
+	{
+		if(android.os.Build.VERSION.SDK_INT < 23)
+			return true;
+		return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+	}
+
 	void makeErrorPopup(String text)
 	{
 		TextView view = new TextView(this);
@@ -851,6 +858,83 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		catch(Throwable e)
 		{
 			Log.w("BaseActivity", "background service: " + e);
+		}
+	}
+
+	// 「联机对战」: this device's network addresses, "interface address broadcast" per line
+	String netAddresses()
+	{
+		StringBuilder sb = new StringBuilder();
+		try
+		{
+			java.util.Enumeration<java.net.NetworkInterface> ifs = java.net.NetworkInterface.getNetworkInterfaces();
+			while(ifs != null && ifs.hasMoreElements())
+			{
+				java.net.NetworkInterface ni = ifs.nextElement();
+				if(!ni.isUp() || ni.isLoopback())
+					continue;
+				for(java.net.InterfaceAddress ia : ni.getInterfaceAddresses())
+				{
+					java.net.InetAddress a = ia.getAddress();
+					if(a == null)
+						continue;
+					String host = a.getHostAddress();
+					int zone = host.indexOf('%');
+					if(zone >= 0)
+						host = host.substring(0, zone);
+					java.net.InetAddress bc = ia.getBroadcast();
+					String bcast = bc != null ? bc.getHostAddress() : "-";
+					sb.append(ni.getName()).append(' ').append(host).append(' ').append(bcast).append('\n');
+				}
+			}
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "network addresses: " + e);
+		}
+		return sb.toString();
+	}
+
+	private android.net.wifi.WifiManager.MulticastLock multicastLock;
+
+	void setMulticastLock(boolean on)
+	{
+		try
+		{
+			if(on)
+			{
+				if(multicastLock == null)
+				{
+					android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+					if(wifi == null)
+						return;
+					multicastLock = wifi.createMulticastLock("emuex-netplay");
+					multicastLock.setReferenceCounted(false);
+				}
+				multicastLock.acquire();
+			}
+			else if(multicastLock != null && multicastLock.isHeld())
+			{
+				multicastLock.release();
+			}
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "multicast lock: " + e);
+		}
+	}
+
+	void setClipboardText(String text)
+	{
+		try
+		{
+			android.content.ClipboardManager cm = (android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+			if(cm != null)
+				cm.setPrimaryClip(android.content.ClipData.newPlainText("text", text));
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "clipboard: " + e);
 		}
 	}
 

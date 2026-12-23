@@ -464,6 +464,7 @@ void EmuSystem::start(EmuApp &app)
 	if(AppMeta::inputHasKeyboard)
 		app.defaultVController().keyboard().setShiftActive(false);
 	clearInputBuffers();
+	app.netplay.onInputCleared();
 	resetFrameTiming();
 	onStart();
 	app.startAudio();

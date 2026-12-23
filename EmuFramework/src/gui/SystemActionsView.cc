@@ -175,7 +175,8 @@ SystemActionsView::SystemActionsView(ViewAttachParams attach, bool customMenu):
 					.onYes = [this]
 					{
 						app().video.takeGameScreenshot();
-						system().runFrame({}, &app().video, nullptr);
+						if(!app().netplay.inSync())
+							system().runFrame({}, &app().video, nullptr);
 					}
 				}), e);
 		}

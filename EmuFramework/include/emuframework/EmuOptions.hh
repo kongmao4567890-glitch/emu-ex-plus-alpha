@@ -106,6 +106,8 @@ enum ConfigKey { CFGKEY_SOUND = 0, CFGKEY_TOUCH_CONTROL_DISPLAY = 1,
 	CFGKEY_SOUND_FF_SEGMENT_LEN = 137,
 	// CRT TV effects: glow | scanline/dot strength << 8 | curvature << 16, in percent
 	CFGKEY_VIDEO_CRT_TUNING = 138,
+	// 「联机对战」: NetplaySettings::serialize()
+	CFGKEY_NETPLAY_SETTINGS = 139,
 	// 256+ is reserved
 };
 

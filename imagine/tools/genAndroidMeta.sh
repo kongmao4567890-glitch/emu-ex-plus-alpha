@@ -208,6 +208,14 @@ fi
 
 # the in-game translator sends the picture to an online translation service
 echo '	<uses-permission android:name="android.permission.INTERNET" />' >> $outPath
+# 「联机对战」: rooms on the LAN or over the internet, with voice chat
+echo '	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+	<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+	<uses-permission android:name="android.permission.RECORD_AUDIO" />
+	<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+	<uses-feature android:name="android.hardware.microphone" android:required="false" />
+	<uses-feature android:name="android.hardware.wifi" android:required="false" />' >> $outPath
 # 「后台运行」: a foreground service keeps a game playing while the app is away
 echo '	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />

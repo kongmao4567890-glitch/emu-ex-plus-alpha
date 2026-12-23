@@ -1,0 +1,135 @@
+#pragma once
+
+/*  This file is part of EmuFramework.
+
+	Imagine is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Imagine is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
+
+// 「联机对战」: playing together on the LAN or over the internet, with chat
+// and voice. The engine is src/netplay/NetplayCore, this ties it to the app.
+
+#include <emuframework/EmuSystemTaskContext.hh>
+#include <emuframework/inputDefs.hh>
+#ifndef IG_USE_MODULE_STD
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+#endif
+
+namespace EmuEx
+{
+
+class EmuApp;
+class EmuVideo;
+class EmuAudio;
+
+namespace Netplay
+{
+class Core;
+}
+
+struct NetplaySettings
+{
+	std::string nickname;
+	std::string relayAddr;
+	std::string lastAddr;
+	std::string lastRoomCode;
+	uint16_t port{55435};
+	int8_t inputDelay{}; // frames, 0 = from the ping
+	bool voice{true};
+	bool pushToTalk{}; // off: talk whenever there's a voice
+	uint8_t voiceVolume{100}, micVolume{100}; // percent
+	bool autoResync{true};
+
+	std::string serialize() const;
+	void parse(std::string_view);
+	bool isDefault() const { return serialize() == NetplaySettings{}.serialize(); }
+};
+
+struct NetplayChatLine
+{
+	std::string name{}, text{};
+	bool self{}, system{};
+};
+
+class NetplayManager
+{
+public:
+	NetplayManager(EmuApp &);
+	~NetplayManager();
+	NetplaySettings settings;
+	std::vector<NetplayChatLine> chat;
+	int unreadChat{};
+
+	Netplay::Core &core();
+	bool isActive() const;
+	bool inSync() const;
+	bool isHost() const;
+	bool hostRoom(std::string &err);
+	bool hostRelayRoom(std::string &err);
+	bool joinRoom(const std::string &addr, std::string &err);
+	bool joinRelayRoom(const std::string &code, std::string &err);
+	void leave();
+	bool startSearch();
+	void stopSearch();
+	std::string statusText() const;
+	std::string nickname() const;
+	// where others can reach this device, LAN IPv4 first, then public IPv6
+	std::vector<std::string> joinAddresses() const;
+	void sendChat(std::string_view);
+	void addSystemLine(std::string text);
+	// voice
+	void applyVoiceSettings();
+	bool voiceActive() const;
+	bool micActive() const;
+	void setTalkKey(bool down);
+	bool talking() const;
+	// the in-game bar's 麦克风: mutes the open mic, or latches push-to-talk
+	void toggleMic();
+	bool micLive() const;
+	// open views refresh themselves on changes
+	void addListener(const void *owner, std::function<void()>);
+	void removeListener(const void *owner);
+
+	// framework hooks
+	// a key from this side's player: true when netplay took it
+	bool captureInput(const InputAction &);
+	// emulation thread: frames that can run, 0 to wait, -1 when not playing together
+	int prepareFrames(int wanted);
+	// true when the last frame went to the video
+	bool runFrames(EmuSystemTaskContext, EmuVideo *, EmuAudio *, int frames);
+	// main thread: a game was loaded or closed
+	void onContentChanged();
+	// a load/reset this side wants to do: false (with a message unless quiet) for a client in play
+	bool allowLocalStateChange(bool quiet = false);
+	void onLocalStateChanged();
+	// the system's keys were all released locally (on resume and such)
+	void onInputCleared();
+
+	struct Impl;
+
+private:
+	EmuApp &app;
+	std::unique_ptr<Impl> impl;
+
+	void processEvents();
+	void notify();
+	void setActive(bool);
+	void tick();
+	void updateMulticastLock();
+};
+
+}

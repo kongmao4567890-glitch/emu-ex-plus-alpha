@@ -66,7 +66,8 @@ using DirectoryEntryDelegate = DelegateFuncS<sizeof(void*)*3, bool(const FS::dir
 enum class Permission
 {
 	WRITE_EXT_STORAGE,
-	COARSE_LOCATION
+	COARSE_LOCATION,
+	RECORD_AUDIO,
 };
 
 struct SystemUIStyleFlags
@@ -257,11 +258,19 @@ public:
 	bool shareFiles(std::span<const std::string> names, std::string_view mimeType = "*/*") const;
 	// an ongoing notification and service keeping the app running while it's in the background
 	void setBackgroundService(bool on, std::string_view title, std::string_view text) const;
+	// the device's network addresses, one "interface address broadcast" line each
+	// (broadcast is "-" when there's none, IPv6 addresses have no zone)
+	std::string networkAddresses() const;
+	// Wi-Fi may drop broadcast packets to save power, this lets them in (LAN room search)
+	void setMulticastLock(bool on) const;
+	void setClipboardText(std::string_view text) const;
 
 	// Permissions
 	bool usesPermission(Permission p) const;
 	bool permissionIsRestricted(Permission p) const;
 	bool requestPermission(Permission p);
+	// granted already, without asking
+	bool hasPermission(Permission p) const;
 
 	// Date & Time
 	std::string formatDateAndTime(WallClockTimePoint timeSinceEpoch);

@@ -335,6 +335,8 @@ std::string_view floatItemName(FloatItemId id)
 		case FloatItemId::sound: return "声音";
 		case FloatItemId::gameMenu: return "菜单";
 		case FloatItemId::exitGame: return "退出游戏";
+		case FloatItemId::netplayChat: return "聊天";
+		case FloatItemId::netplayMic: return "麦克风";
 	}
 	return "";
 }

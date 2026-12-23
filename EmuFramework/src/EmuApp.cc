@@ -154,6 +154,7 @@ void EmuApp::closeSystem()
 	autosaveManager.resetSlot();
 	rewindManager.clear();
 	viewController().onSystemClosed();
+	netplay.onContentChanged();
 }
 
 void EmuApp::closeSystemWithoutSave()
@@ -921,7 +922,8 @@ void EmuApp::startBackgroundRun()
 				for(int i = 0; i < 8 && audio.framesWritten() < targetFrames &&
 					bgRunActive.load(std::memory_order_relaxed); i++)
 				{
-					sys.runFrames({&systemTask}, nullptr, &audio, 1);
+					if(!runBackgroundFrame(&audio))
+						break;
 				}
 				std::this_thread::sleep_for(Milliseconds{5});
 				// nothing plays the sound (no output device): go by the clock below
@@ -946,7 +948,7 @@ void EmuApp::startBackgroundRun()
 		auto next = SteadyClock::now();
 		while(bgRunActive.load(std::memory_order_relaxed))
 		{
-			sys.runFrames({&systemTask}, nullptr, audio ? &audio : nullptr, 1);
+			runBackgroundFrame(audio ? &audio : nullptr);
 			next += frameTime;
 			auto now = SteadyClock::now();
 			// fell far behind (the device slept): don't try to catch up
@@ -955,6 +957,31 @@ void EmuApp::startBackgroundRun()
 			std::this_thread::sleep_until(next);
 		}
 	}};
+}
+
+bool EmuApp::runBackgroundFrame(EmuAudio *audioPtr)
+{
+	// 「联机对战」 keeps going in the background too, at the pace of everyone's keys
+	int frames = netplay.prepareFrames(1);
+	if(frames == 0)
+		return false;
+	if(frames > 0)
+	{
+		netplay.runFrames({&systemTask}, nullptr, audioPtr, frames);
+		inputManager.turboActions.update(*this);
+		return true;
+	}
+	system().runFrames({&systemTask}, nullptr, audioPtr, 1);
+	return true;
+}
+
+void EmuApp::resetSystem(EmuSystem::ResetMode mode)
+{
+	if(!netplay.allowLocalStateChange())
+		return;
+	auto suspendCtx = suspendEmulationThread();
+	system().reset(*this, mode);
+	netplay.onLocalStateChanged();
 }
 
 void EmuApp::stopBackgroundRun()
@@ -1089,6 +1116,7 @@ void EmuApp::reloadSystem(EmuSystemCreateParams params)
 			[](int, int, const char*){ return true; });
 		onSystemCreated();
 		system().loadBackupMemory(*this);
+		netplay.onLocalStateChanged();
 	}
 	catch(...)
 	{
@@ -1117,6 +1145,7 @@ void EmuApp::onSystemCreated()
 		postErrorMessage(4, "回退（倒带）功能内存不足");
 	}
 	viewController().onSystemCreated();
+	netplay.onContentChanged();
 }
 
 void EmuApp::promptSystemReloadDueToSetOption(ViewAttachParams attach, const Input::Event &e, EmuSystemCreateParams params)
@@ -1248,10 +1277,14 @@ void EmuApp::setupStaticBackupMemoryFile(FileIO &io, std::string_view ext, size_
 
 void EmuApp::readState(std::span<uint8_t> buff)
 {
+	// 「联机对战」: a client's game is the host's, the host's loads go to everyone
+	if(!netplay.allowLocalStateChange(true))
+		return;
 	auto suspendCtx = suspendEmulationThread();
 	system().readState(*this, buff);
 	system().clearInputBuffers();
 	autosaveManager.resetTimer();
+	netplay.onLocalStateChanged();
 }
 
 size_t EmuApp::writeState(std::span<uint8_t> buff, SaveStateFlags flags)
@@ -1646,8 +1679,8 @@ void EmuApp::translateScreen()
 	postMessage("正在识别翻译…");
 	viewController().inputView.translationOverlay().clear();
 	video.captureNextFrame();
-	// a paused game runs one frame to have one to send
-	if(!viewController().isShowingEmulation())
+	// a paused game runs one frame to have one to send (not in 「联机对战」, everyone's game would differ)
+	if(!viewController().isShowingEmulation() && !netplay.inSync())
 		system().runFrame({}, &video, nullptr);
 }
 
@@ -1703,12 +1736,15 @@ bool EmuApp::loadState(CStringView path)
 		postErrorMessage("没有正在运行的游戏");
 		return false;
 	}
+	if(!netplay.allowLocalStateChange())
+		return false;
 	log.info("loading state {}", path);
 	auto suspendCtx = suspendEmulationThread();
 	try
 	{
 		system().loadState(*this, path);
 		autosaveManager.resetTimer();
+		netplay.onLocalStateChanged();
 		return true;
 	}
 	catch(std::exception &err)

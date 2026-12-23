@@ -102,6 +102,8 @@ static void updateTexture(const EmuApp &app, VControllerElement &e, Gfx::Rendere
 						case macro2:
 						case macro3:
 						case macro4: break;
+						case netplayTalk: return app.asset(AssetID::speed);
+						case netplayChat: return app.asset(AssetID::menu);
 					}
 					return app.asset(AssetID::more);
 				}());

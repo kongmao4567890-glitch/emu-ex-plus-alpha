@@ -47,6 +47,8 @@ static Icon itemIcon(FloatItemId id)
 		case FloatItemId::sound: return Icon::volume;
 		case FloatItemId::gameMenu: return Icon::grid;
 		case FloatItemId::exitGame: return Icon::power;
+		case FloatItemId::netplayChat: return Icon::messageCircle;
+		case FloatItemId::netplayMic: return Icon::mic;
 	}
 	return Icon::settings;
 }
@@ -114,6 +116,13 @@ std::string FloatBar::label(FloatItemId id) const
 	{
 		case FloatItemId::speed: return GameActions::speedLabel(app());
 		case FloatItemId::sound: return app().audio.isEnabled() ? "声音:开" : "声音:关";
+		case FloatItemId::netplayChat:
+			return app().netplay.unreadChat ? std::format("聊天({})", app().netplay.unreadChat) : std::string{"聊天"};
+		case FloatItemId::netplayMic:
+			if(!app().netplay.micActive())
+				return "麦克风:无";
+			return app().netplay.micLive() ? (app().netplay.settings.pushToTalk ? "说话中" : "麦克风:开") :
+				(app().netplay.settings.pushToTalk ? "点击说话" : "麦克风:关");
 		default: return std::string{floatItemName(id)};
 	}
 }
@@ -159,6 +168,12 @@ void FloatBar::layout()
 		{
 			if(i.shown)
 				items.push_back(FloatItemId(i.id));
+		}
+		if(app().netplay.isActive())
+		{
+			items.push_back(FloatItemId::netplayChat);
+			if(app().netplay.settings.voice)
+				items.push_back(FloatItemId::netplayMic);
 		}
 		int count = items.size();
 		int cols = std::clamp(count, 1, 4);
@@ -310,6 +325,15 @@ void FloatBar::run(FloatItemId id, const Input::Event &e)
 			collapse();
 			vc.showGameMenu(GameMenuTab::General, e);
 			GameActions::confirmExit(vc.top(), e);
+			return;
+		case FloatItemId::netplayChat:
+			collapse();
+			emuApp.showNetplayChat(e);
+			return;
+		case FloatItemId::netplayMic:
+			emuApp.netplay.toggleMic();
+			rebuild();
+			view.postDraw();
 			return;
 	}
 }

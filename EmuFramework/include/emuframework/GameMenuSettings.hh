@@ -29,6 +29,8 @@ enum class FloatItemId : uint8_t
 {
 	cheats, saves, rewind, speed, screenshot, translate, settings,
 	quickSave, quickLoad, reload, sound, gameMenu, exitGame,
+	// shown by themselves during 「联机对战」, not part of floatItems
+	netplayChat, netplayMic,
 };
 inline constexpr int floatItemCount = 13;
 

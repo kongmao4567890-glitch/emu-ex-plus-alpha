@@ -1,0 +1,461 @@
+// Tests 「联机对战」's engine on its own: a few players in one process with a
+// small deterministic "emulator", random keys, pauses, players joining and
+// leaving, a forced desync, the relay server and the LAN room search. Every
+// frame two players both ran in the same epoch must leave the same state.
+//
+// build: g++ -std=c++23 -O1 -pthread -I../../src/netplay netplay_test.cc ../../src/netplay/NetplayCore.cc -lz
+// run:   ./a.out [path to tools/netplay-relay/relay.py]
+
+#include "NetplayCore.hh"
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <set>
+#include <csignal>
+#include <unistd.h>
+#include <sys/wait.h>
+
+using namespace EmuEx::Netplay;
+using namespace std::chrono_literals;
+
+static int failures;
+#define CHECK(cond, ...) do { if(!(cond)) { failures++; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while(0)
+
+struct MockEmu : EmuHooks
+{
+	struct State
+	{
+		uint64_t frames{}, acc{};
+		uint32_t pad[maxSlots]{};
+		uint64_t jitter{}; // like a sound resampler's position: differs per device
+	} st;
+	std::mutex mtx;
+	Core *core{};
+	bool unstable{}; // saves a field that runs differently on each side
+	uint64_t jitterStep{1};
+	std::map<std::pair<uint32_t, uint32_t>, uint64_t> history;
+
+	size_t stateSize() override { return sizeof(State); }
+	size_t saveState(std::span<uint8_t> b) override
+	{
+		std::scoped_lock l{mtx};
+		auto copy = st;
+		if(!unstable)
+			copy.jitter = 0;
+		std::memcpy(b.data(), &copy, sizeof(copy));
+		return sizeof(copy);
+	}
+	bool loadState(std::span<uint8_t> b, std::string &err) override
+	{
+		if(b.size() != sizeof(State))
+		{
+			err = "size";
+			return false;
+		}
+		std::scoped_lock l{mtx};
+		std::memcpy(&st, b.data(), sizeof(st));
+		return true;
+	}
+	void clearInput() override
+	{
+		std::scoped_lock l{mtx};
+		std::memset(st.pad, 0, sizeof(st.pad));
+	}
+	void applyInput(int player, InputEvent e) override
+	{
+		std::scoped_lock l{mtx};
+		auto bit = 1u << (e.code % 32);
+		if(e.state)
+			st.pad[player] |= bit;
+		else
+			st.pad[player] &= ~bit;
+	}
+	void step()
+	{
+		st.acc = (st.acc ^ (st.pad[0] + 31ull * st.pad[1] + 977ull * st.pad[2] + 7919ull * st.pad[3])) * 6364136223846793005ull + st.frames;
+		st.frames++;
+		st.jitter += jitterStep;
+	}
+	void runFrame(bool) override
+	{
+		std::scoped_lock l{mtx};
+		step();
+		auto [epoch, frame] = core->emuFrame();
+		auto copy = st;
+		copy.jitter = 0;
+		history[{epoch, frame}] = hashBytes({(const uint8_t*)&copy, sizeof(copy)});
+	}
+	void freeFrame()
+	{
+		std::scoped_lock l{mtx};
+		step();
+	}
+};
+
+struct Node
+{
+	std::string name;
+	Core core;
+	MockEmu emu;
+	std::thread emuThread, inputThread;
+	std::atomic_bool run{true}, paused{false}, typing{true};
+	std::atomic_int voiceHeard{};
+	std::mutex evMutex;
+	std::vector<Event> events;
+	uint32_t seed;
+
+	Node(std::string n, uint32_t seed_): name{std::move(n)}, seed{seed_}
+	{
+		emu.core = &core;
+		core.config.nickname = name;
+		core.config.app = "TEST.emu";
+		core.config.maxPlayers = 4;
+		core.onWake = [this]
+		{
+			auto evs = core.takeEvents();
+			std::scoped_lock l{evMutex};
+			for(auto &e : evs)
+			{
+				if(e.type == EventType::chat || e.type == EventType::notice || e.type == EventType::error)
+					std::printf("  [%s] %s%s%s\n", name.c_str(), e.name.c_str(), e.name.empty() ? "" : ": ", e.text.c_str());
+				events.push_back(std::move(e));
+			}
+		};
+		core.onVoice = [this](int, std::span<const uint8_t> d) { if(d.size() == 164) voiceHeard++; };
+	}
+
+	void start()
+	{
+		emuThread = std::thread{[this]
+		{
+			std::mt19937 rng{seed};
+			auto next = Clock::now();
+			while(run)
+			{
+				next += std::chrono::microseconds(16667);
+				// uneven timing, like a real device
+				std::this_thread::sleep_until(next + std::chrono::microseconds(rng() % 4000));
+				if(paused)
+					continue;
+				int wanted = (rng() % 8 == 0) ? 2 : 1;
+				int k = core.prepareFrames(emu, wanted);
+				if(k < 0)
+					emu.freeFrame();
+				else if(k > 0)
+					core.runFrames(emu, k);
+			}
+		}};
+		inputThread = std::thread{[this]
+		{
+			std::mt19937 rng{seed * 7 + 1};
+			while(run)
+			{
+				std::this_thread::sleep_for(std::chrono::milliseconds(20 + rng() % 120));
+				if(!typing)
+					continue;
+				InputEvent e{uint8_t(rng() % 12), 0, uint8_t(rng() % 2)};
+				if(!core.captureInput(e))
+					emu.applyInput(0, e); // free play, straight to the game
+			}
+		}};
+	}
+
+	void stop()
+	{
+		run = false;
+		if(emuThread.joinable())
+			emuThread.join();
+		if(inputThread.joinable())
+			inputThread.join();
+		core.stop();
+	}
+
+	bool sawChat(std::string_view text)
+	{
+		std::scoped_lock l{evMutex};
+		for(auto &e : events)
+		{
+			if(e.type == EventType::chat && e.text == text)
+				return true;
+		}
+		return false;
+	}
+
+	~Node() { stop(); }
+};
+
+static bool waitFor(auto &&cond, std::chrono::milliseconds timeout)
+{
+	auto end = Clock::now() + timeout;
+	while(Clock::now() < end)
+	{
+		if(cond())
+			return true;
+		std::this_thread::sleep_for(20ms);
+	}
+	return cond();
+}
+
+static size_t compareHistories(Node &a, Node &b)
+{
+	std::scoped_lock la{a.emu.mtx};
+	std::scoped_lock lb{b.emu.mtx};
+	size_t same = 0, diff = 0;
+	for(auto &[k, h] : a.emu.history)
+	{
+		auto it = b.emu.history.find(k);
+		if(it == b.emu.history.end())
+			continue;
+		if(it->second == h)
+			same++;
+		else
+		{
+			if(diff < 3)
+				std::printf("  mismatch %s/%s epoch %u frame %u\n", a.name.c_str(), b.name.c_str(), k.first, k.second);
+			diff++;
+		}
+	}
+	CHECK(diff == 0, "%zu of %zu shared frames differ between %s and %s", diff, diff + same, a.name.c_str(), b.name.c_str());
+	return same;
+}
+
+static GameInfo game{true, "TEST", "Some Game (J)", "Some Game (J).nes"};
+
+static void sendVoice(Node &n, int packets)
+{
+	std::vector<uint8_t> pkt(164, 0x55);
+	for(int i = 0; i < packets; i++)
+	{
+		n.core.sendVoice(pkt);
+		std::this_thread::sleep_for(5ms);
+	}
+}
+
+static void testDirect()
+{
+	std::printf("== direct: host + 2 clients\n");
+	uint16_t port = 46000 + getpid() % 1000;
+	Node host{"主机", 1}, a{"小明", 2}, b{"小红", 3};
+	std::string err;
+	host.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "host: %s", err.c_str());
+	host.start();
+	a.start();
+	b.start();
+	a.core.setGame(game);
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "join: %s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 5s), "a didn't sync");
+	CHECK(a.core.localSlot() == 1, "a slot %d", a.core.localSlot());
+	std::this_thread::sleep_for(3s);
+	a.core.sendChat("你好！");
+	host.core.sendChat("开始吧");
+	CHECK(waitFor([&]{ return host.sawChat("你好！") && a.sawChat("开始吧"); }, 2s), "chat not delivered");
+	sendVoice(a, 20);
+	CHECK(waitFor([&]{ return host.voiceHeard >= 20; }, 2s), "voice a->host: %d", host.voiceHeard.load());
+
+	std::printf("-- third player joins\n");
+	b.core.setGame(game);
+	CHECK(b.core.startClient("127.0.0.1:" + std::to_string(port), err), "b join: %s", err.c_str());
+	CHECK(waitFor([&]{ return b.core.inSync(); }, 5s), "b didn't sync");
+	CHECK(b.core.localSlot() == 2, "b slot %d", b.core.localSlot());
+	std::this_thread::sleep_for(3s);
+	sendVoice(b, 10);
+	CHECK(waitFor([&]{ return a.voiceHeard >= 10; }, 2s), "voice b->a through host: %d", a.voiceHeard.load());
+	b.core.sendChat("我来了");
+	CHECK(waitFor([&]{ return a.sawChat("我来了"); }, 2s), "chat b->a");
+	auto peers = a.core.peers();
+	CHECK(peers.size() == 3, "a sees %zu peers", peers.size());
+
+	std::printf("-- a pauses for 2s\n");
+	a.paused = true;
+	std::this_thread::sleep_for(1500ms);
+	auto w = host.core.waitingFor(500ms);
+	CHECK(w.find("小明") != std::string::npos, "host waiting for '%s'", w.c_str());
+	a.emu.clearInput(); // the game's input cleared while in the menu
+	a.core.notifyInputCleared();
+	std::this_thread::sleep_for(500ms);
+	a.paused = false;
+	std::this_thread::sleep_for(2s);
+
+	std::printf("-- host loads a state\n");
+	host.paused = true;
+	std::this_thread::sleep_for(100ms);
+	{
+		std::scoped_lock l{host.emu.mtx};
+		host.emu.st.acc ^= 0x1234;
+	}
+	host.core.notifyStateChanged();
+	host.paused = false;
+	std::this_thread::sleep_for(3s);
+
+	std::printf("-- forced desync on b, host must notice\n");
+	{
+		std::scoped_lock l{b.emu.mtx};
+		b.emu.st.acc ^= 0xDEAD;
+	}
+	std::this_thread::sleep_for(8s);
+	CHECK(!host.core.autoResyncDisabled(), "auto resync turned off");
+
+	std::printf("-- b leaves\n");
+	b.run = false;
+	b.stop();
+	std::this_thread::sleep_for(3s);
+	CHECK(host.core.peers().size() == 2, "host sees %zu peers", host.core.peers().size());
+	CHECK(a.core.inSync(), "a lost sync after b left");
+
+	host.typing = a.typing = false;
+	std::this_thread::sleep_for(300ms);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	// the desync forced on b stays in b's history before the resync, skip b there
+	auto n1 = compareHistories(host, a);
+	std::printf("   host/a: %zu frames compared\n", n1);
+	CHECK(n1 > 1000, "too few frames compared");
+	{
+		// b: everything except the epoch it was tampered with
+		std::scoped_lock l{b.emu.mtx};
+		uint32_t badEpoch = 0;
+		std::scoped_lock lh{host.emu.mtx};
+		for(auto &[k, h] : b.emu.history)
+		{
+			auto it = host.emu.history.find(k);
+			if(it != host.emu.history.end() && it->second != h)
+				badEpoch = std::max(badEpoch, k.first);
+		}
+		size_t same = 0, diff = 0;
+		for(auto &[k, h] : b.emu.history)
+		{
+			if(k.first == badEpoch)
+				continue;
+			auto it = host.emu.history.find(k);
+			if(it == host.emu.history.end())
+				continue;
+			(it->second == h ? same : diff)++;
+		}
+		std::printf("   host/b: %zu frames compared (tampered epoch %u left out)\n", same, badEpoch);
+		CHECK(diff == 0, "host/b differ in %zu frames", diff);
+		CHECK(same > 500, "too few host/b frames");
+		CHECK(badEpoch > 0, "the forced desync never showed");
+	}
+}
+
+static void testUnstableState()
+{
+	std::printf("== a state that saves differently on each side\n");
+	uint16_t port = 47000 + getpid() % 1000;
+	Node host{"主机", 11}, a{"客人", 12};
+	host.emu.unstable = a.emu.unstable = true;
+	a.emu.jitterStep = 2;
+	std::string err;
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	host.start();
+	a.start();
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync(); }, 5s), "no sync");
+	CHECK(waitFor([&]{ return host.core.autoResyncDisabled(); }, 25s), "auto resync never gave up");
+	std::this_thread::sleep_for(2s);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	auto n = compareHistories(host, a);
+	std::printf("   %zu frames compared\n", n);
+}
+
+static void testRelay(const char *relayPath)
+{
+	std::printf("== relay server\n");
+	uint16_t relayPort = 48000 + getpid() % 1000;
+	pid_t pid = fork();
+	if(pid == 0)
+	{
+		auto portStr = std::to_string(relayPort);
+		execlp("python3", "python3", relayPath, "--port", portStr.c_str(), "--bind", "127.0.0.1", (char*)nullptr);
+		_exit(127);
+	}
+	std::this_thread::sleep_for(800ms);
+	Node host{"房主", 21}, a{"远方的朋友", 22};
+	std::string err, relay = "127.0.0.1:" + std::to_string(relayPort);
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHostRelay(relay, err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return !host.core.roomCode().empty(); }, 3s), "no room code");
+	auto code = host.core.roomCode();
+	std::printf("   room code %s\n", code.c_str());
+	host.start();
+	a.start();
+	Node bad{"走错房间", 23};
+	CHECK(bad.core.startClientRelay(relay, "000000" == code ? "111111" : "000000", err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return bad.core.phase() == Phase::failed; }, 3s), "wrong code didn't fail");
+	CHECK(a.core.startClientRelay(relay, code, err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync(); }, 6s), "no sync through relay");
+	a.core.sendChat("通过中转服务器");
+	CHECK(waitFor([&]{ return host.sawChat("通过中转服务器"); }, 2s), "relay chat");
+	std::this_thread::sleep_for(4s);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	auto n = compareHistories(host, a);
+	std::printf("   %zu frames compared\n", n);
+	CHECK(n > 100, "too few frames");
+	host.core.stop();
+	a.core.stop();
+	kill(pid, SIGTERM);
+	waitpid(pid, nullptr, 0);
+}
+
+static void testDiscovery()
+{
+	std::printf("== LAN room search\n");
+	uint16_t port = 49000 + getpid() % 500;
+	Node host{"局域网主机", 31}, a{"搜索者", 32};
+	std::string err;
+	host.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	CHECK(a.core.startDiscovery({"127.0.0.1"}), "discovery");
+	CHECK(waitFor([&]{ return !a.core.rooms().empty(); }, 4s), "no room found");
+	auto rooms = a.core.rooms();
+	if(!rooms.empty())
+	{
+		auto &r = rooms[0];
+		std::printf("   found %s:%u %s「%s」%d/%d\n", r.address.c_str(), r.port, r.hostName.c_str(), r.game.c_str(), r.players, r.maxPlayers);
+		CHECK(r.port == port && r.hostName == "局域网主机" && r.game == game.contentName, "room info");
+	}
+	a.core.stopDiscovery();
+	CHECK(!a.core.isActive(), "discovery left a session");
+}
+
+static void testRejects()
+{
+	std::printf("== rejects\n");
+	uint16_t port = 49600 + getpid() % 300;
+	Node host{"主机", 41}, a{"别的模拟器", 42};
+	a.core.config.app = "OTHER.emu";
+	std::string err;
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.phase() == Phase::failed; }, 3s), "other app not rejected");
+	Node c{"连错端口", 43};
+	CHECK(c.core.startClient("127.0.0.1:" + std::to_string(port + 1), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return c.core.phase() == Phase::failed; }, 3s), "refused connection not reported");
+	std::string h; uint16_t p;
+	CHECK(parseHostPort("[240e::1]:1234", 1, h, p) && h == "240e::1" && p == 1234, "v6 port");
+	CHECK(parseHostPort("240e::1", 7, h, p) && h == "240e::1" && p == 7, "v6 bare");
+	CHECK(parseHostPort(" example.com:80 ", 7, h, p) && h == "example.com" && p == 80, "name");
+	CHECK(!parseHostPort("1.2.3.4:99999", 7, h, p), "bad port");
+}
+
+int main(int argc, char **argv)
+{
+	signal(SIGPIPE, SIG_IGN);
+	testRejects();
+	testDiscovery();
+	testDirect();
+	testUnstableState();
+	if(argc > 1)
+		testRelay(argv[1]);
+	std::printf(failures ? "\n%d FAILED\n" : "\nALL PASSED\n", failures);
+	return failures ? 1 : 0;
+}

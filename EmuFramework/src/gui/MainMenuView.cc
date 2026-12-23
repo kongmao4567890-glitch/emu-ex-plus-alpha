@@ -135,6 +135,14 @@ MainMenuView::MainMenuView(ViewAttachParams attach, bool customMenu):
 			pushAndShow(makeView<InputManagerView>(app().inputManager), e);
 		}
 	},
+	netplay
+	{
+		"联机对战", attach,
+		[this](const Input::Event &e)
+		{
+			app().showNetplay(e);
+		}
+	},
 	benchmark
 	{
 		"性能测试（选择游戏）", attach,
@@ -330,6 +338,7 @@ void MainMenuView::loadStandardItems()
 	item.emplace_back(&onScreenInputManager);
 	item.emplace_back(&inputManager);
 	item.emplace_back(&options);
+	item.emplace_back(&netplay);
 	if(used(scanWiimotes) && app().showsBluetoothScan)
 	{
 		item.emplace_back(&scanWiimotes);

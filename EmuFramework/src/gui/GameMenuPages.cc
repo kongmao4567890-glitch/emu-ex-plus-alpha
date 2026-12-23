@@ -58,7 +58,8 @@ void screenshot(EmuApp &app)
 		return;
 	app.video.takeGameScreenshot();
 	// a running game saves its next frame, a paused one runs a frame for it
-	if(!app.viewController().isShowingEmulation())
+	// (in 「联机对战」 it waits for the game to go on, an extra frame would put it out of step)
+	if(!app.viewController().isShowingEmulation() && !app.netplay.inSync())
 		app.system().runFrame({}, &app.video, nullptr);
 }
 
@@ -95,12 +96,12 @@ void confirmReload(View &v, const Input::Event &e)
 	{
 		buttons.push_back({"软重启", [&app](const Input::Event &)
 		{
-			app.system().reset(app, EmuSystem::ResetMode::SOFT);
+			app.resetSystem(EmuSystem::ResetMode::SOFT);
 			app.showEmulation();
 		}});
 		buttons.push_back({"硬重启", [&app](const Input::Event &)
 		{
-			app.system().reset(app, EmuSystem::ResetMode::HARD);
+			app.resetSystem(EmuSystem::ResetMode::HARD);
 			app.showEmulation();
 		}});
 	}
@@ -108,7 +109,7 @@ void confirmReload(View &v, const Input::Event &e)
 	{
 		buttons.push_back({"确定", [&app](const Input::Event &)
 		{
-			app.system().reset(app, EmuSystem::ResetMode::SOFT);
+			app.resetSystem(EmuSystem::ResetMode::SOFT);
 			app.showEmulation();
 		}});
 	}
@@ -183,6 +184,7 @@ protected:
 		}});
 		list.push_back({Icon::navigation, "快捷设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::quickSettings, e); }});
 		list.push_back({Icon::pointer, "触屏设置", [this](const Input::Event &e) { menu().openPage(GameMenuPage::touchSettings, e); }});
+		list.push_back({Icon::users, app().netplay.isActive() ? "联机中" : "联机对战", [this](const Input::Event &e) { app().showNetplay(e); }});
 		list.push_back({Icon::gamepad, "模拟器设置", [this](const Input::Event &e)
 		{
 			pushAndShow(makeOptionCategoryView(attachParams()), e);
@@ -1082,6 +1084,8 @@ static Icon floatItemIcon(FloatItemId id)
 		case FloatItemId::sound: return Icon::volume;
 		case FloatItemId::gameMenu: return Icon::grid;
 		case FloatItemId::exitGame: return Icon::power;
+		case FloatItemId::netplayChat: return Icon::messageCircle;
+		case FloatItemId::netplayMic: return Icon::mic;
 	}
 	return Icon::settings;
 }

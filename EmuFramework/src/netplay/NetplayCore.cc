@@ -1,0 +1,2550 @@
+/*  This file is part of EmuFramework.
+
+	Imagine is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Imagine is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
+
+#include "NetplayCore.hh"
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstring>
+#include <format>
+#include <string_view>
+#include <utility>
+#include <zlib.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+namespace EmuEx::Netplay
+{
+
+using namespace std::chrono_literals;
+using namespace std::string_view_literals;
+
+namespace
+{
+
+enum Msg : uint8_t
+{
+	mHello = 1,
+	mWelcome,
+	mReject,
+	mPeerList,
+	mChat,
+	mVoice,
+	mGameInfo,
+	mReady,
+	mSyncState,
+	mSyncDone,
+	mSyncFailed,
+	mInput,
+	mHash,
+	mPing,
+	mPong,
+	mResyncRequest,
+	mNotice,
+};
+
+enum ConnKind : int { kPeer, kRelayControl, kRelayAccept, kRelayJoin };
+
+constexpr size_t maxMessageSize = 96 * 1024 * 1024;
+constexpr size_t maxNameBytes = 30;
+constexpr size_t maxChatBytes = 600;
+constexpr auto connectTimeout = 10s;
+constexpr auto relayJoinTimeout = 30s;
+constexpr auto idleTimeout = 20s;
+constexpr auto roomLifetime = 4s;
+constexpr auto talkingHold = 400ms;
+constexpr std::string_view discoveryMagic = "EMUEXNP1";
+constexpr std::string_view relayMagic = "EMUEXRELAY1";
+
+struct Writer
+{
+	std::vector<uint8_t> b;
+
+	void u8(uint8_t v) { b.push_back(v); }
+	void u16(uint16_t v) { u8(v); u8(v >> 8); }
+	void u32(uint32_t v) { u16(v); u16(v >> 16); }
+	void u64(uint64_t v) { u32(uint32_t(v)); u32(uint32_t(v >> 32)); }
+	void str(std::string_view s)
+	{
+		auto n = std::min(s.size(), size_t(0xFFFF));
+		u16(n);
+		b.insert(b.end(), s.begin(), s.begin() + n);
+	}
+	void bytes(std::span<const uint8_t> s) { b.insert(b.end(), s.begin(), s.end()); }
+	void event(const InputEvent &e)
+	{
+		u8(e.code); u8(e.flags); u8(e.state); u32(e.meta);
+	}
+};
+
+struct Reader
+{
+	std::span<const uint8_t> d;
+	size_t p{};
+	bool ok{true};
+
+	bool need(size_t n)
+	{
+		if(!ok || p + n > d.size())
+		{
+			ok = false;
+			return false;
+		}
+		return true;
+	}
+	uint8_t u8() { return need(1) ? d[p++] : 0; }
+	uint16_t u16() { uint16_t v = u8(); return v | uint16_t(u8()) << 8; }
+	uint32_t u32() { uint32_t v = u16(); return v | uint32_t(u16()) << 16; }
+	uint64_t u64() { uint64_t v = u32(); return v | uint64_t(u32()) << 32; }
+	std::string str()
+	{
+		auto n = u16();
+		if(!need(n))
+			return {};
+		std::string s{(const char*)d.data() + p, n};
+		p += n;
+		return s;
+	}
+	std::span<const uint8_t> rest()
+	{
+		if(!ok)
+			return {};
+		auto s = d.subspan(p);
+		p = d.size();
+		return s;
+	}
+	InputEvent event()
+	{
+		InputEvent e;
+		e.code = u8(); e.flags = u8(); e.state = u8(); e.meta = u32();
+		return e;
+	}
+};
+
+// cuts at a whole UTF-8 character
+std::string truncateUtf8(std::string s, size_t maxBytes)
+{
+	if(s.size() <= maxBytes)
+		return s;
+	size_t n = maxBytes;
+	while(n > 0 && (uint8_t(s[n]) & 0xC0) == 0x80)
+		n--;
+	s.resize(n);
+	return s;
+}
+
+std::string cleanText(std::string s, size_t maxBytes)
+{
+	for(auto &c : s)
+	{
+		if(uint8_t(c) < 0x20 && c != '\n')
+			c = ' ';
+	}
+	while(!s.empty() && (s.back() == ' ' || s.back() == '\n'))
+		s.pop_back();
+	size_t start = 0;
+	while(start < s.size() && (s[start] == ' ' || s[start] == '\n'))
+		start++;
+	return truncateUtf8(s.substr(start), maxBytes);
+}
+
+void setNonBlocking(int fd)
+{
+	int flags = fcntl(fd, F_GETFL, 0);
+	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+}
+
+void setTcpOptions(int fd)
+{
+	int one = 1;
+	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+	setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+#ifdef SO_NOSIGPIPE
+	setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+}
+
+uint64_t nowMicros()
+{
+	return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
+}
+
+bool isPushed(const InputEvent &e) { return e.state != 0; }
+
+bool sameKey(const InputEvent &a, const InputEvent &b) { return a.code == b.code && a.flags == b.flags; }
+
+void trackHeld(std::vector<InputEvent> &held, InputEvent e)
+{
+	auto it = std::ranges::find_if(held, [&](auto &h){ return sameKey(h, e); });
+	if(isPushed(e))
+	{
+		if(it == held.end())
+		{
+			e.state = 1;
+			held.push_back(e);
+		}
+	}
+	else if(it != held.end())
+	{
+		held.erase(it);
+	}
+}
+
+std::vector<uint8_t> encodeInput(uint32_t epoch, int slot, uint32_t frameNum, std::span<const InputEvent> evs)
+{
+	Writer w;
+	w.u32(epoch);
+	w.u8(slot);
+	w.u32(frameNum);
+	auto n = std::min(evs.size(), size_t(255));
+	w.u8(n);
+	for(size_t i = 0; i < n; i++)
+		w.event(evs[i]);
+	return std::move(w.b);
+}
+
+std::string relayErrorText(std::string_view code)
+{
+	if(code.starts_with("noroom"))
+		return "房间不存在或已关闭，请检查房间码";
+	if(code.starts_with("full"))
+		return "中转服务器上的房间已满";
+	if(code.starts_with("busy"))
+		return "中转服务器繁忙，请稍后再试";
+	if(code.starts_with("timeout"))
+		return "主机没有响应";
+	if(code.starts_with("badreq"))
+		return "中转服务器不认识这个请求，请确认地址填的是联机中转服务器";
+	return std::format("中转服务器：{}", code);
+}
+
+std::vector<sockaddr_storage> resolve(const std::string &host, uint16_t port, int socktype, std::string &err)
+{
+	std::vector<sockaddr_storage> list;
+	addrinfo hints{};
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = socktype;
+	addrinfo *res{};
+	auto portStr = std::to_string(port);
+	int r = getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res);
+	if(r != 0 || !res)
+	{
+		err = std::format("无法解析地址 {}", host);
+		return list;
+	}
+	// IPv4 first: mobile networks often hand out IPv6 addresses that can't be reached
+	for(int pass = 0; pass < 2; pass++)
+	{
+		for(auto ai = res; ai; ai = ai->ai_next)
+		{
+			if((pass == 0) != (ai->ai_family == AF_INET))
+				continue;
+			sockaddr_storage ss{};
+			std::memcpy(&ss, ai->ai_addr, std::min(size_t(ai->ai_addrlen), sizeof(ss)));
+			list.push_back(ss);
+		}
+	}
+	freeaddrinfo(res);
+	return list;
+}
+
+socklen_t addrLen(const sockaddr_storage &ss)
+{
+	return ss.ss_family == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
+}
+
+}
+
+uint64_t hashBytes(std::span<const uint8_t> data)
+{
+	uint64_t h = 0x9E3779B97F4A7C15ull ^ data.size();
+	size_t i = 0;
+	for(; i + 8 <= data.size(); i += 8)
+	{
+		uint64_t w;
+		std::memcpy(&w, data.data() + i, 8);
+		h = (h ^ w) * 0xFF51AFD7ED558CCDull;
+		h ^= h >> 32;
+	}
+	for(; i < data.size(); i++)
+	{
+		h = (h ^ data[i]) * 0x100000001B3ull;
+	}
+	h ^= h >> 29;
+	h *= 0xC4CEB9FE1A85EC53ull;
+	h ^= h >> 32;
+	return h;
+}
+
+bool parseHostPort(const std::string &addrIn, uint16_t defaultPort, std::string &host, uint16_t &port)
+{
+	std::string addr = cleanText(addrIn, 255);
+	port = defaultPort;
+	if(addr.empty())
+		return false;
+	auto parsePort = [&](std::string_view s)
+	{
+		if(s.empty())
+			return true;
+		int v = 0;
+		for(char c : s)
+		{
+			if(c < '0' || c > '9')
+				return false;
+			v = v * 10 + (c - '0');
+			if(v > 65535)
+				return false;
+		}
+		if(!v)
+			return false;
+		port = v;
+		return true;
+	};
+	if(addr.front() == '[')
+	{
+		auto end = addr.find(']');
+		if(end == std::string::npos)
+			return false;
+		host = addr.substr(1, end - 1);
+		auto rest = std::string_view{addr}.substr(end + 1);
+		if(rest.starts_with(':'))
+			return parsePort(rest.substr(1)) && !host.empty();
+		return rest.empty() && !host.empty();
+	}
+	auto colons = std::ranges::count(addr, ':');
+	if(colons == 1)
+	{
+		auto pos = addr.find(':');
+		host = addr.substr(0, pos);
+		return parsePort(std::string_view{addr}.substr(pos + 1)) && !host.empty();
+	}
+	host = addr; // plain name, IPv4 or IPv6 without a port
+	return true;
+}
+
+struct Core::Conn
+{
+	int handle{};
+	int fd{-1};
+	int kind{kPeer};
+	bool connecting{};
+	bool lineMode{};
+	std::vector<uint8_t> in;
+	std::vector<uint8_t> out;
+	size_t outPos{};
+	std::vector<sockaddr_storage> addrs;
+	size_t addrIdx{};
+	int peerId{-1};
+	bool hello{};
+	std::string name;
+	int slot{-1};
+	bool ready{};
+	bool synced{};
+	int rttMs{-1};
+	Clock::time_point created{}, lastRecv{}, lastVoice{};
+	std::string token;
+	bool closing{};
+	bool dead{};
+	std::string deadReason;
+};
+
+Core::Core() = default;
+
+Core::~Core()
+{
+	stop();
+}
+
+// lifecycle
+
+bool Core::startCommon(Role r, std::string &err)
+{
+	stop();
+	if(pipe(wakePipe) != 0)
+	{
+		err = "无法创建网络线程";
+		return false;
+	}
+	setNonBlocking(wakePipe[0]);
+	setNonBlocking(wakePipe[1]);
+	{
+		std::scoped_lock l{m};
+		role_ = r;
+		phase_ = Phase::connecting;
+		selfId_ = r == Role::host ? 0 : -1;
+		localSlot_ = r == Role::host ? 0 : -1;
+		hostGame_ = {};
+		forceReady_ = false;
+		sentReady = false;
+		peerList.clear();
+		events.clear();
+		synced = false;
+		pendingSync.reset();
+		resyncWanted = false;
+		epoch = 0;
+		hashChecks = true;
+		autoResyncOff = false;
+		desyncStreak = 0;
+		waiting = false;
+		nextPeerId = 1;
+	}
+	return true;
+}
+
+bool Core::startHost(uint16_t port, std::string &err)
+{
+	if(!startCommon(Role::host, err))
+		return false;
+	auto fail = [&](std::string msg)
+	{
+		err = std::move(msg);
+		stop();
+		return false;
+	};
+	// dual stack where there's IPv6, so friends can join over IPv6 across the internet too
+	int fd6 = socket(AF_INET6, SOCK_STREAM, 0);
+	bool bound = false;
+	if(fd6 >= 0)
+	{
+		int one = 1, zero = 0;
+		setsockopt(fd6, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		setsockopt(fd6, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+		sockaddr_in6 a{};
+		a.sin6_family = AF_INET6;
+		a.sin6_addr = in6addr_any;
+		a.sin6_port = htons(port);
+		if(bind(fd6, (sockaddr*)&a, sizeof(a)) == 0 && listen(fd6, 8) == 0)
+		{
+			setNonBlocking(fd6);
+			listenFds.push_back(fd6);
+			bound = true;
+		}
+		else
+		{
+			::close(fd6);
+		}
+	}
+	if(!bound)
+	{
+		int fd4 = socket(AF_INET, SOCK_STREAM, 0);
+		if(fd4 < 0)
+			return fail("无法创建网络连接");
+		int one = 1;
+		setsockopt(fd4, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_ANY);
+		a.sin_port = htons(port);
+		if(bind(fd4, (sockaddr*)&a, sizeof(a)) != 0 || listen(fd4, 8) != 0)
+		{
+			::close(fd4);
+			return fail(std::format("端口 {} 已被占用，请换一个端口", port));
+		}
+		setNonBlocking(fd4);
+		listenFds.push_back(fd4);
+	}
+	// answers LAN room searches
+	discoveryFd = socket(AF_INET, SOCK_DGRAM, 0);
+	if(discoveryFd >= 0)
+	{
+		int one = 1;
+		setsockopt(discoveryFd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#ifdef SO_REUSEPORT
+		setsockopt(discoveryFd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+#endif
+		setsockopt(discoveryFd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_ANY);
+		a.sin_port = htons(discoveryPort);
+		if(bind(discoveryFd, (sockaddr*)&a, sizeof(a)) != 0)
+		{
+			::close(discoveryFd);
+			discoveryFd = -1;
+		}
+		else
+		{
+			setNonBlocking(discoveryFd);
+		}
+	}
+	{
+		std::scoped_lock l{m};
+		port_ = port;
+		phase_ = Phase::open;
+	}
+	running = true;
+	netThread = std::thread{[this]{ netLoop(); }};
+	return true;
+}
+
+bool Core::startHostRelay(const std::string &relayAddr, std::string &err)
+{
+	std::string host;
+	uint16_t port;
+	if(!parseHostPort(relayAddr, defaultPort, host, port))
+	{
+		err = "中转服务器地址格式不正确";
+		return false;
+	}
+	if(!startCommon(Role::host, err))
+		return false;
+	{
+		std::scoped_lock l{m};
+		relayAddr_ = relayAddr;
+		relayHost_ = host;
+		relayPort_ = port;
+		phase_ = Phase::waitingRoom;
+	}
+	running = true;
+	netThread = std::thread{[this]{ netLoop(); }};
+	return true;
+}
+
+bool Core::startClient(const std::string &addr, std::string &err)
+{
+	std::string host;
+	uint16_t port;
+	if(!parseHostPort(addr, defaultPort, host, port))
+	{
+		err = "地址格式不正确，例如 192.168.1.5 或 192.168.1.5:55435";
+		return false;
+	}
+	if(!startCommon(Role::client, err))
+		return false;
+	{
+		std::scoped_lock l{m};
+		connectAddr_ = host;
+		port_ = port;
+	}
+	running = true;
+	netThread = std::thread{[this]{ netLoop(); }};
+	return true;
+}
+
+bool Core::startClientRelay(const std::string &relayAddr, const std::string &code, std::string &err)
+{
+	std::string host;
+	uint16_t port;
+	if(!parseHostPort(relayAddr, defaultPort, host, port))
+	{
+		err = "中转服务器地址格式不正确";
+		return false;
+	}
+	auto cleanCode = cleanText(code, 16);
+	if(cleanCode.empty())
+	{
+		err = "请输入房间码";
+		return false;
+	}
+	if(!startCommon(Role::client, err))
+		return false;
+	{
+		std::scoped_lock l{m};
+		relayAddr_ = relayAddr;
+		relayHost_ = host;
+		relayPort_ = port;
+		roomCode_ = cleanCode;
+	}
+	running = true;
+	netThread = std::thread{[this]{ netLoop(); }};
+	return true;
+}
+
+void Core::stop()
+{
+	if(netThread.joinable())
+	{
+		running = false;
+		wake();
+		netThread.join();
+	}
+	std::scoped_lock l{m};
+	for(auto &[h, c] : conns)
+	{
+		if(c->fd >= 0)
+			::close(c->fd);
+	}
+	conns.clear();
+	for(int fd : listenFds)
+		::close(fd);
+	listenFds.clear();
+	for(int *fd : {&discoveryFd, &scanFd, &wakePipe[0], &wakePipe[1]})
+	{
+		if(*fd >= 0)
+			::close(*fd);
+		*fd = -1;
+	}
+	roomList.clear();
+	role_ = Role::none;
+	phase_ = Phase::idle;
+	relayAddr_.clear();
+	relayHost_.clear();
+	roomCode_.clear();
+	connectAddr_.clear();
+	port_ = 0;
+	selfId_ = -1;
+	localSlot_ = -1;
+	peerList.clear();
+	hostGame_ = {};
+	synced = false;
+	pendingSync.reset();
+	resyncWanted = false;
+	waiting = false;
+	voiceOut.clear();
+	for(auto &q : queues)
+		q.clear();
+}
+
+bool Core::startDiscovery(std::vector<std::string> broadcastAddrs)
+{
+	std::string err;
+	bool needThread = !netThread.joinable();
+	if(needThread)
+	{
+		if(!startCommon(Role::none, err))
+			return false;
+		std::scoped_lock l{m};
+		phase_ = Phase::idle;
+	}
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0)
+		return false;
+	int one = 1;
+	setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
+	setNonBlocking(fd);
+	{
+		std::scoped_lock l{m};
+		if(scanFd >= 0)
+			::close(scanFd);
+		scanFd = fd;
+		scanAddrs = std::move(broadcastAddrs);
+		roomList.clear();
+		lastScan = {};
+	}
+	if(needThread)
+	{
+		running = true;
+		netThread = std::thread{[this]{ netLoop(); }};
+	}
+	wake();
+	return true;
+}
+
+void Core::stopDiscovery()
+{
+	bool idle;
+	{
+		std::scoped_lock l{m};
+		if(scanFd >= 0)
+			::close(scanFd);
+		scanFd = -1;
+		roomList.clear();
+		idle = role_ == Role::none;
+	}
+	if(idle)
+		stop();
+}
+
+bool Core::isDiscovering() const
+{
+	std::scoped_lock l{m};
+	return scanFd >= 0;
+}
+
+std::vector<RoomInfo> Core::rooms() const
+{
+	std::scoped_lock l{m};
+	std::vector<RoomInfo> list;
+	auto now = Clock::now();
+	for(auto &[k, r] : roomList)
+	{
+		if(now - r.seen < roomLifetime)
+			list.push_back(r);
+	}
+	return list;
+}
+
+// queries
+
+Role Core::role() const { std::scoped_lock l{m}; return role_; }
+Phase Core::phase() const { std::scoped_lock l{m}; return phase_; }
+uint16_t Core::port() const { std::scoped_lock l{m}; return port_; }
+std::string Core::roomCode() const { std::scoped_lock l{m}; return roomCode_; }
+std::string Core::relayAddress() const { std::scoped_lock l{m}; return relayAddr_; }
+int Core::selfId() const { std::scoped_lock l{m}; return selfId_; }
+GameInfo Core::hostGame() const { std::scoped_lock l{m}; return role_ == Role::host ? myGame : hostGame_; }
+bool Core::inSync() const { std::scoped_lock l{m}; return synced; }
+int Core::localSlot() const { std::scoped_lock l{m}; return localSlot_; }
+int Core::inputDelay() const { std::scoped_lock l{m}; return delay_; }
+bool Core::forceReady() const { std::scoped_lock l{m}; return forceReady_; }
+bool Core::autoResyncDisabled() const { std::scoped_lock l{m}; return autoResyncOff || !hashChecks; }
+
+std::vector<PeerInfo> Core::peers() const
+{
+	std::scoped_lock l{m};
+	std::vector<PeerInfo> list;
+	auto now = Clock::now();
+	if(role_ == Role::host)
+	{
+		list.push_back({.id = 0, .slot = localSlot_, .name = config.nickname, .ready = myGame.hasGame,
+			.talking = talking_, .isHost = true, .isSelf = true});
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind != kPeer || !c->hello || c->dead)
+				continue;
+			list.push_back({.id = c->peerId, .slot = c->slot, .name = c->name, .rttMs = c->rttMs,
+				.ready = c->ready, .talking = now - c->lastVoice < talkingHold});
+		}
+	}
+	else if(role_ == Role::client)
+	{
+		auto host = hostConn();
+		for(auto p : peerList)
+		{
+			p.isSelf = p.id == selfId_;
+			if(p.isSelf)
+				p.talking = talking_;
+			if(p.isHost && host)
+			{
+				p.rttMs = host->rttMs;
+				p.talking = now - host->lastVoice < talkingHold;
+			}
+			list.push_back(std::move(p));
+		}
+	}
+	std::ranges::sort(list, [](auto &a, auto &b)
+	{
+		auto ka = a.slot < 0 ? 100 + a.id : a.slot;
+		auto kb = b.slot < 0 ? 100 + b.id : b.slot;
+		return ka < kb;
+	});
+	return list;
+}
+
+std::vector<Event> Core::takeEvents()
+{
+	std::scoped_lock l{m};
+	wakePending = false;
+	wakeSent = false;
+	return std::exchange(events, {});
+}
+
+bool Core::wantsReady() const
+{
+	std::scoped_lock l{m};
+	return sentReady;
+}
+
+std::string Core::peerName(int peerId) const
+{
+	if(peerId == selfId_)
+		return config.nickname;
+	if(role_ == Role::host)
+	{
+		if(auto c = peerConn(peerId))
+			return c->name;
+	}
+	else
+	{
+		for(auto &p : peerList)
+		{
+			if(p.id == peerId)
+				return p.name;
+		}
+	}
+	return "玩家";
+}
+
+std::string Core::waitingFor(std::chrono::milliseconds minWait) const
+{
+	std::scoped_lock l{m};
+	if(!synced || !waiting || Clock::now() - waitSince < minWait)
+		return {};
+	std::string names;
+	auto add = [&](const std::string &n)
+	{
+		if(!names.empty())
+			names += "、";
+		names += n;
+	};
+	for(int s = 0; s < maxSlots; s++)
+	{
+		if(!(waitMask & (1 << s)))
+			continue;
+		if(role_ == Role::host)
+		{
+			for(auto &[h, c] : conns)
+			{
+				if(c->kind == kPeer && c->hello && c->slot == s)
+					add(c->name);
+			}
+		}
+		else
+		{
+			for(auto &p : peerList)
+			{
+				if(p.slot == s)
+					add(p.name);
+			}
+		}
+	}
+	if(names.empty())
+		names = "其他玩家";
+	return names;
+}
+
+// actions
+
+void Core::wake()
+{
+	if(wakePipe[1] >= 0)
+	{
+		uint8_t b = 1;
+		[[maybe_unused]] auto r = ::write(wakePipe[1], &b, 1);
+	}
+}
+
+void Core::post(EventType type, std::string text, std::string name, int fromId)
+{
+	events.push_back({type, std::move(text), std::move(name), fromId});
+	if(events.size() > 200)
+		events.erase(events.begin(), events.begin() + 100);
+	wakePending = true;
+}
+
+void Core::flushCallbacks(std::unique_lock<std::mutex> &l)
+{
+	auto voice = std::exchange(voiceOut, {});
+	// one wake per batch, until the main thread takes the events
+	bool doWake = wakePending && !wakeSent;
+	if(doWake)
+		wakeSent = true;
+	wakePending = false;
+	if(voice.empty() && !doWake)
+		return;
+	auto voiceDel = onVoice;
+	auto wakeDel = onWake;
+	l.unlock();
+	if(voiceDel)
+	{
+		for(auto &[id, data] : voice)
+			voiceDel(id, data);
+	}
+	if(doWake && wakeDel)
+		wakeDel();
+	l.lock();
+}
+
+void Core::sendChat(const std::string &textIn)
+{
+	auto text = cleanText(textIn, maxChatBytes);
+	if(text.empty())
+		return;
+	{
+		std::scoped_lock l{m};
+		Writer w;
+		w.u8(selfId_ < 0 ? 0 : selfId_);
+		w.str(text);
+		if(role_ == Role::host)
+			broadcast(mChat, w.b);
+		else if(auto c = hostConn())
+			queueSend(*c, mChat, w.b);
+		else
+			return;
+		post(EventType::chat, text, config.nickname, selfId_);
+	}
+	wake();
+}
+
+void Core::sendVoice(std::span<const uint8_t> packet)
+{
+	{
+		std::scoped_lock l{m};
+		if(phase_ != Phase::open)
+			return;
+		Writer w;
+		w.u8(selfId_ < 0 ? 0 : selfId_);
+		w.bytes(packet);
+		if(role_ == Role::host)
+			broadcast(mVoice, w.b);
+		else if(auto c = hostConn())
+			queueSend(*c, mVoice, w.b);
+	}
+	wake();
+}
+
+void Core::setTalking(bool on)
+{
+	std::scoped_lock l{m};
+	talking_ = on;
+}
+
+void Core::setGame(GameInfo g)
+{
+	{
+		std::scoped_lock l{m};
+		bool changed = !(g == myGame);
+		myGame = std::move(g);
+		if(role_ == Role::host)
+		{
+			if(!changed)
+				return;
+			for(auto &[h, c] : conns)
+			{
+				c->ready = false;
+				c->synced = false;
+			}
+			dropSync();
+			sendGameInfo();
+			post(EventType::status);
+		}
+		else if(role_ == Role::client)
+		{
+			updateReady();
+		}
+	}
+	wake();
+}
+
+void Core::setForceReady(bool on)
+{
+	{
+		std::scoped_lock l{m};
+		forceReady_ = on;
+		if(role_ == Role::client)
+			updateReady();
+	}
+	wake();
+}
+
+void Core::requestResync()
+{
+	{
+		std::scoped_lock l{m};
+		if(role_ == Role::host)
+		{
+			resyncWanted = true;
+		}
+		else if(auto c = hostConn())
+		{
+			queueSend(*c, mResyncRequest, {});
+		}
+		desyncStreak = 0;
+	}
+	wake();
+}
+
+void Core::notifyStateChanged()
+{
+	std::scoped_lock l{m};
+	if(role_ == Role::host && synced)
+		resyncWanted = true;
+}
+
+bool Core::allowsLocalStateChange() const
+{
+	std::scoped_lock l{m};
+	return !(role_ == Role::client && (synced || pendingSync));
+}
+
+void Core::notifyInputCleared()
+{
+	inputCleared = true;
+}
+
+bool Core::captureInput(InputEvent e)
+{
+	{
+		std::scoped_lock l{inputMutex};
+		trackHeld(localHeld, e);
+	}
+	bool inPlay, hasSlot;
+	{
+		std::scoped_lock l{m};
+		inPlay = synced;
+		hasSlot = localSlot_ >= 0 && (activeMask & (1 << localSlot_));
+	}
+	if(!inPlay)
+		return false;
+	if(hasSlot)
+	{
+		std::scoped_lock l{inputMutex};
+		localPending.push_back(e);
+	}
+	return true; // spectators' keys go nowhere
+}
+
+// connections
+
+Core::Conn *Core::addConn(int fd, int kind)
+{
+	auto c = std::make_unique<Conn>();
+	c->handle = nextHandle++;
+	c->fd = fd;
+	c->kind = kind;
+	c->created = c->lastRecv = Clock::now();
+	auto ptr = c.get();
+	conns[c->handle] = std::move(c);
+	return ptr;
+}
+
+Core::Conn *Core::peerConn(int peerId) const
+{
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && c->hello && c->peerId == peerId && !c->dead)
+			return c.get();
+	}
+	return nullptr;
+}
+
+Core::Conn *Core::hostConn() const
+{
+	if(role_ != Role::client)
+		return nullptr;
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && !c->dead && !c->connecting && !c->lineMode)
+			return c.get();
+	}
+	return nullptr;
+}
+
+void Core::closeConn(Conn &c, const std::string &reason)
+{
+	if(c.dead)
+		return;
+	c.dead = true;
+	c.deadReason = reason;
+}
+
+void Core::queueSend(Conn &c, uint8_t type, std::span<const uint8_t> payload)
+{
+	if(c.dead)
+		return;
+	if(c.outPos > 256 * 1024 && c.outPos * 2 > c.out.size())
+	{
+		c.out.erase(c.out.begin(), c.out.begin() + c.outPos);
+		c.outPos = 0;
+	}
+	uint32_t len = payload.size() + 1;
+	uint8_t hdr[5]{uint8_t(len), uint8_t(len >> 8), uint8_t(len >> 16), uint8_t(len >> 24), type};
+	c.out.insert(c.out.end(), hdr, hdr + 5);
+	c.out.insert(c.out.end(), payload.begin(), payload.end());
+}
+
+void Core::broadcast(uint8_t type, std::span<const uint8_t> payload, int exceptId, bool syncedOnly)
+{
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind != kPeer || !c->hello || c->dead || c->peerId == exceptId)
+			continue;
+		if(syncedOnly && !c->synced)
+			continue;
+		queueSend(*c, type, payload);
+	}
+}
+
+bool Core::connectTo(const std::string &host, uint16_t port, int kind, std::string &err)
+{
+	auto addrs = resolve(host, port, SOCK_STREAM, err);
+	if(addrs.empty())
+		return false;
+	for(size_t i = 0; i < addrs.size(); i++)
+	{
+		auto &a = addrs[i];
+		int fd = socket(a.ss_family, SOCK_STREAM, 0);
+		if(fd < 0)
+			continue;
+		setNonBlocking(fd);
+		setTcpOptions(fd);
+		int r = ::connect(fd, (sockaddr*)&a, addrLen(a));
+		if(r != 0 && errno != EINPROGRESS)
+		{
+			::close(fd);
+			continue;
+		}
+		auto c = addConn(fd, kind);
+		c->connecting = true;
+		c->addrs = std::move(addrs);
+		c->addrIdx = i;
+		return true;
+	}
+	err = std::format("无法连接到 {}", host);
+	return false;
+}
+
+void Core::acceptClient(int listenFd)
+{
+	while(true)
+	{
+		int fd = ::accept(listenFd, nullptr, nullptr);
+		if(fd < 0)
+			return;
+		setNonBlocking(fd);
+		setTcpOptions(fd);
+		addConn(fd, kPeer);
+	}
+}
+
+void Core::handleWritable(Conn &c)
+{
+	while(c.outPos < c.out.size())
+	{
+		auto r = ::send(c.fd, c.out.data() + c.outPos, c.out.size() - c.outPos, MSG_NOSIGNAL);
+		if(r < 0)
+		{
+			if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+				return;
+			closeConn(c, "网络连接中断");
+			return;
+		}
+		c.outPos += r;
+	}
+	c.out.clear();
+	c.outPos = 0;
+	if(c.closing)
+		closeConn(c, c.deadReason.empty() ? "连接已关闭" : c.deadReason);
+}
+
+void Core::handleReadable(Conn &c)
+{
+	uint8_t buf[65536];
+	// what arrived before the connection closed is still read (a reject's reason…)
+	const char *closedReason{};
+	for(int reads = 0; reads < 64; reads++)
+	{
+		auto r = ::recv(c.fd, buf, sizeof(buf), 0);
+		if(r == 0)
+		{
+			closedReason = c.kind == kPeer && role_ == Role::client ? "主机已关闭房间或断开了连接" : "对方断开了连接";
+			break;
+		}
+		if(r < 0)
+		{
+			if(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+				break;
+			closedReason = "网络连接中断";
+			break;
+		}
+		c.in.insert(c.in.end(), buf, buf + r);
+		c.lastRecv = Clock::now();
+		if(c.in.size() > maxMessageSize + 16)
+			break;
+	}
+	size_t pos = 0;
+	while(!c.dead && pos < c.in.size())
+	{
+		if(c.lineMode)
+		{
+			auto nl = std::find(c.in.begin() + pos, c.in.end(), uint8_t('\n'));
+			if(nl == c.in.end())
+			{
+				if(c.in.size() - pos > 512)
+					closeConn(c, "中转服务器返回了无效数据");
+				break;
+			}
+			std::string line{(const char*)c.in.data() + pos, size_t(nl - (c.in.begin() + pos))};
+			if(!line.empty() && line.back() == '\r')
+				line.pop_back();
+			pos = (nl - c.in.begin()) + 1;
+			if(!handleRelayLine(c, line))
+				break;
+			continue;
+		}
+		if(c.in.size() - pos < 5)
+			break;
+		uint32_t len = c.in[pos] | uint32_t(c.in[pos + 1]) << 8 | uint32_t(c.in[pos + 2]) << 16 | uint32_t(c.in[pos + 3]) << 24;
+		if(len == 0 || len > maxMessageSize)
+		{
+			closeConn(c, "收到无效数据，可能不是联机房间");
+			break;
+		}
+		if(c.in.size() - pos < 4 + size_t(len))
+			break;
+		uint8_t type = c.in[pos + 4];
+		std::span<const uint8_t> payload{c.in.data() + pos + 5, len - 1};
+		pos += 4 + len;
+		handleMessage(c, type, payload);
+	}
+	if(pos)
+		c.in.erase(c.in.begin(), c.in.begin() + std::min(pos, c.in.size()));
+	if(closedReason)
+		closeConn(c, closedReason);
+}
+
+bool Core::handleRelayLine(Conn &c, const std::string &line)
+{
+	auto rest = [&](std::string_view cmd) { return line.size() > cmd.size() ? line.substr(cmd.size() + 1) : std::string{}; };
+	if(line.starts_with("ERR"))
+	{
+		auto msg = relayErrorText(rest("ERR"));
+		if(c.kind != kRelayAccept)
+		{
+			post(EventType::error, msg);
+			phase_ = Phase::failed;
+		}
+		closeConn(c, msg);
+		return false;
+	}
+	switch(c.kind)
+	{
+		case kRelayControl:
+			if(line.starts_with("ROOM "))
+			{
+				roomCode_ = rest("ROOM");
+				phase_ = Phase::open;
+				post(EventType::status);
+			}
+			else if(line.starts_with("CONN "))
+			{
+				std::string err;
+				if(connectTo(relayHost_, relayPort_, kRelayAccept, err))
+				{
+					// the newest connection is the one just made
+					auto it = std::prev(conns.end());
+					it->second->token = rest("CONN");
+				}
+			}
+			return true;
+		case kRelayAccept:
+		case kRelayJoin:
+			if(line == "OK")
+			{
+				c.lineMode = false;
+				int wasKind = c.kind;
+				c.kind = kPeer;
+				c.lastRecv = Clock::now();
+				if(wasKind == kRelayJoin)
+				{
+					Writer w;
+					w.u16(protocolVersion);
+					w.str(config.app);
+					w.str(config.nickname);
+					queueSend(c, mHello, w.b);
+				}
+				return true;
+			}
+			return true;
+	}
+	return true;
+}
+
+void Core::handleMessage(Conn &c, uint8_t type, std::span<const uint8_t> payload)
+{
+	if(type == mPing)
+	{
+		queueSend(c, mPong, payload);
+		return;
+	}
+	if(type == mPong)
+	{
+		Reader r{payload};
+		auto t = r.u64();
+		if(r.ok)
+		{
+			auto now = nowMicros();
+			if(now >= t)
+				c.rttMs = std::min<uint64_t>((now - t) / 1000, 9999);
+		}
+		return;
+	}
+	if(role_ == Role::host)
+		hostHandle(c, type, payload);
+	else
+		clientHandle(c, type, payload);
+}
+
+// host side
+
+int Core::assignSlot() const
+{
+	int players = std::clamp(config.maxPlayers, 1, maxSlots);
+	for(int s = 0; s < players; s++)
+	{
+		if(s == localSlot_)
+			continue;
+		bool used = false;
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && !c->dead && c->slot == s)
+				used = true;
+		}
+		if(!used)
+			return s;
+	}
+	return -1;
+}
+
+int Core::computeDelay() const
+{
+	if(config.inputDelay > 0)
+		return std::clamp(config.inputDelay, 1, 10);
+	std::vector<int> rtts;
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && c->hello && c->ready && !c->dead)
+			rtts.push_back(std::max(c->rttMs, 0));
+	}
+	std::ranges::sort(rtts, std::greater{});
+	double worst = rtts.empty() ? 0 : rtts[0] / 2.;
+	if(rtts.size() > 1)
+		worst += rtts[1] / 2.; // two clients talk through the host
+	double frameMs = config.frameMs > 1 ? config.frameMs : 1000. / 60.;
+	int d = 1 + int(std::ceil((worst + 10.) / frameMs));
+	return std::clamp(d, 2, 8);
+}
+
+void Core::sendPeerList()
+{
+	if(role_ != Role::host)
+		return;
+	Writer w;
+	int n = 1;
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && c->hello && !c->dead)
+			n++;
+	}
+	auto now = Clock::now();
+	w.u8(n);
+	auto entry = [&](int id, int slot, bool ready, bool isHost, bool talking, int rtt, const std::string &name)
+	{
+		w.u8(id);
+		w.u8(uint8_t(int8_t(slot)));
+		w.u8((ready ? 1 : 0) | (isHost ? 2 : 0) | (talking ? 4 : 0));
+		w.u16(uint16_t(int16_t(rtt)));
+		w.str(name);
+	};
+	entry(0, localSlot_, myGame.hasGame, true, talking_, -1, config.nickname);
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && c->hello && !c->dead)
+			entry(c->peerId, c->slot, c->ready, false, now - c->lastVoice < talkingHold, c->rttMs, c->name);
+	}
+	broadcast(mPeerList, w.b);
+	lastPeerList = now;
+}
+
+void Core::sendGameInfo(Conn *only)
+{
+	Writer w;
+	w.u8(myGame.hasGame);
+	w.str(myGame.system);
+	w.str(myGame.contentName);
+	w.str(myGame.fileName);
+	if(only)
+		queueSend(*only, mGameInfo, w.b);
+	else
+		broadcast(mGameInfo, w.b);
+}
+
+void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
+{
+	Reader r{payload};
+	if(!c.hello)
+	{
+		if(type != mHello)
+		{
+			closeConn(c, "无效的连接");
+			return;
+		}
+		auto version = r.u16();
+		auto app = r.str();
+		auto nick = cleanText(r.str(), maxNameBytes);
+		if(!r.ok)
+		{
+			closeConn(c, "无效的连接");
+			return;
+		}
+		auto reject = [&](std::string_view why)
+		{
+			Writer w;
+			w.str(why);
+			queueSend(c, mReject, w.b);
+			c.closing = true;
+			c.deadReason = std::string{why};
+		};
+		if(version != protocolVersion)
+			return reject("双方的模拟器版本不一致，请都更新到最新版本");
+		if(app != config.app)
+			return reject(std::format("对方用的是 {}，需要双方使用同一个模拟器", config.app));
+		int peers = 1;
+		for(auto &[h, o] : conns)
+		{
+			if(o->kind == kPeer && o->hello && !o->dead)
+				peers++;
+		}
+		if(peers >= maxPeers)
+			return reject("房间已满");
+		if(nick.empty())
+			nick = "玩家";
+		c.hello = true;
+		c.peerId = nextPeerId;
+		nextPeerId = nextPeerId >= 250 ? 1 : nextPeerId + 1;
+		c.name = nick;
+		c.slot = assignSlot();
+		Writer w;
+		w.u8(c.peerId);
+		w.u8(uint8_t(int8_t(c.slot)));
+		queueSend(c, mWelcome, w.b);
+		sendPeerList();
+		sendGameInfo(&c);
+		post(EventType::notice, c.slot >= 0 ?
+			std::format("{} 加入了房间（{}P）", c.name, c.slot + 1) :
+			std::format("{} 加入了房间（观战）", c.name));
+		post(EventType::status);
+		return;
+	}
+	switch(type)
+	{
+		case mChat:
+		{
+			r.u8();
+			auto text = cleanText(r.str(), maxChatBytes);
+			if(!r.ok || text.empty())
+				return;
+			Writer w;
+			w.u8(c.peerId);
+			w.str(text);
+			broadcast(mChat, w.b, c.peerId);
+			post(EventType::chat, text, c.name, c.peerId);
+			return;
+		}
+		case mVoice:
+		{
+			r.u8();
+			auto data = r.rest();
+			if(data.empty())
+				return;
+			c.lastVoice = Clock::now();
+			Writer w;
+			w.u8(c.peerId);
+			w.bytes(data);
+			broadcast(mVoice, w.b, c.peerId);
+			voiceOut.emplace_back(c.peerId, std::vector<uint8_t>(data.begin(), data.end()));
+			return;
+		}
+		case mReady:
+		{
+			bool ready = r.u8();
+			if(!r.ok || ready == c.ready)
+				return;
+			c.ready = ready;
+			if(ready && myGame.hasGame)
+				resyncWanted = true;
+			if(!ready && c.synced)
+			{
+				c.synced = false;
+				resyncWanted = true;
+			}
+			sendPeerList();
+			post(EventType::status);
+			return;
+		}
+		case mSyncDone:
+		{
+			auto e = r.u32();
+			auto h = r.u64();
+			if(!r.ok || e != epoch)
+				return;
+			if(h != syncHash && hashChecks)
+			{
+				// the same state saves differently on each side, checking can't work
+				hashChecks = false;
+			}
+			return;
+		}
+		case mSyncFailed:
+		{
+			auto e = r.u32();
+			auto why = r.str();
+			if(!r.ok || e != epoch)
+				return;
+			c.ready = false;
+			if(c.synced)
+			{
+				c.synced = false;
+				resyncWanted = true;
+			}
+			post(EventType::notice, std::format("{} 读取主机的游戏进度失败：{}", c.name, why));
+			sendPeerList();
+			return;
+		}
+		case mInput:
+		{
+			auto e = r.u32();
+			int slot = r.u8();
+			auto f = r.u32();
+			int n = r.u8();
+			std::vector<InputEvent> evs;
+			evs.reserve(n);
+			for(int i = 0; i < n; i++)
+				evs.push_back(r.event());
+			if(!r.ok || e != epoch || !synced || !c.synced || slot != c.slot || slot < 0 || slot >= maxSlots)
+				return;
+			if(!(activeMask & (1 << slot)))
+				return;
+			broadcast(mInput, payload, c.peerId, true);
+			storeInput(slot, f, std::move(evs));
+			return;
+		}
+		case mHash:
+		{
+			auto e = r.u32();
+			auto f = r.u32();
+			auto h = r.u64();
+			if(!r.ok || e != epoch || !synced)
+				return;
+			peerHashes[{c.peerId, f}] = h;
+			compareHashes();
+			return;
+		}
+		case mResyncRequest:
+			if(synced)
+			{
+				resyncWanted = true;
+				desyncStreak = 0;
+				post(EventType::notice, std::format("{} 请求重新同步", c.name));
+			}
+			return;
+	}
+}
+
+// client side
+
+void Core::updateReady()
+{
+	bool want = phase_ == Phase::open && myGame.hasGame && hostGame_.hasGame && selfId_ >= 0;
+	if(want && !forceReady_)
+	{
+		auto lower = [](std::string s)
+		{
+			for(auto &ch : s)
+				ch = (ch >= 'A' && ch <= 'Z') ? ch - 'A' + 'a' : ch;
+			return s;
+		};
+		want = (!myGame.fileName.empty() && lower(myGame.fileName) == lower(hostGame_.fileName)) ||
+			(!myGame.contentName.empty() && lower(myGame.contentName) == lower(hostGame_.contentName));
+	}
+	if(want == sentReady)
+		return;
+	sentReady = want;
+	if(auto c = hostConn())
+	{
+		Writer w;
+		w.u8(want);
+		queueSend(*c, mReady, w.b);
+	}
+	if(!want)
+		dropSync();
+	post(EventType::status);
+}
+
+void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
+{
+	Reader r{payload};
+	switch(type)
+	{
+		case mWelcome:
+		{
+			selfId_ = r.u8();
+			localSlot_ = int8_t(r.u8());
+			if(!r.ok)
+				return;
+			phase_ = Phase::open;
+			post(EventType::notice, localSlot_ >= 0 ? std::format("已加入房间，你是 {}P", localSlot_ + 1) :
+				std::string{"已加入房间（人数已满，观战中）"});
+			post(EventType::status);
+			return;
+		}
+		case mReject:
+		{
+			auto why = r.str();
+			post(EventType::error, why.empty() ? std::string{"主机拒绝了加入"} : why);
+			phase_ = Phase::failed;
+			closeConn(c, why);
+			return;
+		}
+		case mPeerList:
+		{
+			int n = r.u8();
+			std::vector<PeerInfo> list;
+			for(int i = 0; i < n; i++)
+			{
+				PeerInfo p;
+				p.id = r.u8();
+				p.slot = int8_t(r.u8());
+				auto flags = r.u8();
+				p.rttMs = int16_t(r.u16());
+				p.name = r.str();
+				p.ready = flags & 1;
+				p.isHost = flags & 2;
+				p.talking = flags & 4;
+				list.push_back(std::move(p));
+			}
+			if(!r.ok)
+				return;
+			peerList = std::move(list);
+			for(auto &p : peerList)
+			{
+				if(p.id == selfId_)
+					localSlot_ = p.slot;
+			}
+			post(EventType::status);
+			return;
+		}
+		case mChat:
+		{
+			int from = r.u8();
+			auto text = cleanText(r.str(), maxChatBytes);
+			if(!r.ok || text.empty())
+				return;
+			post(EventType::chat, text, peerName(from), from);
+			return;
+		}
+		case mVoice:
+		{
+			int from = r.u8();
+			auto data = r.rest();
+			if(data.empty())
+				return;
+			if(from == 0)
+				c.lastVoice = Clock::now();
+			else
+			{
+				for(auto &p : peerList)
+				{
+					if(p.id == from)
+						p.talking = true;
+				}
+			}
+			voiceOut.emplace_back(from, std::vector<uint8_t>(data.begin(), data.end()));
+			return;
+		}
+		case mGameInfo:
+		{
+			GameInfo g;
+			g.hasGame = r.u8();
+			g.system = r.str();
+			g.contentName = r.str();
+			g.fileName = r.str();
+			if(!r.ok)
+				return;
+			bool changed = !(g == hostGame_);
+			hostGame_ = std::move(g);
+			if(changed)
+				forceReady_ = false;
+			// the host forgets who was ready whenever it sends this
+			dropSync();
+			sentReady = false;
+			if(auto hc = hostConn())
+			{
+				Writer w;
+				w.u8(0);
+				queueSend(*hc, mReady, w.b);
+			}
+			updateReady();
+			post(EventType::gameInfo);
+			post(EventType::status);
+			return;
+		}
+		case mSyncState:
+		{
+			SyncData sd;
+			sd.epoch = r.u32();
+			sd.delay = r.u8();
+			sd.activeMask = r.u8();
+			sd.yourSlot = int8_t(r.u8());
+			sd.hashInterval = r.u16();
+			sd.hashChecks = r.u8();
+			for(int s = 0; s < maxSlots; s++)
+			{
+				if(!(sd.activeMask & (1 << s)))
+					continue;
+				int n = r.u8();
+				for(int i = 0; i < n; i++)
+					sd.held[s].push_back(r.event());
+			}
+			sd.rawSize = r.u32();
+			auto data = r.rest();
+			if(!r.ok || !sd.delay)
+				return;
+			sd.data.assign(data.begin(), data.end());
+			// everything after this message belongs to the new epoch
+			epoch = sd.epoch;
+			delay_ = sd.delay;
+			activeMask = sd.activeMask;
+			localSlot_ = sd.yourSlot;
+			hashInterval = std::max(sd.hashInterval, 30);
+			hashChecks = sd.hashChecks;
+			for(auto &q : queues)
+				q.clear();
+			queueNext.fill(sd.delay);
+			pendingSync = std::move(sd);
+			waiting = false;
+			return;
+		}
+		case mInput:
+		{
+			auto e = r.u32();
+			int slot = r.u8();
+			auto f = r.u32();
+			int n = r.u8();
+			std::vector<InputEvent> evs;
+			evs.reserve(n);
+			for(int i = 0; i < n; i++)
+				evs.push_back(r.event());
+			if(!r.ok || e != epoch || slot >= maxSlots || !(activeMask & (1 << slot)) || slot == localSlot_)
+				return;
+			if(!synced && !pendingSync)
+				return;
+			storeInput(slot, f, std::move(evs));
+			return;
+		}
+		case mNotice:
+		{
+			auto text = r.str();
+			if(r.ok && !text.empty())
+				post(EventType::notice, text);
+			return;
+		}
+	}
+}
+
+// LAN search
+
+void Core::handleDiscovery()
+{
+	uint8_t buf[512];
+	sockaddr_storage from{};
+	socklen_t fromLen = sizeof(from);
+	while(true)
+	{
+		fromLen = sizeof(from);
+		auto n = recvfrom(discoveryFd, buf, sizeof(buf), 0, (sockaddr*)&from, &fromLen);
+		if(n <= 0)
+			return;
+		std::string_view msg{(const char*)buf, size_t(n)};
+		if(!msg.starts_with(discoveryMagic) || msg.find("\tQ") == msg.npos)
+			continue;
+		int players = 1;
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && !c->dead)
+				players++;
+		}
+		auto reply = std::format("{}\tR\t{}\t{}\t{}\t{}\t{}\t{}", discoveryMagic, port_, players,
+			std::max(config.maxPlayers, 1), config.app, config.nickname,
+			myGame.hasGame ? truncateUtf8(myGame.contentName, 120) : std::string{});
+		sendto(discoveryFd, reply.data(), reply.size(), 0, (sockaddr*)&from, fromLen);
+	}
+}
+
+void Core::sendScan()
+{
+	if(scanFd < 0)
+		return;
+	auto query = std::format("{}\tQ\t{}", discoveryMagic, config.app);
+	auto sendTo = [&](const std::string &ip)
+	{
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_port = htons(discoveryPort);
+		if(inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1)
+			return;
+		sendto(scanFd, query.data(), query.size(), 0, (sockaddr*)&a, sizeof(a));
+	};
+	sendTo("255.255.255.255");
+	for(auto &ip : scanAddrs)
+		sendTo(ip);
+	lastScan = Clock::now();
+}
+
+void Core::handleScanReply()
+{
+	uint8_t buf[1024];
+	while(true)
+	{
+		sockaddr_storage from{};
+		socklen_t fromLen = sizeof(from);
+		auto n = recvfrom(scanFd, buf, sizeof(buf), 0, (sockaddr*)&from, &fromLen);
+		if(n <= 0)
+			return;
+		std::string msg{(const char*)buf, size_t(n)};
+		std::vector<std::string> f;
+		size_t start = 0;
+		while(true)
+		{
+			auto tab = msg.find('\t', start);
+			f.push_back(msg.substr(start, tab == msg.npos ? msg.npos : tab - start));
+			if(tab == msg.npos)
+				break;
+			start = tab + 1;
+		}
+		if(f.size() < 8 || f[0] != discoveryMagic || f[1] != "R")
+			continue;
+		char ip[INET6_ADDRSTRLEN]{};
+		if(from.ss_family == AF_INET)
+			inet_ntop(AF_INET, &((sockaddr_in*)&from)->sin_addr, ip, sizeof(ip));
+		else
+			continue;
+		RoomInfo room;
+		room.address = ip;
+		room.port = uint16_t(std::atoi(f[2].c_str()));
+		room.players = std::atoi(f[3].c_str());
+		room.maxPlayers = std::atoi(f[4].c_str());
+		room.app = f[5];
+		room.hostName = cleanText(f[6], maxNameBytes);
+		room.game = cleanText(f[7], 120);
+		room.seen = Clock::now();
+		if(!room.port)
+			continue;
+		bool isNew = !roomList.contains(room.address + ":" + f[2]);
+		roomList[room.address + ":" + f[2]] = std::move(room);
+		if(isNew)
+			post(EventType::status);
+	}
+}
+
+// the network thread
+
+void Core::periodic(Clock::time_point now)
+{
+	if(scanFd >= 0 && now - lastScan > 1s)
+		sendScan();
+	if(role_ == Role::none)
+		return;
+	if(now - lastPing > 1s)
+	{
+		lastPing = now;
+		Writer w;
+		w.u64(nowMicros());
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && !c->dead && !c->connecting && !c->lineMode && (role_ == Role::client || c->hello))
+				queueSend(*c, mPing, w.b);
+		}
+	}
+	if(role_ == Role::host && now - lastPeerList > 2s)
+		sendPeerList();
+	if(now - lastRelayPing > 20s)
+	{
+		lastRelayPing = now;
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kRelayControl && !c->dead && !c->connecting)
+			{
+				std::string_view ping = "PING\n";
+				c->out.insert(c->out.end(), ping.begin(), ping.end());
+			}
+		}
+	}
+	for(auto &[h, c] : conns)
+	{
+		if(c->dead)
+			continue;
+		if(c->connecting && now - c->created > connectTimeout)
+		{
+			closeConn(*c, "连接超时，请检查地址，或对方的网络是否允许连入");
+		}
+		else if(c->kind == kRelayJoin && now - c->created > relayJoinTimeout)
+		{
+			closeConn(*c, "主机没有响应");
+		}
+		else if(!c->connecting && c->kind != kRelayControl && c->kind != kRelayJoin && now - c->lastRecv > idleTimeout)
+		{
+			closeConn(*c, "连接超时");
+		}
+	}
+}
+
+void Core::onConnClosed(Conn &c, const std::string &reason)
+{
+	if(role_ == Role::host)
+	{
+		if(c.kind == kRelayControl)
+		{
+			post(EventType::error, std::format("与中转服务器的连接断开：{}", reason));
+			phase_ = Phase::failed;
+			return;
+		}
+		if(c.kind != kPeer || !c.hello)
+			return;
+		post(EventType::notice, std::format("{} 离开了房间", c.name));
+		if(c.synced || c.ready)
+			resyncWanted = true;
+		c.hello = false;
+		sendPeerList();
+		post(EventType::status);
+	}
+	else if(role_ == Role::client)
+	{
+		if(phase_ == Phase::failed)
+			return;
+		phase_ = Phase::failed;
+		dropSync();
+		post(EventType::error, reason.empty() ? std::string{"与主机的连接已断开"} : reason);
+	}
+}
+
+void Core::netLoop()
+{
+	// lookups can take a while, done before anything else and without the lock
+	std::string connectHost, relayHost, err;
+	uint16_t connectPort{}, relayPort{};
+	Role r;
+	bool relayClient{};
+	{
+		std::scoped_lock l{m};
+		r = role_;
+		connectHost = connectAddr_;
+		connectPort = port_;
+		relayHost = relayHost_;
+		relayPort = relayPort_;
+		relayClient = !roomCode_.empty();
+	}
+	if(r == Role::client || (r == Role::host && !relayHost.empty()))
+	{
+		bool ok;
+		std::unique_lock l{m};
+		if(!relayHost.empty())
+			ok = connectTo(relayHost, relayPort, r == Role::host ? kRelayControl : (relayClient ? kRelayJoin : kPeer), err);
+		else
+			ok = connectTo(connectHost, connectPort, kPeer, err);
+		if(!ok)
+		{
+			phase_ = Phase::failed;
+			post(EventType::error, err);
+			flushCallbacks(l);
+		}
+	}
+	std::vector<pollfd> pfds;
+	std::vector<int> handles;
+	while(running)
+	{
+		{
+			std::scoped_lock l{m};
+			pfds.clear();
+			handles.clear();
+			if(wakePipe[0] >= 0)
+			{
+				pfds.push_back({wakePipe[0], POLLIN, 0});
+				handles.push_back(0);
+			}
+			for(int fd : listenFds)
+			{
+				pfds.push_back({fd, POLLIN, 0});
+				handles.push_back(-1);
+			}
+			if(discoveryFd >= 0)
+			{
+				pfds.push_back({discoveryFd, POLLIN, 0});
+				handles.push_back(-2);
+			}
+			if(scanFd >= 0)
+			{
+				pfds.push_back({scanFd, POLLIN, 0});
+				handles.push_back(-3);
+			}
+			for(auto &[h, c] : conns)
+			{
+				short ev = POLLIN;
+				if(c->connecting || c->outPos < c->out.size())
+					ev |= POLLOUT;
+				pfds.push_back({c->fd, ev, 0});
+				handles.push_back(h);
+			}
+		}
+		int ready = ::poll(pfds.data(), pfds.size(), 50);
+		std::unique_lock l{m};
+		if(!running)
+			break;
+		if(ready > 0)
+		{
+			for(size_t i = 0; i < pfds.size(); i++)
+			{
+				auto revents = pfds[i].revents;
+				if(!revents)
+					continue;
+				int h = handles[i];
+				if(h == 0)
+				{
+					uint8_t buf[64];
+					while(::read(wakePipe[0], buf, sizeof(buf)) > 0) {}
+				}
+				else if(h == -1)
+					acceptClient(pfds[i].fd);
+				else if(h == -2)
+				{
+					if(discoveryFd >= 0)
+						handleDiscovery();
+				}
+				else if(h == -3)
+				{
+					if(scanFd >= 0)
+						handleScanReply();
+				}
+				else
+				{
+					auto it = conns.find(h);
+					if(it == conns.end())
+						continue;
+					auto &c = *it->second;
+					if(c.dead)
+						continue;
+					if(c.connecting)
+					{
+						if(!(revents & (POLLOUT | POLLERR | POLLHUP)))
+							continue;
+						int soErr = 0;
+						socklen_t len = sizeof(soErr);
+						getsockopt(c.fd, SOL_SOCKET, SO_ERROR, &soErr, &len);
+						if(soErr)
+						{
+							// try the host's other addresses
+							bool retried = false;
+							while(++c.addrIdx < c.addrs.size())
+							{
+								auto &a = c.addrs[c.addrIdx];
+								int fd = socket(a.ss_family, SOCK_STREAM, 0);
+								if(fd < 0)
+									continue;
+								setNonBlocking(fd);
+								setTcpOptions(fd);
+								if(::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS)
+								{
+									::close(fd);
+									continue;
+								}
+								::close(c.fd);
+								c.fd = fd;
+								retried = true;
+								break;
+							}
+							if(!retried)
+							{
+								closeConn(c, soErr == ECONNREFUSED ? "对方没有开房间，或端口不对" : "无法连接，请检查地址和网络");
+							}
+							continue;
+						}
+						c.connecting = false;
+						c.lastRecv = Clock::now();
+						switch(c.kind)
+						{
+							case kPeer:
+							{
+								Writer w;
+								w.u16(protocolVersion);
+								w.str(config.app);
+								w.str(config.nickname);
+								queueSend(c, mHello, w.b);
+								break;
+							}
+							case kRelayControl:
+							{
+								auto line = std::format("{} HOST {}\n", relayMagic, config.app);
+								c.out.insert(c.out.end(), line.begin(), line.end());
+								c.lineMode = true;
+								break;
+							}
+							case kRelayAccept:
+							{
+								auto line = std::format("{} ACCEPT {}\n", relayMagic, c.token);
+								c.out.insert(c.out.end(), line.begin(), line.end());
+								c.lineMode = true;
+								break;
+							}
+							case kRelayJoin:
+							{
+								auto line = std::format("{} JOIN {}\n", relayMagic, roomCode_);
+								c.out.insert(c.out.end(), line.begin(), line.end());
+								c.lineMode = true;
+								break;
+							}
+						}
+					}
+					if(revents & (POLLIN | POLLHUP | POLLERR))
+						handleReadable(c);
+					if(!c.dead && (revents & POLLOUT))
+						handleWritable(c);
+				}
+			}
+		}
+		periodic(Clock::now());
+		for(auto &[h, c] : conns)
+		{
+			if(!c->dead && !c->connecting && c->outPos < c->out.size())
+				handleWritable(*c);
+		}
+		for(auto it = conns.begin(); it != conns.end();)
+		{
+			if(it->second->dead)
+			{
+				auto c = std::move(it->second);
+				it = conns.erase(it);
+				onConnClosed(*c, c->deadReason);
+				::close(c->fd);
+			}
+			else
+			{
+				++it;
+			}
+		}
+		flushCallbacks(l);
+	}
+}
+
+// lockstep
+
+void Core::dropSync()
+{
+	synced = false;
+	pendingSync.reset();
+	waiting = false;
+	for(auto &q : queues)
+		q.clear();
+}
+
+void Core::storeInput(int slot, uint32_t frameNum, std::vector<InputEvent> evs)
+{
+	if(frameNum < queueNext[slot])
+		return; // already have it
+	if(frameNum != queueNext[slot])
+	{
+		// a frame went missing: start over from the host's state
+		if(role_ == Role::host)
+			resyncWanted = true;
+		else if(auto c = hostConn())
+			queueSend(*c, mResyncRequest, {});
+		return;
+	}
+	queues[slot].push_back({frameNum, std::move(evs)});
+	queueNext[slot] = frameNum + 1;
+}
+
+void Core::compareHashes()
+{
+	for(auto it = peerHashes.begin(); it != peerHashes.end();)
+	{
+		auto f = it->first.second;
+		auto mine = myHashes.find(f);
+		if(mine != myHashes.end())
+		{
+			if(mine->second != it->second)
+				onDesync();
+			it = peerHashes.erase(it);
+		}
+		else if(!myHashes.empty() && f + uint32_t(hashInterval) * 8 < myHashes.rbegin()->first)
+		{
+			it = peerHashes.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+}
+
+void Core::onDesync()
+{
+	if(!config.autoResync || !hashChecks || autoResyncOff || resyncWanted)
+		return;
+	auto now = Clock::now();
+	desyncStreak = (now - lastAutoResync < 30s) ? desyncStreak + 1 : 1;
+	lastAutoResync = now;
+	if(desyncStreak >= 3)
+	{
+		autoResyncOff = true;
+		post(EventType::notice, "这个游戏在不同设备上的存档数据略有差别，已关闭自动纠错。"
+			"如果双方画面不一致，请在联机菜单点「重新同步」");
+		return;
+	}
+	resyncWanted = true;
+	post(EventType::notice, "检测到双方画面不同步，正在重新同步…");
+}
+
+uint64_t Core::stateHash(EmuHooks &hooks)
+{
+	// emulation thread only (no thread_local: Android before 6.0 can't destroy one)
+	auto &buf = hashBuf;
+	auto size = hooks.stateSize();
+	if(!size)
+		return 0;
+	if(buf.size() < size)
+		buf.resize(size);
+	auto n = hooks.saveState({buf.data(), size});
+	return hashBytes({buf.data(), n});
+}
+
+void Core::applyHeld(EmuHooks &hooks)
+{
+	for(int s = 0; s < maxSlots; s++)
+	{
+		for(auto &e : held[s])
+			hooks.applyInput(s, e);
+	}
+}
+
+void Core::setLocalCorrections(int slot)
+{
+	std::scoped_lock l{inputMutex};
+	localPending.clear();
+	if(slot < 0 || slot >= maxSlots)
+		return;
+	for(auto &k : localHeld)
+	{
+		if(std::ranges::none_of(held[slot], [&](auto &h){ return sameKey(h, k); }))
+			localPending.push_back({k.code, k.flags, 1, k.meta});
+	}
+	for(auto &h : held[slot])
+	{
+		if(std::ranges::none_of(localHeld, [&](auto &k){ return sameKey(h, k); }))
+			localPending.push_back({h.code, h.flags, 0, h.meta});
+	}
+}
+
+void Core::broadcastState(EmuHooks &hooks)
+{
+	auto size = hooks.stateSize();
+	if(!size)
+	{
+		std::scoped_lock l{m};
+		post(EventType::error, "这个模拟器不支持即时存档，无法联机同步");
+		dropSync();
+		return;
+	}
+	std::vector<uint8_t> raw(size);
+	raw.resize(hooks.saveState(raw));
+	bool wasSynced;
+	uint8_t mask;
+	int delayFrames;
+	uint32_t newEpoch;
+	int interval;
+	bool checks;
+	{
+		std::scoped_lock l{m};
+		mask = localSlot_ >= 0 ? uint8_t(1 << localSlot_) : 0;
+		bool anyReady = false;
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind != kPeer || !c->hello || c->dead)
+				continue;
+			c->synced = false;
+			if(!c->ready)
+				continue;
+			anyReady = true;
+			if(c->slot >= 0)
+				mask |= 1 << c->slot;
+		}
+		if(!anyReady)
+		{
+			if(synced)
+				post(EventType::status);
+			dropSync();
+			return;
+		}
+		wasSynced = synced;
+		epoch++;
+		newEpoch = epoch;
+		delay_ = computeDelay();
+		delayFrames = delay_;
+		activeMask = mask;
+		hashInterval = raw.size() > 2 * 1024 * 1024 ? 900 : 180;
+		interval = hashInterval;
+		checks = hashChecks && config.autoResync && !autoResyncOff;
+		for(auto &q : queues)
+			q.clear();
+		queueNext.fill(delay_);
+		myHashes.clear();
+		peerHashes.clear();
+		waiting = false;
+	}
+	frame = 0;
+	nextCommit = delayFrames;
+	emuEpoch = newEpoch;
+	for(int s = 0; s < maxSlots; s++)
+	{
+		if(!wasSynced || !(mask & (1 << s)))
+			held[s].clear();
+	}
+	hooks.clearInput();
+	applyHeld(hooks);
+	auto h0 = stateHash(hooks);
+	uLongf zSize = compressBound(raw.size());
+	std::vector<uint8_t> z(zSize);
+	if(compress2(z.data(), &zSize, raw.data(), raw.size(), 1) != Z_OK)
+	{
+		std::scoped_lock l{m};
+		post(EventType::error, "压缩游戏进度失败");
+		dropSync();
+		return;
+	}
+	z.resize(zSize);
+	Writer w;
+	w.u32(newEpoch);
+	w.u8(delayFrames);
+	w.u8(mask);
+	size_t slotPos = w.b.size();
+	w.u8(0xFF);
+	w.u16(interval);
+	w.u8(checks);
+	for(int s = 0; s < maxSlots; s++)
+	{
+		if(!(mask & (1 << s)))
+			continue;
+		auto n = std::min(held[s].size(), size_t(255));
+		w.u8(n);
+		for(size_t i = 0; i < n; i++)
+			w.event(held[s][i]);
+	}
+	w.u32(raw.size());
+	w.bytes(z);
+	{
+		std::scoped_lock l{m};
+		if(epoch != newEpoch)
+			return; // overtaken
+		syncHash = h0;
+		synced = true;
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind != kPeer || !c->hello || c->dead || !c->ready)
+				continue;
+			c->synced = true;
+			w.b[slotPos] = uint8_t(int8_t(c->slot));
+			queueSend(*c, mSyncState, w.b);
+		}
+		post(EventType::status);
+	}
+	wake();
+	setLocalCorrections(localSlot_);
+}
+
+void Core::applySync(EmuHooks &hooks, SyncData &sd)
+{
+	auto fail = [&](const std::string &why)
+	{
+		std::scoped_lock l{m};
+		if(auto c = hostConn())
+		{
+			Writer w;
+			w.u32(sd.epoch);
+			w.str(why);
+			queueSend(*c, mSyncFailed, w.b);
+		}
+		sentReady = false;
+		dropSync();
+		post(EventType::error, std::format("无法读取主机的游戏进度：{}", why));
+		wake();
+	};
+	std::vector<uint8_t> raw(sd.rawSize);
+	uLongf rawSize = sd.rawSize;
+	if(!sd.rawSize || uncompress(raw.data(), &rawSize, sd.data.data(), sd.data.size()) != Z_OK || rawSize != sd.rawSize)
+		return fail("数据损坏");
+	std::string err;
+	if(!hooks.loadState(raw, err))
+		return fail(err.empty() ? std::string{"游戏不一致？"} : err);
+	hooks.clearInput();
+	held = sd.held;
+	applyHeld(hooks);
+	frame = 0;
+	nextCommit = sd.delay;
+	emuEpoch = sd.epoch;
+	auto h = stateHash(hooks);
+	int slot;
+	{
+		std::scoped_lock l{m};
+		if(epoch != sd.epoch)
+			return; // a newer one is on its way
+		synced = true;
+		slot = localSlot_;
+		if(auto c = hostConn())
+		{
+			Writer w;
+			w.u32(sd.epoch);
+			w.u64(h);
+			queueSend(*c, mSyncDone, w.b);
+		}
+		post(EventType::status);
+	}
+	wake();
+	setLocalCorrections(slot);
+}
+
+int Core::prepareFrames(EmuHooks &hooks, int wanted)
+{
+	std::unique_lock l{m};
+	if(role_ == Role::none)
+		return -1;
+	if(role_ == Role::client && pendingSync)
+	{
+		auto sd = std::move(*pendingSync);
+		pendingSync.reset();
+		l.unlock();
+		applySync(hooks, sd);
+		l.lock();
+	}
+	else if(role_ == Role::host && resyncWanted)
+	{
+		resyncWanted = false;
+		if(myGame.hasGame)
+		{
+			l.unlock();
+			broadcastState(hooks);
+			l.lock();
+		}
+	}
+	if(!synced)
+	{
+		inputCleared = false;
+		return -1;
+	}
+	if(epoch != emuEpoch)
+		return 0;
+	if(inputCleared.exchange(false))
+	{
+		l.unlock();
+		applyHeld(hooks);
+		l.lock();
+	}
+	uint8_t missing = 0;
+	int ready = 0;
+	for(; ready < wanted; ready++)
+	{
+		uint32_t f = frame + ready;
+		for(int s = 0; s < maxSlots; s++)
+		{
+			if(!(activeMask & (1 << s)) || s == localSlot_)
+				continue;
+			if(queueNext[s] <= f)
+				missing |= 1 << s;
+		}
+		if(missing)
+			break;
+	}
+	if(!ready)
+	{
+		if(!waiting)
+		{
+			waiting = true;
+			waitSince = Clock::now();
+		}
+		waitMask = missing;
+	}
+	else
+	{
+		waiting = false;
+	}
+	return ready;
+}
+
+void Core::runFrames(EmuHooks &hooks, int frames)
+{
+	for(int i = 0; i < frames; i++)
+	{
+		std::array<std::vector<InputEvent>, maxSlots> frameEvents;
+		bool hashDue;
+		{
+			std::scoped_lock l{m};
+			if(!synced || epoch != emuEpoch)
+				return;
+			if(localSlot_ >= 0 && (activeMask & (1 << localSlot_)))
+			{
+				while(nextCommit <= frame + uint32_t(delay_))
+				{
+					std::vector<InputEvent> local;
+					{
+						std::scoped_lock il{inputMutex};
+						local.swap(localPending);
+					}
+					auto payload = encodeInput(epoch, localSlot_, nextCommit, local);
+					queues[localSlot_].push_back({nextCommit, std::move(local)});
+					queueNext[localSlot_] = nextCommit + 1;
+					if(role_ == Role::host)
+						broadcast(mInput, payload, -1, true);
+					else if(auto c = hostConn())
+						queueSend(*c, mInput, payload);
+					nextCommit++;
+				}
+			}
+			for(int s = 0; s < maxSlots; s++)
+			{
+				if(!(activeMask & (1 << s)))
+					continue;
+				auto &q = queues[s];
+				while(!q.empty() && q.front().frame < frame)
+					q.pop_front();
+				if(!q.empty() && q.front().frame == frame)
+				{
+					frameEvents[s] = std::move(q.front().events);
+					q.pop_front();
+				}
+				else if(frame >= uint32_t(delay_))
+				{
+					// prepareFrames() said it was here, the epoch must have changed
+					return;
+				}
+			}
+			hashDue = hashInterval > 0 && hashChecks && (role_ == Role::client || (config.autoResync && !autoResyncOff));
+		}
+		wake();
+		for(int s = 0; s < maxSlots; s++)
+		{
+			for(auto &e : frameEvents[s])
+			{
+				trackHeld(held[s], e);
+				hooks.applyInput(s, e);
+			}
+		}
+		hooks.runFrame(i == frames - 1);
+		frame++;
+		if(hashDue && frame % uint32_t(hashInterval) == 0)
+		{
+			auto h = stateHash(hooks);
+			std::scoped_lock l{m};
+			if(epoch != emuEpoch)
+				return;
+			if(role_ == Role::host)
+			{
+				myHashes[frame] = h;
+				while(myHashes.size() > 16)
+					myHashes.erase(myHashes.begin());
+				compareHashes();
+			}
+			else if(auto c = hostConn())
+			{
+				Writer w;
+				w.u32(epoch);
+				w.u32(frame);
+				w.u64(h);
+				queueSend(*c, mHash, w.b);
+			}
+		}
+	}
+}
+
+}

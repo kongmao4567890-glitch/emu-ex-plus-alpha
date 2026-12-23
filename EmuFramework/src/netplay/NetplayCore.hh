@@ -1,0 +1,357 @@
+#pragma once
+
+/*  This file is part of EmuFramework.
+
+	Imagine is free software: you can redistribute it and/or modify
+	it under the terms of the GNU General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	Imagine is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU General Public License for more details.
+
+	You should have received a copy of the GNU General Public License
+	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
+
+// 「联机对战」's engine: rooms over TCP (on the LAN, straight to an address, or
+// through a relay server for the internet), chat and voice transport, and
+// lockstep play. It only uses the C++ library and POSIX sockets so it can be
+// tested on its own (see EmuFramework/tests/netplay).
+//
+// Lockstep: every side runs the same frames with the same input. Each player
+// sends the keys pressed before frame F tagged for frame F + delay, a frame
+// only runs once everyone's input for it has arrived. The host is the hub:
+// clients send to it, it passes everything on. Whenever the set of players
+// changes or the host's game state is changed from outside (a state loaded,
+// a reset), the host sends its whole state again and everyone starts over
+// from frame 0 of a new "epoch".
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace EmuEx::Netplay
+{
+
+using Clock = std::chrono::steady_clock;
+
+inline constexpr uint16_t defaultPort = 55435;
+inline constexpr uint16_t discoveryPort = 55436;
+inline constexpr int protocolVersion = 1;
+inline constexpr int maxSlots = 8;
+inline constexpr int maxPeers = 8; // the host included
+
+struct InputEvent
+{
+	uint8_t code{}, flags{}, state{};
+	uint32_t meta{};
+
+	constexpr bool operator==(const InputEvent &) const = default;
+};
+
+enum class Role : uint8_t { none, host, client };
+
+enum class Phase : uint8_t
+{
+	idle,
+	connecting,  // client: reaching the host or relay
+	waitingRoom, // host via relay: waiting for the room code
+	open,        // host: room open / client: in the room
+	failed,
+};
+
+struct PeerInfo
+{
+	int id{-1};
+	int slot{-1}; // player number - 1, -1 for a spectator
+	std::string name;
+	int rttMs{-1};
+	bool ready{};   // has the host's game and takes part in play
+	bool talking{};
+	bool isHost{}, isSelf{};
+};
+
+struct GameInfo
+{
+	bool hasGame{};
+	std::string system, contentName, fileName;
+
+	bool operator==(const GameInfo &) const = default;
+};
+
+struct RoomInfo
+{
+	std::string address;
+	uint16_t port{};
+	std::string hostName, app, game;
+	int players{}, maxPlayers{};
+	Clock::time_point seen;
+};
+
+enum class EventType : uint8_t
+{
+	status,   // connection state or peer list changed, refresh the UI
+	chat,     // fromId/name/text
+	notice,   // text worth showing in-game
+	error,    // text, the session ended or an action failed
+	gameInfo, // the host's game changed
+};
+
+struct Event
+{
+	EventType type{};
+	std::string text;
+	std::string name;
+	int fromId{-1};
+};
+
+// What lockstep needs from the emulator, called on the emulation thread
+class EmuHooks
+{
+public:
+	virtual ~EmuHooks() = default;
+	virtual size_t stateSize() = 0;
+	virtual size_t saveState(std::span<uint8_t>) = 0;
+	virtual bool loadState(std::span<uint8_t>, std::string &err) = 0;
+	virtual void clearInput() = 0;
+	virtual void applyInput(int player, InputEvent) = 0;
+	virtual void runFrame(bool render) = 0;
+};
+
+uint64_t hashBytes(std::span<const uint8_t>);
+
+class Core
+{
+public:
+	struct Config
+	{
+		std::string nickname{"玩家"};
+		std::string app; // rooms only accept the same emulator
+		int maxPlayers{2};
+		int inputDelay{}; // frames, 0 = from the measured ping
+		double frameMs{1000. / 60.};
+		bool autoResync{true};
+	};
+
+	using WakeDelegate = std::function<void()>;
+	using VoiceDelegate = std::function<void(int fromId, std::span<const uint8_t>)>;
+
+	Core();
+	~Core();
+	Core(const Core &) = delete;
+	Core &operator=(const Core &) = delete;
+
+	// set before starting a session
+	Config config;
+	// called on the network thread when takeEvents() has something
+	WakeDelegate onWake;
+	// called on the network thread for each voice packet heard
+	VoiceDelegate onVoice;
+
+	// main thread
+	bool startHost(uint16_t port, std::string &err);
+	bool startHostRelay(const std::string &relayAddr, std::string &err);
+	bool startClient(const std::string &addr, std::string &err);
+	bool startClientRelay(const std::string &relayAddr, const std::string &roomCode, std::string &err);
+	void stop();
+	// LAN room search, the extra broadcast addresses are the interfaces' own
+	bool startDiscovery(std::vector<std::string> broadcastAddrs);
+	void stopDiscovery();
+	bool isDiscovering() const;
+	std::vector<RoomInfo> rooms() const;
+
+	Role role() const;
+	bool isActive() const { return role() != Role::none; }
+	bool isHost() const { return role() == Role::host; }
+	Phase phase() const;
+	uint16_t port() const;
+	std::string roomCode() const;
+	std::string relayAddress() const;
+	std::vector<PeerInfo> peers() const;
+	int selfId() const;
+	GameInfo hostGame() const;
+	std::vector<Event> takeEvents();
+	void sendChat(const std::string &text);
+	// the game this side has loaded (or none)
+	void setGame(GameInfo);
+	// client: take part with the loaded game even though its name differs from the host's
+	void setForceReady(bool);
+	bool forceReady() const;
+	// client: wants to play (has a game the host accepts)
+	bool wantsReady() const;
+	void requestResync();
+	// this side's frames are run by lockstep
+	bool inSync() const;
+	int localSlot() const;
+	int inputDelay() const;
+	// player names lockstep is waiting on, empty if none
+	std::string waitingFor(std::chrono::milliseconds minWait) const;
+	bool autoResyncDisabled() const;
+
+	// any thread
+	// key from this side's player: false when not playing in sync, apply it directly then
+	bool captureInput(InputEvent);
+	// voice data to send to everyone
+	void sendVoice(std::span<const uint8_t> packet);
+	void setTalking(bool);
+	// the emulator's input state was cleared outside of lockstep (the game paused…)
+	void notifyInputCleared();
+	// host: the game state was changed outside of play, send it to everyone again
+	void notifyStateChanged();
+	// a load/reset this side may do while playing (clients can't, their state is the host's)
+	bool allowsLocalStateChange() const;
+
+	// emulation thread
+	// frames up to `wanted` that can run now, 0 to wait, -1 when lockstep isn't running
+	int prepareFrames(EmuHooks &, int wanted);
+	void runFrames(EmuHooks &, int frames);
+	// the epoch and frame being run, for tests
+	std::pair<uint32_t, uint32_t> emuFrame() const { return {emuEpoch, frame}; }
+
+	struct Conn;
+
+private:
+	struct FrameInput
+	{
+		uint32_t frame{};
+		std::vector<InputEvent> events;
+	};
+
+	struct SyncData
+	{
+		uint32_t epoch{};
+		int delay{};
+		uint8_t activeMask{};
+		int yourSlot{-1};
+		int hashInterval{};
+		bool hashChecks{};
+		std::array<std::vector<InputEvent>, maxSlots> held;
+		uint32_t rawSize{};
+		std::vector<uint8_t> data; // zlib
+	};
+
+	mutable std::mutex m;
+	std::thread netThread;
+	std::atomic_bool running{};
+	int wakePipe[2]{-1, -1};
+
+	// network thread data, under m
+	Role role_{};
+	Phase phase_{};
+	std::map<int, std::unique_ptr<Conn>> conns; // by local handle
+	int nextHandle{1};
+	int nextPeerId{1};
+	std::vector<int> listenFds;
+	int discoveryFd{-1}; // host: answers searches
+	int scanFd{-1};      // client: searches
+	std::vector<std::string> scanAddrs;
+	std::map<std::string, RoomInfo> roomList;
+	Clock::time_point lastScan{}, lastPing{}, lastPeerList{}, lastRelayPing{};
+	uint16_t port_{};
+	std::string relayAddr_, relayHost_, roomCode_, connectAddr_;
+	uint16_t relayPort_{};
+	int selfId_{-1};
+	int localSlot_{-1};
+	GameInfo myGame, hostGame_;
+	bool forceReady_{};
+	bool sentReady{};
+	std::vector<PeerInfo> peerList; // client: from the host
+	std::vector<Event> events;
+	bool wakePending{};
+	bool wakeSent{};
+	std::vector<std::pair<int, std::vector<uint8_t>>> voiceOut; // heard, delivered outside the lock
+	Clock::time_point talkingSent{};
+	bool talking_{};
+
+	// lockstep, shared with the emulation thread under m
+	bool synced{};
+	uint32_t epoch{};
+	int delay_{2};
+	uint8_t activeMask{};
+	std::array<std::deque<FrameInput>, maxSlots> queues;
+	std::array<uint32_t, maxSlots> queueNext{};
+	std::optional<SyncData> pendingSync;
+	bool resyncWanted{};
+	int hashInterval{180};
+	bool hashChecks{true};
+	std::map<uint32_t, uint64_t> myHashes;
+	std::map<std::pair<int, uint32_t>, uint64_t> peerHashes; // (peer id, frame)
+	uint64_t syncHash{};
+	Clock::time_point lastAutoResync{};
+	int desyncStreak{};
+	bool autoResyncOff{};
+	uint8_t waitMask{};
+	Clock::time_point waitSince{};
+	bool waiting{};
+
+	// emulation thread only
+	uint32_t frame{};
+	uint32_t nextCommit{};
+	uint32_t emuEpoch{};
+	std::array<std::vector<InputEvent>, maxSlots> held;
+	std::vector<uint8_t> hashBuf; // stateHash()
+
+	// main thread input, under inputMutex
+	std::mutex inputMutex;
+	std::vector<InputEvent> localPending;
+	std::vector<InputEvent> localHeld;
+	std::atomic_bool inputCleared{};
+
+	bool startCommon(Role, std::string &err);
+	void netLoop();
+	void wake();
+	void post(EventType, std::string text = {}, std::string name = {}, int fromId = -1);
+	void flushCallbacks(std::unique_lock<std::mutex> &);
+	Conn *addConn(int fd, int kind);
+	Conn *peerConn(int peerId) const;
+	Conn *hostConn() const;
+	void closeConn(Conn &, const std::string &reason);
+	void onConnClosed(Conn &, const std::string &reason);
+	void queueSend(Conn &, uint8_t type, std::span<const uint8_t> payload);
+	void broadcast(uint8_t type, std::span<const uint8_t> payload, int exceptId = -1, bool syncedOnly = false);
+	void handleReadable(Conn &);
+	void handleWritable(Conn &);
+	bool handleRelayLine(Conn &, const std::string &line);
+	void handleMessage(Conn &, uint8_t type, std::span<const uint8_t>);
+	void hostHandle(Conn &, uint8_t type, std::span<const uint8_t>);
+	void clientHandle(Conn &, uint8_t type, std::span<const uint8_t>);
+	void acceptClient(int listenFd);
+	bool connectTo(const std::string &host, uint16_t port, int kind, std::string &err);
+	void sendPeerList();
+	void sendGameInfo(Conn *only = nullptr);
+	void updateReady();
+	void handleDiscovery();
+	void handleScanReply();
+	void sendScan();
+	void periodic(Clock::time_point now);
+	int assignSlot() const;
+	int computeDelay() const;
+	std::string peerName(int peerId) const;
+	void onDesync();
+	void storeInput(int slot, uint32_t frameNum, std::vector<InputEvent>);
+	void compareHashes();
+	void dropSync();
+	void broadcastState(EmuHooks &);
+	void applySync(EmuHooks &, SyncData &);
+	void setLocalCorrections(int slot);
+	void applyHeld(EmuHooks &);
+	uint64_t stateHash(EmuHooks &);
+};
+
+// address helpers
+bool parseHostPort(const std::string &addr, uint16_t defaultPort, std::string &host, uint16_t &port);
+
+}

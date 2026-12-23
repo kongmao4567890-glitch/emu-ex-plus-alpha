@@ -59,6 +59,7 @@ enum class Icon : uint8_t
 	close, grip, check, trash, plus, minus, save, history,
 	play, grid, volume, inbox, monitor, clock, image, keyboard,
 	pencil, chevronDown, chevronUp, wand, listChecks, swap, move, pause,
+	users, mic, messageCircle, // tools/ui/addMenuIcons.py
 };
 
 constexpr Gfx::Color rgb(uint32_t c, float a = 1.f)

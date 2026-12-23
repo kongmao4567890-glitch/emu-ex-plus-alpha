@@ -33,7 +33,7 @@ public:
 				"软重启", attach,
 				[&app]()
 				{
-					app.system().reset(app, EmuSystem::ResetMode::SOFT);
+					app.resetSystem(EmuSystem::ResetMode::SOFT);
 					app.showEmulation();
 				}
 			},
@@ -42,7 +42,7 @@ public:
 				"硬重启", attach,
 				[&app]()
 				{
-					app.system().reset(app, EmuSystem::ResetMode::HARD);
+					app.resetSystem(EmuSystem::ResetMode::HARD);
 					app.showEmulation();
 				}
 			},
@@ -66,7 +66,7 @@ inline std::unique_ptr<View> resetAlertView(ViewAttachParams attachParams, EmuAp
 			{
 				.onYes = [&app]
 				{
-					app.system().reset(app, EmuSystem::ResetMode::SOFT);
+					app.resetSystem(EmuSystem::ResetMode::SOFT);
 					app.showEmulation();
 				}
 			});
