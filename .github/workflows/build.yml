@@ -62,6 +62,8 @@ jobs:
       run: |
         sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri
         python3 EmuFramework/tests/check-display-shaders.py
+    - name: Check JNI methods are kept in release builds
+      run: python3 imagine/tools/checkJniProguard.py
     - name: Install CMake 4.3.4
       uses: lukka/get-cmake@latest
       with:

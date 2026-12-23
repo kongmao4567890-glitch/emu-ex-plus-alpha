@@ -395,6 +395,13 @@ bool ApplicationContext::hasPermission(Permission p) const
 		return false;
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<jboolean(jstring)> jHasPermission{env, baseActivity, "hasPermission", "(Ljava/lang/String;)Z"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jHasPermission)
+	{
+		env->ExceptionClear();
+		env->DeleteLocalRef(permissionJStr);
+		return false;
+	}
 	bool granted = jHasPermission(env, baseActivity, permissionJStr);
 	env->DeleteLocalRef(permissionJStr);
 	return granted;
@@ -607,6 +614,12 @@ std::string ApplicationContext::networkAddresses() const
 	auto env = thisThreadJniEnv();
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<jstring()> jNetAddresses{env, baseActivity, "netAddresses", "()Ljava/lang/String;"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jNetAddresses)
+	{
+		env->ExceptionClear();
+		return {};
+	}
 	auto jStr = jNetAddresses(env, baseActivity);
 	if(env->ExceptionCheck())
 	{
@@ -625,6 +638,12 @@ void ApplicationContext::setMulticastLock(bool on) const
 	auto env = mainThreadJniEnv();
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<void(jboolean)> jSetMulticastLock{env, baseActivity, "setMulticastLock", "(Z)V"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jSetMulticastLock)
+	{
+		env->ExceptionClear();
+		return;
+	}
 	jSetMulticastLock(env, baseActivity, on);
 	if(env->ExceptionCheck())
 		env->ExceptionClear();
@@ -635,6 +654,12 @@ void ApplicationContext::setClipboardText(std::string_view text) const
 	auto env = mainThreadJniEnv();
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<void(jstring)> jSetClipboardText{env, baseActivity, "setClipboardText", "(Ljava/lang/String;)V"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jSetClipboardText)
+	{
+		env->ExceptionClear();
+		return;
+	}
 	auto jText = env->NewStringUTF(std::string{text}.c_str());
 	jSetClipboardText(env, baseActivity, jText);
 	if(env->ExceptionCheck())
@@ -647,6 +672,12 @@ std::string ApplicationContext::clipboardText() const
 	auto env = mainThreadJniEnv();
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<jstring()> jClipboardText{env, baseActivity, "clipboardText", "()Ljava/lang/String;"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jClipboardText)
+	{
+		env->ExceptionClear();
+		return {};
+	}
 	auto jStr = jClipboardText(env, baseActivity);
 	if(env->ExceptionCheck())
 	{
@@ -665,6 +696,12 @@ bool ApplicationContext::shareText(std::string_view text) const
 	auto env = mainThreadJniEnv();
 	auto baseActivity = baseActivityObject();
 	JNI::InstMethod<jboolean(jstring)> jShareText{env, baseActivity, "shareText", "(Ljava/lang/String;)Z"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jShareText)
+	{
+		env->ExceptionClear();
+		return false;
+	}
 	auto jText = env->NewStringUTF(std::string{text}.c_str());
 	bool ok = jShareText(env, baseActivity, jText);
 	if(env->ExceptionCheck())
