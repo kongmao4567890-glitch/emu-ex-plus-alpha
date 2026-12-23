@@ -742,13 +742,13 @@ private:
 						switch(a.kind)
 						{
 							case Netplay::AddressKind::lan:
-								addrHeadings.emplace_back("局域网地址（同一 WiFi 或热点，点击复制）", attachParams()); break;
+								addrHeadings.emplace_back("局域网地址（同一 WiFi / 热点）", attachParams()); break;
 							case Netplay::AddressKind::vpn:
-								addrHeadings.emplace_back("虚拟局域网地址（VPN，点击复制）", attachParams()); break;
+								addrHeadings.emplace_back("VPN 地址（需双方同一组网软件）", attachParams()); break;
 							case Netplay::AddressKind::internet6:
-								addrHeadings.emplace_back("互联网地址 IPv6（不同网络、手机流量，点击复制）", attachParams()); break;
+								addrHeadings.emplace_back("互联网地址 IPv6（不同网络）", attachParams()); break;
 							case Netplay::AddressKind::internet4:
-								addrHeadings.emplace_back("互联网地址 IPv4（点击复制）", attachParams()); break;
+								addrHeadings.emplace_back("互联网地址 IPv4（不同网络）", attachParams()); break;
 						}
 						addrRows.push_back({"", -3 - int(addrHeadings.size() - 1)});
 					}

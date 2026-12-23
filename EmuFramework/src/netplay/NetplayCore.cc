@@ -428,6 +428,7 @@ std::vector<JoinAddress> joinAddressList(std::string_view list, uint16_t port)
 static constexpr std::string_view inviteTail = " 联机邀请】";
 static constexpr std::string_view lanLabel = "同一WiFi：";
 static constexpr std::string_view netLabel = "不同网络：";
+static constexpr std::string_view vpnLabel = "组网VPN：";
 static constexpr std::string_view relayLabel = "中转服务器：";
 static constexpr std::string_view codeLabel = "房间号：";
 
@@ -443,16 +444,18 @@ std::string makeInvitation(std::string_view app, std::string_view hostName, std:
 		return s;
 	}
 	s += std::format("复制这整条消息，打开 {} → 联机对战 → 点「加入好友的房间」\n", app);
-	std::string lan, net;
+	std::string lan, net, vpn;
 	for(auto &a : addrs)
 	{
-		auto &dst = a.kind == AddressKind::lan || a.kind == AddressKind::vpn ? lan : net;
+		auto &dst = a.kind == AddressKind::lan ? lan : a.kind == AddressKind::vpn ? vpn : net;
 		dst += dst.empty() ? a.text : " " + a.text;
 	}
 	if(!lan.empty())
 		s += std::format("{}{}\n", lanLabel, lan);
 	if(!net.empty())
 		s += std::format("{}{}\n", netLabel, net);
+	if(!vpn.empty())
+		s += std::format("{}{}\n", vpnLabel, vpn);
 	return s;
 }
 
