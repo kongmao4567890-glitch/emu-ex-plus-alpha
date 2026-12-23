@@ -209,6 +209,9 @@ public:
 	void setTalking(bool);
 	// the emulator's input state was cleared outside of lockstep (the game paused…)
 	void notifyInputCleared();
+	// this side's player let go of everything (the keys' releases may have been
+	// lost, like when the menu opens): sends the releases so no key stays held
+	void releaseLocalKeys();
 	// host: the game state was changed outside of play, send it to everyone again
 	void notifyStateChanged();
 	// a load/reset this side may do while playing (clients can't, their state is the host's)

@@ -716,8 +716,10 @@ bool NetplayManager::allowLocalStateChange(bool quiet)
 
 void NetplayManager::onInputCleared()
 {
-	if(isActive())
-		impl->core.notifyInputCleared();
+	if(!isActive())
+		return;
+	impl->core.releaseLocalKeys();
+	impl->core.notifyInputCleared();
 }
 
 void NetplayManager::onLocalStateChanged()

@@ -272,6 +272,7 @@ static void testDirect()
 	auto w = host.core.waitingFor(500ms);
 	CHECK(w.find("小明") != std::string::npos, "host waiting for '%s'", w.c_str());
 	a.emu.clearInput(); // the game's input cleared while in the menu
+	a.core.releaseLocalKeys(); // as the app does on resume
 	a.core.notifyInputCleared();
 	std::this_thread::sleep_for(500ms);
 	a.paused = false;

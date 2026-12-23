@@ -976,6 +976,22 @@ void Core::notifyInputCleared()
 	inputCleared = true;
 }
 
+void Core::releaseLocalKeys()
+{
+	bool sendReleases;
+	{
+		std::scoped_lock l{m};
+		sendReleases = synced && localSlot_ >= 0 && (activeMask & (1 << localSlot_));
+	}
+	std::scoped_lock l{inputMutex};
+	if(sendReleases)
+	{
+		for(auto &k : localHeld)
+			localPending.push_back({k.code, k.flags, 0, k.meta});
+	}
+	localHeld.clear();
+}
+
 bool Core::captureInput(InputEvent e)
 {
 	{
