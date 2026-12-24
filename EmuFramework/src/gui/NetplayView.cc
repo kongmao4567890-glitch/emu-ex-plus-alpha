@@ -731,8 +731,10 @@ private:
 				if(s == p.slot || s == c.localSlot())
 					continue;
 				auto label = taken(s) ? std::format("设为 {}P（与现在的 {}P 交换）", s + 1, s + 1) : std::format("设为 {}P", s + 1);
-				menu->appendItem(label, [this, id = p.id, s](TextMenuItem &, View &v, const Input::Event &)
-					{ app().netplay.core().setPeerSeat(id, s); v.dismiss(); });
+				// one int with the view pointer: the delegate holds two pointers' worth (8 bytes on 32-bit ARM)
+				int idSeat = p.id * 16 + s;
+				menu->appendItem(label, [this, idSeat](TextMenuItem &, View &v, const Input::Event &)
+					{ app().netplay.core().setPeerSeat(idSeat / 16, idSeat % 16); v.dismiss(); });
 			}
 			if(p.slot >= 0)
 				menu->appendItem("设为观战", [this, id = p.id](TextMenuItem &, View &v, const Input::Event &)
