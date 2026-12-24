@@ -14,6 +14,7 @@
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
 #include "Voice.hh"
+#include "VoiceDsp.hh"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -40,129 +41,24 @@ using namespace IG;
 
 constexpr SystemLogger log{"NetplayVoice"};
 
-namespace Adpcm
-{
-
-constexpr int indexTable[16]{-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
-
-constexpr int stepTable[89]
-{
-	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-	50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
-	253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
-	1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
-	3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487,
-	12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
-};
-
-static int step(int code, State &s)
-{
-	int stepSize = stepTable[s.index];
-	int diff = stepSize >> 3;
-	if(code & 4) diff += stepSize;
-	if(code & 2) diff += stepSize >> 1;
-	if(code & 1) diff += stepSize >> 2;
-	s.predictor = std::clamp(code & 8 ? s.predictor - diff : s.predictor + diff, -32768, 32767);
-	s.index = std::clamp(s.index + indexTable[code], 0, 88);
-	return s.predictor;
-}
-
-static int encodeSample(int sample, State &s)
-{
-	int stepSize = stepTable[s.index];
-	int diff = sample - s.predictor;
-	int code = 0;
-	if(diff < 0)
-	{
-		code = 8;
-		diff = -diff;
-	}
-	if(diff >= stepSize) { code |= 4; diff -= stepSize; }
-	stepSize >>= 1;
-	if(diff >= stepSize) { code |= 2; diff -= stepSize; }
-	stepSize >>= 1;
-	if(diff >= stepSize) { code |= 1; }
-	step(code, s);
-	return code;
-}
-
-void encode(std::span<const int16_t> in, uint8_t *out, State &s)
-{
-	for(size_t i = 0; i + 1 < in.size(); i += 2)
-	{
-		int lo = encodeSample(in[i], s);
-		int hi = encodeSample(in[i + 1], s);
-		*out++ = uint8_t(lo | (hi << 4));
-	}
-}
-
-void decode(const uint8_t *in, std::span<int16_t> out, State &s)
-{
-	for(size_t i = 0; i + 1 < out.size(); i += 2)
-	{
-		auto b = *in++;
-		out[i] = step(b & 0xF, s);
-		out[i + 1] = step(b >> 4, s);
-	}
-}
-
-}
-
 #ifdef __ANDROID__
-// Turns the microphone's samples, at whatever rate it records, into 20ms frames at 16kHz
+// Hands on the microphone's samples with the rate it records at
 class MicFramer
 {
 public:
-	using Delegate = std::function<void(std::span<const int16_t>)>;
+	using Delegate = std::function<void(std::span<const int16_t>, int rate)>;
 	Delegate del;
 
-	void reset(int inRate)
-	{
-		rate = inRate;
-		resamplePos = 0;
-		lastSample = 0;
-		out16k.clear();
-	}
+	void reset(int inRate) { rate = inRate; }
 
 	void add(std::span<const int16_t> in)
 	{
-		if(in.empty())
-			return;
-		if(rate == Adpcm::sampleRate)
-		{
-			out16k.insert(out16k.end(), in.begin(), in.end());
-		}
-		else
-		{
-			// linear resample, carrying the position across buffers
-			double stepSize = double(rate) / Adpcm::sampleRate;
-			while(resamplePos < double(in.size()))
-			{
-				auto idx = size_t(resamplePos);
-				double frac = resamplePos - idx;
-				int16_t a = idx ? in[idx - 1] : lastSample;
-				int16_t b = in[idx];
-				out16k.push_back(int16_t(a + (b - a) * frac));
-				resamplePos += stepSize;
-			}
-			resamplePos -= double(in.size());
-			lastSample = in.back();
-		}
-		size_t used = 0;
-		while(out16k.size() - used >= size_t(Adpcm::frameSamples))
-		{
-			if(del)
-				del({out16k.data() + used, size_t(Adpcm::frameSamples)});
-			used += Adpcm::frameSamples;
-		}
-		out16k.erase(out16k.begin(), out16k.begin() + used);
+		if(!in.empty() && del)
+			del(in, rate);
 	}
 
 private:
-	int rate{Adpcm::sampleRate};
-	double resamplePos{};
-	int16_t lastSample{};
-	std::vector<int16_t> out16k;
+	int rate{Dsp::voiceRate};
 };
 
 // AAudio (Android 8.1+), loaded at runtime like the game's sound: works
@@ -183,7 +79,7 @@ public:
 		setDirection(builder, AAUDIO_DIRECTION_INPUT);
 		setChannelCount(builder, 1);
 		setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-		setSampleRate(builder, Adpcm::sampleRate);
+		setSampleRate(builder, Dsp::voiceRate);
 		if(setInputPreset) // Android 9+
 			setInputPreset(builder, AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION);
 		AAudioStream *s{};
@@ -413,7 +309,7 @@ private:
 class MicCapture
 {
 public:
-	using Delegate = MicFramer::Delegate; // 16kHz, 20ms at a time
+	using Delegate = MicFramer::Delegate;
 
 	bool start(Delegate d, std::string &err)
 	{
@@ -442,7 +338,7 @@ private:
 class MicCapture
 {
 public:
-	using Delegate = std::function<void(std::span<const int16_t>)>;
+	using Delegate = std::function<void(std::span<const int16_t>, int rate)>;
 	bool start(Delegate, std::string &err) { err = "这个平台还不支持录音"; return false; }
 	void stop() {}
 	bool running() const { return false; }
@@ -453,60 +349,30 @@ struct VoiceEngine::Impl
 {
 	using Clock = std::chrono::steady_clock;
 
-	struct Speaker
-	{
-		std::deque<int16_t> samples;
-		double pos{};
-		bool primed{};
-		Clock::time_point lastHeard{};
-	};
-
 	Audio::OutputStream out;
 	int outRate{48000};
-	mutable std::mutex mtx;
-	std::map<int, Speaker> speakers;
-	std::vector<float> mix;
+	mutable std::mutex mtx; // the player: network thread and audio thread
+	Dsp::VoicePlayer player;
+	Dsp::VoiceSendChain sender; // the microphone thread, its echo reference from the audio thread
+	int micRate{}; // what the sender was set up for, microphone thread only
 	std::atomic<float> playVolume{1.f}, micVolume{1.f};
 	std::atomic_bool muted{};
 	MicCapture mic;
 	PacketDelegate onPacket;
 	std::function<void(bool)> onActivity;
 	std::atomic_bool pushToTalk{true}, talkKeyDown{}, talking{};
-	Adpcm::State encState;
-	uint16_t seq{};
-	int vadHold{};
-	float noiseFloor{200.f};
 	bool running{};
-	// jitter buffer: how much to gather before playing, more after running dry
-	size_t primeSamples{Adpcm::sampleRate * 80 / 1000};
-	Clock::time_point lastUnderrun{};
-	// what the speaker is playing, for telling the other side's voice in the mic from this side's
-	std::atomic<float> playLevel{};
 	std::atomic<int64_t> lastPlayMs{-100000}, lastTalkMs{-100000};
-	float echoRatio{1.f}; // mic level / speaker level when only the other side talks, learned
-	float hpPrevIn{}, hpPrevOut{};
 	std::atomic_bool activity{};
-
-	static constexpr size_t minPrime = Adpcm::sampleRate * 80 / 1000;
-	static constexpr size_t maxPrime = Adpcm::sampleRate * 200 / 1000;
-	static constexpr size_t maxBuffered = Adpcm::sampleRate * 450 / 1000;
-	static constexpr size_t keepOnOverflow = Adpcm::sampleRate * 120 / 1000;
 
 	static int64_t nowMs()
 	{
 		return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 	}
 
-	// soft knee instead of hard clipping: loud voices stay clear instead of crackling
-	static float limit(float v)
+	static double nowSec()
 	{
-		constexpr float knee = 22000.f;
-		float a = std::abs(v);
-		if(a <= knee)
-			return v;
-		float over = (a - knee) / (32767.f - knee);
-		float out = knee + (32767.f - knee) * over / (1.f + over);
-		return v < 0 ? -out : out;
+		return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
 	}
 
 	void updateActivity()
@@ -523,134 +389,42 @@ struct VoiceEngine::Impl
 
 	bool fill(int16_t *buff, size_t frames)
 	{
+		float level;
 		{
 			std::scoped_lock l{mtx};
-			if(mix.size() < frames)
-				mix.resize(frames);
-			std::fill_n(mix.data(), frames, 0.f);
-			const double stepSize = double(Adpcm::sampleRate) / outRate;
-			bool any = false;
-			for(auto &[id, s] : speakers)
-			{
-				if(!s.primed)
-				{
-					if(s.samples.size() < primeSamples)
-						continue;
-					s.primed = true;
-				}
-				any = true;
-				for(size_t i = 0; i < frames; i++)
-				{
-					if(s.samples.size() < 2)
-					{
-						// ran dry: wait for more next time, a little longer if it keeps happening
-						s.primed = false;
-						auto now = Clock::now();
-						if(now - lastUnderrun < std::chrono::seconds{5})
-							primeSamples = std::min(maxPrime, primeSamples + Adpcm::sampleRate * 20 / 1000);
-						lastUnderrun = now;
-						break;
-					}
-					auto idx = size_t(s.pos);
-					float frac = s.pos - idx;
-					mix[i] += s.samples[idx] + (s.samples[idx + 1] - s.samples[idx]) * frac;
-					s.pos += stepSize;
-					while(s.pos >= 1.)
-					{
-						s.samples.pop_front();
-						s.pos -= 1.;
-					}
-				}
-			}
-			if(primeSamples > minPrime && Clock::now() - lastUnderrun > std::chrono::seconds{20})
-			{
-				primeSamples -= Adpcm::sampleRate * 20 / 1000;
-				lastUnderrun = Clock::now();
-			}
-			float vol = playVolume.load();
-			double energy = 0;
-			for(size_t i = 0; i < frames; i++)
-			{
-				float v = any ? limit(mix[i] * vol) : 0.f;
-				buff[i] = int16_t(v);
-				energy += double(v) * v;
-			}
-			float rms = frames ? std::sqrt(energy / frames) : 0.f;
-			playLevel.store(rms, std::memory_order_relaxed);
-			if(rms > 150.f)
-				lastPlayMs.store(nowMs(), std::memory_order_relaxed);
+			level = player.fill(buff, frames, playVolume.load(std::memory_order_relaxed), nowSec());
 		}
+		// what's about to come out of the speaker, so the microphone's copy of it can be taken out
+		sender.pushReference({buff, frames}, outRate);
+		if(level > 150.f)
+			lastPlayMs.store(nowMs(), std::memory_order_relaxed);
 		updateActivity();
 		return true;
 	}
 
-	void onMic(std::span<const int16_t> in)
+	void onMic(std::span<const int16_t> in, int rate)
 	{
-		int16_t frame[Adpcm::frameSamples];
-		float gain = micVolume;
-		double energy = 0;
-		for(size_t i = 0; i < in.size(); i++)
+		if(rate != micRate)
 		{
-			// high-pass at about 100Hz: handling noise and rumble out, the voice stays
-			float x = in[i];
-			float y = .96f * (hpPrevOut + x - hpPrevIn);
-			hpPrevIn = x;
-			hpPrevOut = y;
-			float v = limit(y * gain);
-			frame[i] = int16_t(v);
-			energy += double(v) * v;
-		}
-		float rms = std::sqrt(energy / in.size());
-		// the speaker playing the other side: its sound comes back in the mic a moment later
-		bool hearingOther = nowMs() - lastPlayMs.load(std::memory_order_relaxed) < 300;
-		float echoLevel = hearingOther ? echoRatio * playLevel.load(std::memory_order_relaxed) : 0.f;
-		bool send;
-		if(pushToTalk)
-		{
-			send = talkKeyDown;
-		}
-		else
-		{
-			// a voice: well above the room's own noise, held a little after it stops
-			if(!hearingOther && rms < noiseFloor * 2.f)
-				noiseFloor = std::clamp(noiseFloor * .995f + rms * .005f, 60.f, 2000.f);
-			if(rms > std::max(noiseFloor * 3.f, 450.f))
-				vadHold = 15;
-			send = vadHold > 0;
-			if(vadHold > 0)
-				vadHold--;
-		}
-		if(hearingOther)
-		{
-			// only this side's own voice goes out, never the other side's coming back (that's
-			// what howls): it has to be clearly louder than the speaker's echo
-			bool ownVoice = rms > std::max(3.f * echoLevel, std::max(noiseFloor * 3.f, 450.f));
-			if(!ownVoice)
+			std::string err;
+			if(!sender.init(rate, err))
 			{
-				// learn how much of the speaker reaches the mic on this device
-				float play = playLevel.load(std::memory_order_relaxed);
-				if(play > 300.f)
-					echoRatio = std::clamp(echoRatio * .97f + (rms / play) * .03f, .02f, 2.f);
-				send = false;
-				vadHold = 0;
+				log.error("{}", err);
+				return;
 			}
+			micRate = rate;
+			log.info("voice processing for a {}Hz microphone", rate);
 		}
-		if(muted)
-			send = false;
-		talking = send;
+		Dsp::VoiceSendChain::Settings st{.pushToTalk = pushToTalk.load(std::memory_order_relaxed),
+			.talkKeyDown = talkKeyDown.load(std::memory_order_relaxed), .muted = muted.load(std::memory_order_relaxed),
+			.gain = micVolume.load(std::memory_order_relaxed)};
+		sender.pushMic(in, st, [&](std::span<const uint8_t> pkt)
+		{
+			if(onPacket)
+				onPacket(pkt);
+		});
+		talking = sender.talking();
 		updateActivity();
-		if(!send || !onPacket)
-			return;
-		uint8_t pkt[Adpcm::packetBytes];
-		seq++;
-		pkt[0] = seq;
-		pkt[1] = seq >> 8;
-		pkt[2] = uint16_t(int16_t(encState.predictor));
-		pkt[3] = uint16_t(int16_t(encState.predictor)) >> 8;
-		pkt[4] = encState.index;
-		pkt[5] = 0;
-		Adpcm::encode({frame, size_t(Adpcm::frameSamples)}, pkt + Adpcm::headerBytes, encState);
-		onPacket({pkt, sizeof(pkt)});
 	}
 };
 
@@ -674,6 +448,10 @@ bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool w
 		d.out.setApi(manager);
 		#endif
 		d.outRate = manager.nativeRate() > 0 ? manager.nativeRate() : 48000;
+		{
+			std::scoped_lock l{d.mtx};
+			d.player.setOutputRate(d.outRate);
+		}
 		Audio::OutputStreamConfig conf
 		{
 			Audio::Format{d.outRate, Audio::SampleFormats::i16, 1},
@@ -690,7 +468,8 @@ bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool w
 	d.onPacket = std::move(onPacket);
 	if(withMic && !d.mic.running())
 	{
-		if(!d.mic.start([&d](std::span<const int16_t> s){ d.onMic(s); }, err))
+		d.micRate = 0; // fresh echo canceller and noise estimate
+		if(!d.mic.start([&d](std::span<const int16_t> s, int rate){ d.onMic(s, rate); }, err))
 			return false;
 	}
 	else if(!withMic)
@@ -714,7 +493,7 @@ void VoiceEngine::stop()
 	}
 	{
 		std::scoped_lock l{d.mtx};
-		d.speakers.clear();
+		d.player.clear();
 	}
 	d.lastPlayMs = -100000;
 	d.lastTalkMs = -100000;
@@ -740,21 +519,10 @@ void VoiceEngine::setVolumes(float playback, float mic)
 void VoiceEngine::receive(int fromId, std::span<const uint8_t> pkt)
 {
 	auto &d = *impl;
-	if(!d.running || pkt.size() != Adpcm::packetBytes)
+	if(!d.running || pkt.size() > Dsp::maxPacketBytes)
 		return;
-	Adpcm::State st;
-	st.predictor = int16_t(pkt[2] | (pkt[3] << 8));
-	st.index = std::min<int>(pkt[4], 88);
-	int16_t samples[Adpcm::frameSamples];
-	Adpcm::decode(pkt.data() + Adpcm::headerBytes, {samples, size_t(Adpcm::frameSamples)}, st);
 	std::scoped_lock l{d.mtx};
-	auto now = Impl::Clock::now();
-	auto &s = d.speakers[fromId];
-	s.samples.insert(s.samples.end(), samples, samples + Adpcm::frameSamples);
-	if(s.samples.size() > Impl::maxBuffered)
-		s.samples.erase(s.samples.begin(), s.samples.end() - Impl::keepOnOverflow);
-	s.lastHeard = now;
-	std::erase_if(d.speakers, [&](auto &e){ return now - e.second.lastHeard > std::chrono::seconds{30}; });
+	d.player.receive(fromId, pkt, Impl::nowSec());
 }
 
 }

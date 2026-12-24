@@ -16,6 +16,9 @@ set_target_properties(emuframework PROPERTIES OUTPUT_NAME "emuframework${GEN_TAR
 target_include_directories(emuframework PRIVATE include)
 target_compile_options(emuframework PRIVATE -Werror)
 addPkgConfigDepMultiConfig(emuframework imagine)
+# 「联机对战」 voice chat
+addPkgConfigDeps(emuframework opus)
+addPkgConfigDeps(emuframework speexdsp)
 addCxxModules(emuframework imagine glm)
 install(TARGETS emuframework DESTINATION lib)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/include/emuframework" DESTINATION include)

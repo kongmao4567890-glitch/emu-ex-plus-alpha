@@ -12,6 +12,10 @@ makefilesToRun='
 	src/xz/android-x86_64.mk
 	
 	src/libarchive/android-x86_64.mk
+
+	src/opus/android-x86_64.mk
+
+	src/speexdsp/android-x86_64.mk
 '
 
 source runMakefiles.sh

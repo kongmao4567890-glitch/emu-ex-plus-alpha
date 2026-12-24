@@ -64,6 +64,16 @@ jobs:
         python3 EmuFramework/tests/check-display-shaders.py
     - name: Check JNI methods are kept in release builds
       run: python3 imagine/tools/checkJniProguard.py
+    - name: Netplay and voice chat tests
+      working-directory: EmuFramework/tests/netplay
+      run: |
+        sudo apt-get install -y --no-install-recommends libopus-dev libspeexdsp-dev zlib1g-dev
+        g++ -std=c++23 -O2 -Wall -Wextra -Werror -I../../src/netplay $(pkg-config --cflags opus speexdsp) \
+          voice_test.cc $(pkg-config --libs opus speexdsp) -o voice_test
+        ./voice_test
+        g++ -std=c++23 -O1 -pthread -Wall -Wextra -I../../src/netplay \
+          netplay_test.cc ../../src/netplay/NetplayCore.cc ../../src/netplay/PortMap.cc -lz -o netplay_test
+        ./netplay_test ../../../tools/netplay-relay/relay.py
     - name: Install CMake 4.3.4
       uses: lukka/get-cmake@latest
       with:

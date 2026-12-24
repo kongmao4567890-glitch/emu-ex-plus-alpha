@@ -54,7 +54,7 @@ using Clock = std::chrono::steady_clock;
 
 inline constexpr uint16_t defaultPort = 55435;
 inline constexpr uint16_t discoveryPort = 55436;
-inline constexpr int protocolVersion = 2;
+inline constexpr int protocolVersion = 3; // 3: voice in Opus
 inline constexpr size_t maxGameFileSize = 64 * 1024 * 1024;
 inline constexpr int maxSlots = 8;
 inline constexpr int maxPeers = 16; // the host included, spectators too

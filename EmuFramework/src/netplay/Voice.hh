@@ -15,9 +15,10 @@
 	You should have received a copy of the GNU General Public License
 	along with EmuFramework.  If not, see <http://www.gnu.org/licenses/> */
 
-// 「联机对战」's voice chat: the microphone in 20ms packets of 16kHz IMA ADPCM,
-// and everyone else's voice mixed into an output stream of its own (so it
-// keeps playing while the game is paused in the menu).
+// 「联机对战」's voice chat: the microphone, with echo cancelling, noise suppression
+// and gain (SpeexDSP), in 20ms Opus packets, and everyone else's voice mixed into an
+// output stream of its own (so it keeps playing while the game is paused in the menu).
+// The signal processing itself is in VoiceDsp.hh.
 
 #include <cstdint>
 #include <functional>
@@ -32,25 +33,6 @@ class Manager;
 
 namespace EmuEx::Netplay
 {
-
-namespace Adpcm
-{
-
-inline constexpr int sampleRate = 16000;
-inline constexpr int frameSamples = 320; // 20ms
-inline constexpr size_t headerBytes = 6;
-inline constexpr size_t packetBytes = headerBytes + frameSamples / 2;
-
-struct State
-{
-	int predictor{};
-	int index{};
-};
-
-void encode(std::span<const int16_t> in, uint8_t *out, State &);
-void decode(const uint8_t *in, std::span<int16_t> out, State &);
-
-}
 
 class VoiceEngine
 {
