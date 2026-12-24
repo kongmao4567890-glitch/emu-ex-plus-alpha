@@ -27,7 +27,9 @@ install : $(outputLibFile)
 $(speexdspSrcDir)/configure : | $(speexdspSrcArchive)
 	@echo "Extracting speexdsp..."
 	@mkdir -p $(speexdspSrcDir)
-	tar -mxJf $| -C $(speexdspSrcDir)/..
+	# the release's own file times: extracted "now", make may think configure's
+	# outputs are out of date and want automake to remake them
+	tar -xJf $| -C $(speexdspSrcDir)/..
 	cp ../gnuconfig/config.* $(speexdspSrcDir)
 
 $(outputLibFile) : $(makeFile)
@@ -38,5 +40,5 @@ $(makeFile) : $(speexdspSrcDir)/configure
 	@echo "Configuring speexdsp..."
 	@mkdir -p $(@D)
 	dir=`pwd` && cd $(@D) && $(toolchainEnvParams) CFLAGS="$(CPPFLAGS) $(CFLAGS)" LDFLAGS="$(LDFLAGS) $(LDLIBS)" \
-	$(speexdspSrcDir)/configure --prefix='$${pcfiledir}/../..' --disable-shared --disable-examples \
+	$(speexdspSrcDir)/configure --prefix='$${pcfiledir}/../..' --disable-shared --disable-maintainer-mode --disable-examples \
 	--host=$(CHOST) $(buildArg)

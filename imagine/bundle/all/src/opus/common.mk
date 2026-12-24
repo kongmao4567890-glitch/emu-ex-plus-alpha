@@ -30,7 +30,9 @@ install : $(outputLibFile)
 $(opusSrcDir)/configure : | $(opusSrcArchive)
 	@echo "Extracting opus..."
 	@mkdir -p $(opusSrcDir)
-	tar -mxJf $| -C $(opusSrcDir)/..
+	# the release's own file times: extracted "now", make may think configure's
+	# outputs are out of date and want automake to remake them
+	tar -xJf $| -C $(opusSrcDir)/..
 	cp ../gnuconfig/config.* $(opusSrcDir)
 
 $(outputLibFile) : $(makeFile)
@@ -41,5 +43,5 @@ $(makeFile) : $(opusSrcDir)/configure
 	@echo "Configuring opus..."
 	@mkdir -p $(@D)
 	dir=`pwd` && cd $(@D) && $(toolchainEnvParams) CFLAGS="$(CPPFLAGS) $(CFLAGS)" LDFLAGS="$(LDFLAGS) $(LDLIBS)" \
-	$(opusSrcDir)/configure --prefix='$${pcfiledir}/../..' --disable-shared --disable-doc --disable-extra-programs \
+	$(opusSrcDir)/configure --prefix='$${pcfiledir}/../..' --disable-shared --disable-maintainer-mode --disable-doc --disable-extra-programs \
 	--host=$(CHOST) $(buildArg)
