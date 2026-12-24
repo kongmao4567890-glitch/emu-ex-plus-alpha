@@ -23,7 +23,9 @@
 #include <emuframework/EmuInputView.hh>
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <chrono>
 #include <cstdlib>
 #include <format>
@@ -469,11 +471,106 @@ std::vector<Netplay::JoinAddress> NetplayManager::roomAddresses() const
 	return list;
 }
 
+void NetplayManager::requestGameFile()
+{
+	impl->core.requestGameFile();
+	addSystemLine("正在请房主发送游戏…");
+}
+
+// host: read the game being played and send it to whoever asked
+void NetplayManager::sendGameFile()
+{
+	auto &c = impl->core;
+	auto &sys = app.system();
+	if(!sys.hasContent())
+	{
+		c.refuseGameFile("房主还没有打开游戏");
+		return;
+	}
+	auto ctx = app.appContext();
+	auto &loc = sys.contentLocation();
+	std::string name{ctx.fileUriDisplayName(loc)};
+	if(name.empty())
+		name = std::string{std::string_view{sys.contentFileName()}};
+	auto dot = name.rfind('.');
+	std::string ext;
+	for(char ch : dot == std::string::npos ? std::string{} : name.substr(dot))
+		ext += char(std::tolower(uint8_t(ch)));
+	// disc games are a list file plus the tracks it names: one file alone won't play
+	static constexpr std::string_view multiFile[]{".cue", ".ccd", ".toc", ".m3u", ".gdi", ".mds"};
+	if(std::ranges::find(multiFile, ext) != std::end(multiFile))
+	{
+		c.refuseGameFile("光盘游戏由多个文件组成，不能直接发送");
+		addSystemLine("光盘游戏由多个文件组成，不能发送给好友");
+		return;
+	}
+	try
+	{
+		auto io = ctx.openFileUri(loc, {.accessHint = IOAccessHint::All});
+		size_t size = io.size();
+		if(!size)
+			throw std::runtime_error("empty");
+		if(size > Netplay::maxGameFileSize)
+		{
+			auto msg = std::format("游戏文件太大（{} MB），超过 {} MB 不能发送", size >> 20, Netplay::maxGameFileSize >> 20);
+			c.refuseGameFile(msg);
+			addSystemLine(msg);
+			return;
+		}
+		auto data = std::make_shared<std::vector<uint8_t>>(size);
+		if(io.read(data->data(), size, 0) != ssize_t(size))
+			throw std::runtime_error("short read");
+		log.info("sending game file {} ({} bytes)", name, size);
+		c.provideGameFile(name, std::move(data));
+	}
+	catch(...)
+	{
+		c.refuseGameFile("房主读取游戏文件失败");
+		addSystemLine("读取游戏文件失败，没能发给好友");
+	}
+}
+
+// client: keep the game the host sent and open it, which also joins the play
+void NetplayManager::openReceivedFile()
+{
+	auto f = impl->core.takeReceivedFile();
+	if(!f)
+		return;
+	auto dir = FS::createDirectorySegments(app.appContext().storagePath(), "联机收到的游戏");
+	auto path = FS::pathString(dir, f->first);
+	bool saved = false;
+	if(auto fp = std::fopen(path.c_str(), "wb"))
+	{
+		saved = std::fwrite(f->second.data(), 1, f->second.size(), fp) == f->second.size();
+		saved = std::fclose(fp) == 0 && saved;
+	}
+	if(!saved)
+	{
+		addSystemLine("保存房主发来的游戏失败");
+		app.postErrorMessage(4, "保存房主发来的游戏失败，请检查存储空间");
+		return;
+	}
+	log.info("received game file saved to {}", path);
+	addSystemLine(std::format("已收到游戏：{}，正在打开…", f->first));
+	app.postMessage(3, false, std::format("已收到游戏：{}，正在打开…", f->first));
+	app.createSystemWithMedia({}, path, f->first, Input::Event{}, {}, app.attachParams(),
+		[this](const Input::Event &e){ app.launchSystem(e); });
+}
+
 std::string NetplayManager::statusText() const
 {
 	auto &c = impl->core;
 	if(!isActive())
 		return "未联机";
+	if(auto fp = c.fileProgress(); fp.active)
+	{
+		auto pct = fp.total ? int(fp.done * 100 / fp.total) : 0;
+		if(c.isHost())
+			return std::format("正在把游戏发给 {} {}%", fp.peer, pct);
+		if(fp.waiting)
+			return "正在请房主发送游戏…";
+		return std::format("正在接收游戏 {}%（{:.1f}/{:.1f} MB）", pct, fp.done / 1048576., fp.total / 1048576.);
+	}
 	switch(c.phase())
 	{
 		case Netplay::Phase::idle: return "未联机";
@@ -651,6 +748,13 @@ void NetplayManager::processEvents()
 				log.warn("error: {}", e.text);
 				addSystemLine(e.text);
 				app.postErrorMessage(5, e.text);
+				changed = true;
+				break;
+			case Netplay::EventType::fileRequest:
+				sendGameFile();
+				break;
+			case Netplay::EventType::fileReceived:
+				openReceivedFile();
 				changed = true;
 				break;
 			case Netplay::EventType::gameInfo:

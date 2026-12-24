@@ -118,6 +118,8 @@ static constexpr std::string_view helpText =
 	"房主：打开游戏 → 联机对战 → 「邀请好友一起玩」→ 「邀请好友（发到微信 / QQ）」，选好友发送。\n"
 	"好友：在微信 / QQ 里长按邀请消息 → 复制，打开同一个模拟器的同一个游戏 → 联机对战，点最上面的「发现好友的邀请」或「加入好友的房间」。\n"
 	"在同一个 WiFi（或连着对方的热点）时，好友不用复制邀请，直接点「加入好友的房间」，在列表里点房间就行。\n"
+	"好友没有这个游戏时，在联机页面点「接收房主的游戏」，房主的游戏文件会直接传过去并自动打开（光盘游戏和超过 64 MB 的除外），"
+	"收到的游戏保存在应用目录的「联机收到的游戏」里。房主随时可以换游戏，好友打开同一个游戏（或再接收一次）就会自动同步。\n"
 	"邀请里同时带着局域网地址和互联网地址，加入时会自动选能连上的那个。\n"
 	"\n"
 	"【不同网络、手机流量】\n"
@@ -498,6 +500,15 @@ public:
 				pushAndShow(makeView<NetplayChatView>(), e);
 			}
 		},
+		receiveGame
+		{
+			"", attach,
+			[this]
+			{
+				app().netplay.requestGameFile();
+				refresh();
+			}
+		},
 		forceSync
 		{
 			"用我现在的游戏加入对战", attach,
@@ -671,7 +682,7 @@ private:
 	std::vector<Netplay::JoinAddress> joinAddrs;
 	std::vector<DualTextMenuItem> peerItems;
 	DualTextMenuItem chat;
-	TextMenuItem forceSync, resync, leave;
+	TextMenuItem receiveGame, forceSync, resync, leave;
 	TextHeadingMenuItem voiceHeading;
 	BoolMenuItem voice;
 	DualTextMenuItem talkMode, voiceVolume, micVolume, duckVolume;
@@ -884,7 +895,16 @@ private:
 				items.push_back(&p);
 			items.push_back(&chat);
 			if(!c.isHost() && c.hostGame().hasGame && !c.wantsReady() && !c.forceReady())
-				items.push_back(&forceSync);
+			{
+				// no copy of the host's game here: have it sent, or play this one if it's the same
+				if(!c.fileProgress().active)
+				{
+					receiveGame.compile(std::format("接收房主的游戏《{}》", c.hostGame().contentName));
+					items.push_back(&receiveGame);
+				}
+				if(system().hasContent())
+					items.push_back(&forceSync);
+			}
 			if(np.inSync())
 				items.push_back(&resync);
 			items.push_back(&leave);

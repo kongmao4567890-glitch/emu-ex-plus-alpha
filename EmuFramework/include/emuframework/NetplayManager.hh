@@ -93,6 +93,8 @@ public:
 	void shareInvitation();
 	bool joinInvitation(const Netplay::Invitation &, std::string &err);
 	bool joinRelayRoom(const std::string &code, std::string &err);
+	// a friend without the host's game gets it sent over
+	void requestGameFile();
 	void leave();
 	bool startSearch();
 	void stopSearch();
@@ -141,6 +143,8 @@ private:
 	std::unique_ptr<Impl> impl;
 
 	void processEvents();
+	void sendGameFile();
+	void openReceivedFile();
 	void notify();
 	void setActive(bool);
 	void tick();

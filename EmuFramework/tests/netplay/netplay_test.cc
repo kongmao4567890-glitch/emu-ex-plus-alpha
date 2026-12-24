@@ -7,6 +7,7 @@
 // run:   ./a.out [path to tools/netplay-relay/relay.py]
 
 #include "NetplayCore.hh"
+#include <algorithm>
 #include <cstdio>
 #include <format>
 #include <cstring>
@@ -784,6 +785,61 @@ static void testPortMapping()
 	}
 }
 
+static bool sawEvent(Node &n, EventType type)
+{
+	std::scoped_lock l{n.evMutex};
+	return std::ranges::any_of(n.events, [&](auto &e){ return e.type == type; });
+}
+
+static void testFileTransfer()
+{
+	std::printf("== sending the host's game\n");
+	uint16_t port = 50400 + getpid() % 200;
+	Node host{"有游戏的人", 71}, a{"没游戏的人", 72};
+	GameInfo hostGame{true, "TEST", "传过去的游戏", "../evil/传过去的游戏.nes"};
+	host.core.setGame(hostGame);
+	std::string err;
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.hostGame().hasGame; }, 3s), "no game info");
+	CHECK(!a.core.wantsReady(), "client shouldn't match the host's game");
+	// the host can't read it the first time
+	a.core.requestGameFile();
+	CHECK(waitFor([&]{ return sawEvent(host, EventType::fileRequest); }, 3s), "host not asked for the file");
+	host.core.refuseGameFile("游戏文件太大");
+	CHECK(waitFor([&]{ return sawEvent(a, EventType::error); }, 3s), "refusal not reported");
+	CHECK(!a.core.fileProgress().active, "still waiting after a refusal");
+	// then it sends it: 3MB, more than many chunks
+	{
+		std::scoped_lock l{host.evMutex};
+		host.events.clear();
+	}
+	auto data = std::make_shared<std::vector<uint8_t>>(3 * 1024 * 1024 + 123);
+	std::mt19937 rng{5};
+	for(auto &b : *data)
+		b = rng();
+	a.core.requestGameFile();
+	CHECK(a.core.fileProgress().waiting, "not shown as waiting");
+	CHECK(waitFor([&]{ return sawEvent(host, EventType::fileRequest); }, 3s), "host not asked again");
+	host.core.provideGameFile("../evil/传过去的游戏.nes", data);
+	auto t0 = Clock::now();
+	CHECK(waitFor([&]{ return sawEvent(a, EventType::fileReceived); }, 15s), "file not received, %zu of %zu",
+		a.core.fileProgress().done, a.core.fileProgress().total);
+	auto got = a.core.takeReceivedFile();
+	CHECK(got.has_value(), "nothing to take");
+	if(got)
+	{
+		std::printf("   %zu bytes as \"%s\" in %.2fs\n", got->second.size(), got->first.c_str(),
+			std::chrono::duration<double>(Clock::now() - t0).count());
+		CHECK(got->second == *data, "file content differs");
+		CHECK(got->first == "传过去的游戏.nes", "name not cleaned: %s", got->first.c_str());
+	}
+	CHECK(!a.core.takeReceivedFile().has_value(), "taken twice");
+	// with the file, the client matches the host's game and they play
+	a.core.setGame(hostGame);
+	CHECK(a.core.wantsReady(), "same file name doesn't match");
+}
+
 int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
@@ -791,6 +847,7 @@ int main(int argc, char **argv)
 	testRejects();
 	testFallback();
 	testPortMapping();
+	testFileTransfer();
 	testDiscovery();
 	testDirect();
 	testUnstableState();

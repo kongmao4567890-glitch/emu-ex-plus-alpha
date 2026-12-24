@@ -67,6 +67,9 @@ enum Msg : uint8_t
 	mPong,
 	mResyncRequest,
 	mNotice,
+	mFileRequest, // client -> host: send me the game
+	mFileChunk,   // host -> client: total, offset, file name, bytes
+	mFileFail,    // host -> client: why not
 };
 
 enum ConnKind : int { kPeer, kRelayControl, kRelayAccept, kRelayJoin };
@@ -697,6 +700,8 @@ struct Core::Conn
 	bool synced{};
 	int rttMs{-1};
 	Clock::time_point created{}, lastRecv{}, lastVoice{}, attemptStart{};
+	std::shared_ptr<const std::vector<uint8_t>> fileData; // host: sending the game file
+	size_t fileOff{};
 	std::string token;
 	bool closing{};
 	bool dead{};
@@ -962,6 +967,12 @@ void Core::stop()
 	roomCode_.clear();
 	connectTargets_.clear();
 	port_ = 0;
+	gameFile_.reset();
+	gameFileName_.clear();
+	fileWaiters.clear();
+	fileRequested = recvActive = false;
+	recvData = {};
+	received.reset();
 	selfId_ = -1;
 	localSlot_ = -1;
 	peerList.clear();
@@ -1282,10 +1293,15 @@ void Core::setGame(GameInfo g)
 		{
 			if(!changed)
 				return;
+			// another game: what was being sent is no use now
+			gameFile_.reset();
+			gameFileName_.clear();
+			fileWaiters.clear();
 			for(auto &[h, c] : conns)
 			{
 				c->ready = false;
 				c->synced = false;
+				c->fileData.reset();
 			}
 			dropSync();
 			sendGameInfo();
@@ -1947,6 +1963,94 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				post(EventType::notice, std::format("{} 请求重新同步", c.name));
 			}
 			return;
+		case mFileRequest:
+		{
+			if(!myGame.hasGame)
+			{
+				Writer w;
+				w.str("房主还没有打开游戏");
+				queueSend(c, mFileFail, w.b);
+				return;
+			}
+			if(c.fileData)
+				return; // already on its way
+			if(gameFile_)
+			{
+				c.fileData = gameFile_;
+				c.fileOff = 0;
+				post(EventType::notice, std::format("正在把游戏发给 {}", c.name));
+				return;
+			}
+			if(std::ranges::find(fileWaiters, c.peerId) == fileWaiters.end())
+				fileWaiters.push_back(c.peerId);
+			post(EventType::fileRequest);
+			return;
+		}
+	}
+}
+
+void Core::provideGameFile(std::string name, std::shared_ptr<const std::vector<uint8_t>> data)
+{
+	{
+		std::scoped_lock l{m};
+		if(role_ != Role::host || !data)
+			return;
+		gameFileName_ = std::move(name);
+		gameFile_ = std::move(data);
+		for(int id : std::exchange(fileWaiters, {}))
+		{
+			if(auto c = peerConn(id))
+			{
+				c->fileData = gameFile_;
+				c->fileOff = 0;
+				post(EventType::notice, std::format("正在把游戏发给 {}", c->name));
+			}
+		}
+	}
+	wake();
+}
+
+void Core::refuseGameFile(const std::string &reason)
+{
+	{
+		std::scoped_lock l{m};
+		Writer w;
+		w.str(reason);
+		for(int id : std::exchange(fileWaiters, {}))
+		{
+			if(auto c = peerConn(id))
+				queueSend(*c, mFileFail, w.b);
+		}
+	}
+	wake();
+}
+
+// host, net thread: the next pieces of the game file, a few at a time so input
+// and voice going the same way aren't held up behind them
+void Core::pumpFiles()
+{
+	constexpr size_t chunk = 32 * 1024, maxQueued = 192 * 1024;
+	for(auto &[h, c] : conns)
+	{
+		if(!c->fileData || c->dead)
+			continue;
+		auto &data = *c->fileData;
+		while(c->fileOff < data.size() && c->out.size() - c->outPos < maxQueued)
+		{
+			auto n = std::min(chunk, data.size() - c->fileOff);
+			Writer w;
+			w.u32(data.size());
+			w.u32(c->fileOff);
+			w.str(gameFileName_);
+			w.bytes({data.data() + c->fileOff, n});
+			queueSend(*c, mFileChunk, w.b);
+			c->fileOff += n;
+		}
+		if(c->fileOff >= data.size())
+		{
+			c->fileData.reset();
+			post(EventType::notice, std::format("游戏已发给 {}", c->name));
+		}
 	}
 }
 
@@ -2073,7 +2177,12 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			bool changed = !(g == hostGame_);
 			hostGame_ = std::move(g);
 			if(changed)
+			{
 				forceReady_ = false;
+				// a download of the previous game stops, the host isn't sending it any more
+				fileRequested = recvActive = false;
+				recvData = {};
+			}
 			// the host forgets who was ready whenever it sends this
 			dropSync();
 			sentReady = false;
@@ -2148,7 +2257,92 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				post(EventType::notice, text);
 			return;
 		}
+		case mFileChunk:
+		{
+			size_t total = r.u32(), off = r.u32();
+			auto name = r.str();
+			auto data = r.rest();
+			if(!r.ok || !total || total > maxGameFileSize || off > total || data.size() > total - off)
+				return;
+			if(off == 0)
+			{
+				// just the name, nothing that could point outside the folder it's saved in
+				std::string clean;
+				for(char ch : name.substr(name.find_last_of("/\\") == std::string::npos ? 0 : name.find_last_of("/\\") + 1))
+				{
+					if(uint8_t(ch) >= 0x20 && !std::string_view{"\\/:*?\"<>|"}.contains(ch))
+						clean += ch;
+				}
+				if(clean.empty() || clean == "." || clean == "..")
+					clean = "game.bin";
+				recvName = cleanText(clean, 200);
+				recvData.assign(total, 0);
+				recvDone = recvReported = 0;
+				recvActive = true;
+				fileRequested = false;
+			}
+			if(!recvActive || recvData.size() != total)
+				return;
+			std::copy(data.begin(), data.end(), recvData.begin() + off);
+			recvDone += data.size();
+			if(recvDone >= total)
+			{
+				recvActive = false;
+				received.emplace(std::move(recvName), std::move(recvData));
+				recvData = {};
+				post(EventType::fileReceived);
+			}
+			else if(recvDone - recvReported > 256 * 1024)
+			{
+				recvReported = recvDone;
+				post(EventType::status); // the progress shown
+			}
+			return;
+		}
+		case mFileFail:
+		{
+			auto reason = r.str();
+			fileRequested = false;
+			recvActive = false;
+			recvData = {};
+			post(EventType::error, std::format("房主无法发送游戏：{}", reason.empty() ? std::string{"未知原因"} : reason));
+			return;
+		}
 	}
+}
+
+void Core::requestGameFile()
+{
+	{
+		std::scoped_lock l{m};
+		auto c = hostConn();
+		if(role_ != Role::client || !c || recvActive)
+			return;
+		fileRequested = true;
+		queueSend(*c, mFileRequest, {});
+		post(EventType::status);
+	}
+	wake();
+}
+
+Core::FileProgress Core::fileProgress() const
+{
+	std::scoped_lock l{m};
+	if(role_ == Role::client)
+		return {.active = recvActive || fileRequested, .waiting = fileRequested && !recvActive, .name = recvName, .peer = {},
+			.done = recvDone, .total = recvData.size()};
+	for(auto &[h, c] : conns)
+	{
+		if(c->fileData)
+			return {.active = true, .waiting = false, .name = gameFileName_, .peer = c->name, .done = c->fileOff, .total = c->fileData->size()};
+	}
+	return {};
+}
+
+std::optional<std::pair<std::string, std::vector<uint8_t>>> Core::takeReceivedFile()
+{
+	std::scoped_lock l{m};
+	return std::exchange(received, std::nullopt);
 }
 
 // LAN search
@@ -2384,6 +2578,8 @@ void Core::netLoop()
 	{
 		{
 			std::scoped_lock l{m};
+			if(role_ == Role::host)
+				pumpFiles();
 			pfds.clear();
 			handles.clear();
 			if(wakePipe[0] >= 0)

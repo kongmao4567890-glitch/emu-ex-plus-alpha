@@ -54,7 +54,8 @@ using Clock = std::chrono::steady_clock;
 
 inline constexpr uint16_t defaultPort = 55435;
 inline constexpr uint16_t discoveryPort = 55436;
-inline constexpr int protocolVersion = 1;
+inline constexpr int protocolVersion = 2;
+inline constexpr size_t maxGameFileSize = 64 * 1024 * 1024;
 inline constexpr int maxSlots = 8;
 inline constexpr int maxPeers = 8; // the host included
 
@@ -112,6 +113,8 @@ enum class EventType : uint8_t
 	notice,   // text worth showing in-game
 	error,    // text, the session ended or an action failed
 	gameInfo, // the host's game changed
+	fileRequest,  // host: someone asked for the game's file, answer with provideGameFile()/refuseGameFile()
+	fileReceived, // client: the host's game file arrived, takeReceivedFile()
 };
 
 struct Event
@@ -210,6 +213,20 @@ public:
 	std::string waitingFor(std::chrono::milliseconds minWait) const;
 	bool autoResyncDisabled() const;
 	PortMapStatus portMapStatus() const;
+
+	// the host's game file for someone who doesn't have it
+	struct FileProgress
+	{
+		bool active{};
+		bool waiting{}; // asked, nothing received yet
+		std::string name, peer;
+		size_t done{}, total{};
+	};
+	void requestGameFile(); // client
+	FileProgress fileProgress() const;
+	void provideGameFile(std::string name, std::shared_ptr<const std::vector<uint8_t>>); // host
+	void refuseGameFile(const std::string &reason); // host
+	std::optional<std::pair<std::string, std::vector<uint8_t>>> takeReceivedFile(); // client
 	// for the log: how play is going
 	struct Stats
 	{
@@ -327,6 +344,17 @@ private:
 	std::array<std::vector<InputEvent>, maxSlots> held;
 	std::vector<uint8_t> hashBuf; // stateHash()
 	std::unique_ptr<PortMapper> portMapper;
+	// game file transfers: the host's file and who's waiting for it, the client's download
+	std::shared_ptr<const std::vector<uint8_t>> gameFile_;
+	std::string gameFileName_;
+	std::vector<int> fileWaiters;
+	bool fileRequested{};
+	bool recvActive{};
+	std::string recvName;
+	std::vector<uint8_t> recvData;
+	size_t recvDone{}, recvReported{};
+	std::optional<std::pair<std::string, std::vector<uint8_t>>> received;
+	void pumpFiles();
 
 	// main thread input, under inputMutex
 	std::mutex inputMutex;
