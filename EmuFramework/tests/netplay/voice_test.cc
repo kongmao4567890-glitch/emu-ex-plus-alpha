@@ -323,6 +323,34 @@ static void testEcho(const std::vector<int16_t> &speech, bool harsh = false)
 	CHECK(harsh || nearSent >= nearFrames * 85 / 100, "double talk %d/%d", nearSent, nearFrames);
 }
 
+// earphones: the other side talks on and on, none of it reaches the microphone
+static void testEarphones(const std::vector<int16_t> &speech)
+{
+	std::printf("== earphones, the other side talking all the time\n");
+	std::mt19937 rng{13};
+	std::normal_distribution<float> noise{0, 30};
+	std::vector<int16_t> far;
+	while(far.size() < size_t(voiceRate * 20))
+		far.insert(far.end(), speech.begin(), speech.end());
+	far.resize(voiceRate * 20);
+	std::vector<int16_t> mic(far.size());
+	size_t shift = voiceRate * 7 / 10;
+	for(size_t i = 0; i < far.size(); i++)
+		mic[i] = int16_t(std::clamp((i >= shift ? speech[(i - shift) % speech.size()] : 0) + noise(rng), -32768.f, 32767.f));
+	auto sent = sentFrames(sendThrough(mic, &far));
+	int nearFrames = 0, nearSent = 0;
+	for(size_t f = 150; f < sent.size(); f++) // after 3s
+	{
+		size_t at = f * frameSamples;
+		if(at < shift || rms({speech.data() + (at - shift) % speech.size(), std::min<size_t>(frameSamples, speech.size() - (at - shift) % speech.size())}) < 300)
+			continue;
+		nearFrames++;
+		nearSent += sent[f];
+	}
+	std::printf("   this side's speech sent: %.0f%%\n", 100.0 * nearSent / std::max(nearFrames, 1));
+	CHECK(nearSent >= nearFrames * 95 / 100, "earphones %d/%d", nearSent, nearFrames);
+}
+
 static void testNetwork(const std::vector<int16_t> &speech)
 {
 	std::printf("== playing through an uneven network\n");
@@ -379,6 +407,7 @@ int main(int argc, char **argv)
 	testCodecAndGate(speech);
 	testEcho(speech);
 	testEcho(speech, true);
+	testEarphones(speech);
 	testNetwork(speech);
 	std::printf(failures ? "\n%d FAILED\n" : "\nALL PASSED\n", failures);
 	return failures ? 1 : 0;

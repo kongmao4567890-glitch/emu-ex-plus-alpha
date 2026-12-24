@@ -181,7 +181,10 @@ public:
 			float echo = echoRatio * farRef;
 			float kept = io.micLevel > 1 ? io.cancelledLevel / io.micLevel : 1.f;
 			bool own = kept > .35f && level > std::max(threshold, (hold > 0 ? 1.4f : 2.2f) * echo);
-			if(!own && hold <= 10 && farRef > 300 && io.farLevel > 300)
+			// learned only from frames surely not this side talking: ones the canceller
+			// found were echo, or with nothing above the room's noise (with earphones
+			// there's no echo at all, and this lets the bar come down)
+			if(!own && (kept < .35f || level <= threshold) && hold <= 10 && farRef > 300 && io.farLevel > 300)
 			{
 				// up quickly, down slower: frames before the echo arrives (it comes late)
 				// pull it down, so it follows the echo's loud end
