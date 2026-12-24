@@ -21,6 +21,7 @@
 #include "../InputDeviceData.hh"
 #include "FloatBar.hh"
 #include "TranslationOverlay.hh"
+#include "ChatOverlay.hh"
 import imagine;
 
 namespace EmuEx
@@ -35,7 +36,8 @@ EmuInputView::EmuInputView(ViewAttachParams attach, VController &vCtrl, EmuVideo
 	vController{&vCtrl},
 	videoLayer{&videoLayer},
 	floatBar_{std::make_unique<FloatBar>(attach, *this)},
-	translation_{std::make_unique<TranslationOverlay>(attach, *this)} {}
+	translation_{std::make_unique<TranslationOverlay>(attach, *this)},
+	chat_{std::make_unique<ChatOverlay>(attach, *this)} {}
 
 EmuInputView::~EmuInputView() = default;
 
@@ -43,6 +45,8 @@ void EmuInputView::draw(Gfx::RendererCommands&__restrict__ cmds, ViewDrawParams)
 {
 	if(translation_)
 		translation_->draw(cmds);
+	if(chat_)
+		chat_->draw(cmds);
 	vController->draw(cmds);
 	if(floatBar_)
 		floatBar_->draw(cmds);
@@ -55,6 +59,8 @@ void EmuInputView::place()
 		floatBar_->place(viewRect());
 	if(translation_)
 		translation_->place(videoLayer->contentRect());
+	if(chat_)
+		chat_->place(videoLayer->contentRect());
 }
 
 void EmuInputView::resetInput()

@@ -465,60 +465,122 @@ struct VoiceEngine::Impl
 	int outRate{48000};
 	mutable std::mutex mtx;
 	std::map<int, Speaker> speakers;
-	std::vector<int32_t> mix;
+	std::vector<float> mix;
 	std::atomic<float> playVolume{1.f}, micVolume{1.f};
 	std::atomic_bool muted{};
 	MicCapture mic;
 	PacketDelegate onPacket;
+	std::function<void(bool)> onActivity;
 	std::atomic_bool pushToTalk{true}, talkKeyDown{}, talking{};
 	Adpcm::State encState;
 	uint16_t seq{};
 	int vadHold{};
 	float noiseFloor{200.f};
 	bool running{};
+	// jitter buffer: how much to gather before playing, more after running dry
+	size_t primeSamples{Adpcm::sampleRate * 80 / 1000};
+	Clock::time_point lastUnderrun{};
+	// what the speaker is playing, for telling the other side's voice in the mic from this side's
+	std::atomic<float> playLevel{};
+	std::atomic<int64_t> lastPlayMs{-100000}, lastTalkMs{-100000};
+	float echoRatio{1.f}; // mic level / speaker level when only the other side talks, learned
+	float hpPrevIn{}, hpPrevOut{};
+	std::atomic_bool activity{};
 
-	static constexpr size_t primeSamples = Adpcm::sampleRate * 60 / 1000;
-	static constexpr size_t maxBuffered = Adpcm::sampleRate * 400 / 1000;
-	static constexpr size_t keepOnOverflow = Adpcm::sampleRate * 100 / 1000;
+	static constexpr size_t minPrime = Adpcm::sampleRate * 80 / 1000;
+	static constexpr size_t maxPrime = Adpcm::sampleRate * 200 / 1000;
+	static constexpr size_t maxBuffered = Adpcm::sampleRate * 450 / 1000;
+	static constexpr size_t keepOnOverflow = Adpcm::sampleRate * 120 / 1000;
+
+	static int64_t nowMs()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+	}
+
+	// soft knee instead of hard clipping: loud voices stay clear instead of crackling
+	static float limit(float v)
+	{
+		constexpr float knee = 22000.f;
+		float a = std::abs(v);
+		if(a <= knee)
+			return v;
+		float over = (a - knee) / (32767.f - knee);
+		float out = knee + (32767.f - knee) * over / (1.f + over);
+		return v < 0 ? -out : out;
+	}
+
+	void updateActivity()
+	{
+		// held through the gaps between words, so the game's sound doesn't keep jumping
+		auto now = nowMs();
+		if(talking.load(std::memory_order_relaxed))
+			lastTalkMs.store(now, std::memory_order_relaxed);
+		bool active = now - lastTalkMs.load(std::memory_order_relaxed) < 1200 ||
+			now - lastPlayMs.load(std::memory_order_relaxed) < 1000;
+		if(activity.exchange(active) != active && onActivity)
+			onActivity(active);
+	}
 
 	bool fill(int16_t *buff, size_t frames)
 	{
-		std::scoped_lock l{mtx};
-		if(mix.size() < frames)
-			mix.resize(frames);
-		std::fill_n(mix.data(), frames, 0);
-		const double stepSize = double(Adpcm::sampleRate) / outRate;
-		bool any = false;
-		for(auto &[id, s] : speakers)
 		{
-			if(!s.primed)
+			std::scoped_lock l{mtx};
+			if(mix.size() < frames)
+				mix.resize(frames);
+			std::fill_n(mix.data(), frames, 0.f);
+			const double stepSize = double(Adpcm::sampleRate) / outRate;
+			bool any = false;
+			for(auto &[id, s] : speakers)
 			{
-				if(s.samples.size() < primeSamples)
-					continue;
-				s.primed = true;
+				if(!s.primed)
+				{
+					if(s.samples.size() < primeSamples)
+						continue;
+					s.primed = true;
+				}
+				any = true;
+				for(size_t i = 0; i < frames; i++)
+				{
+					if(s.samples.size() < 2)
+					{
+						// ran dry: wait for more next time, a little longer if it keeps happening
+						s.primed = false;
+						auto now = Clock::now();
+						if(now - lastUnderrun < std::chrono::seconds{5})
+							primeSamples = std::min(maxPrime, primeSamples + Adpcm::sampleRate * 20 / 1000);
+						lastUnderrun = now;
+						break;
+					}
+					auto idx = size_t(s.pos);
+					float frac = s.pos - idx;
+					mix[i] += s.samples[idx] + (s.samples[idx + 1] - s.samples[idx]) * frac;
+					s.pos += stepSize;
+					while(s.pos >= 1.)
+					{
+						s.samples.pop_front();
+						s.pos -= 1.;
+					}
+				}
 			}
-			any = true;
+			if(primeSamples > minPrime && Clock::now() - lastUnderrun > std::chrono::seconds{20})
+			{
+				primeSamples -= Adpcm::sampleRate * 20 / 1000;
+				lastUnderrun = Clock::now();
+			}
+			float vol = playVolume.load();
+			double energy = 0;
 			for(size_t i = 0; i < frames; i++)
 			{
-				if(s.samples.size() < 2)
-				{
-					s.primed = false;
-					break;
-				}
-				auto idx = size_t(s.pos);
-				double frac = s.pos - idx;
-				mix[i] += int32_t(s.samples[idx] + (s.samples[idx + 1] - s.samples[idx]) * frac);
-				s.pos += stepSize;
-				while(s.pos >= 1.)
-				{
-					s.samples.pop_front();
-					s.pos -= 1.;
-				}
+				float v = any ? limit(mix[i] * vol) : 0.f;
+				buff[i] = int16_t(v);
+				energy += double(v) * v;
 			}
+			float rms = frames ? std::sqrt(energy / frames) : 0.f;
+			playLevel.store(rms, std::memory_order_relaxed);
+			if(rms > 150.f)
+				lastPlayMs.store(nowMs(), std::memory_order_relaxed);
 		}
-		float vol = playVolume.load();
-		for(size_t i = 0; i < frames; i++)
-			buff[i] = any ? int16_t(std::clamp(int32_t(mix[i] * vol), -32768, 32767)) : 0;
+		updateActivity();
 		return true;
 	}
 
@@ -529,11 +591,19 @@ struct VoiceEngine::Impl
 		double energy = 0;
 		for(size_t i = 0; i < in.size(); i++)
 		{
-			int v = std::clamp(int(in[i] * gain), -32768, 32767);
-			frame[i] = v;
+			// high-pass at about 100Hz: handling noise and rumble out, the voice stays
+			float x = in[i];
+			float y = .96f * (hpPrevOut + x - hpPrevIn);
+			hpPrevIn = x;
+			hpPrevOut = y;
+			float v = limit(y * gain);
+			frame[i] = int16_t(v);
 			energy += double(v) * v;
 		}
 		float rms = std::sqrt(energy / in.size());
+		// the speaker playing the other side: its sound comes back in the mic a moment later
+		bool hearingOther = nowMs() - lastPlayMs.load(std::memory_order_relaxed) < 300;
+		float echoLevel = hearingOther ? echoRatio * playLevel.load(std::memory_order_relaxed) : 0.f;
 		bool send;
 		if(pushToTalk)
 		{
@@ -542,7 +612,7 @@ struct VoiceEngine::Impl
 		else
 		{
 			// a voice: well above the room's own noise, held a little after it stops
-			if(rms < noiseFloor * 2.f)
+			if(!hearingOther && rms < noiseFloor * 2.f)
 				noiseFloor = std::clamp(noiseFloor * .995f + rms * .005f, 60.f, 2000.f);
 			if(rms > std::max(noiseFloor * 3.f, 450.f))
 				vadHold = 15;
@@ -550,9 +620,25 @@ struct VoiceEngine::Impl
 			if(vadHold > 0)
 				vadHold--;
 		}
+		if(hearingOther)
+		{
+			// only this side's own voice goes out, never the other side's coming back (that's
+			// what howls): it has to be clearly louder than the speaker's echo
+			bool ownVoice = rms > std::max(3.f * echoLevel, std::max(noiseFloor * 3.f, 450.f));
+			if(!ownVoice)
+			{
+				// learn how much of the speaker reaches the mic on this device
+				float play = playLevel.load(std::memory_order_relaxed);
+				if(play > 300.f)
+					echoRatio = std::clamp(echoRatio * .97f + (rms / play) * .03f, .02f, 2.f);
+				send = false;
+				vadHold = 0;
+			}
+		}
 		if(muted)
 			send = false;
 		talking = send;
+		updateActivity();
 		if(!send || !onPacket)
 			return;
 		uint8_t pkt[Adpcm::packetBytes];
@@ -626,8 +712,14 @@ void VoiceEngine::stop()
 		d.out.reset();
 		d.running = false;
 	}
-	std::scoped_lock l{d.mtx};
-	d.speakers.clear();
+	{
+		std::scoped_lock l{d.mtx};
+		d.speakers.clear();
+	}
+	d.lastPlayMs = -100000;
+	d.lastTalkMs = -100000;
+	if(d.activity.exchange(false) && d.onActivity)
+		d.onActivity(false);
 }
 
 bool VoiceEngine::isRunning() const { return impl->running; }
@@ -637,6 +729,7 @@ void VoiceEngine::setTalkKey(bool down) { impl->talkKeyDown = down; }
 bool VoiceEngine::talkKey() const { return impl->talkKeyDown; }
 bool VoiceEngine::isTalking() const { return impl->talking; }
 void VoiceEngine::setMuted(bool on) { impl->muted = on; }
+void VoiceEngine::setActivityDelegate(std::function<void(bool)> f) { impl->onActivity = std::move(f); }
 
 void VoiceEngine::setVolumes(float playback, float mic)
 {

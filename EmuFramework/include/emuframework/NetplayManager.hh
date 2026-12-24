@@ -56,6 +56,8 @@ struct NetplaySettings
 	uint8_t voiceVolume{100}, micVolume{100}; // percent
 	bool autoResync{true};
 	bool portMapping{true}; // ask the home router to open the room's port (UPnP)
+	uint8_t duckVolume{30}; // the game's sound while someone talks, percent (100 = unchanged)
+	bool chatOverlay{true}; // chat messages over the game
 
 	std::string serialize() const;
 	void parse(std::string_view);

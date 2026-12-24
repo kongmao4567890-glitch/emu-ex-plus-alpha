@@ -19,6 +19,8 @@
 #include <emuframework/EmuViewController.hh>
 #include "netplay/NetplayCore.hh"
 #include "netplay/Voice.hh"
+#include "gui/ChatOverlay.hh"
+#include <emuframework/EmuInputView.hh>
 #include <algorithm>
 #include <bit>
 #include <charconv>
@@ -46,9 +48,9 @@ std::string NetplaySettings::serialize() const
 		std::ranges::replace(s, '\r', ' ');
 		return s;
 	};
-	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\n",
+	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
-		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping));
+		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -81,6 +83,8 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "mvol") micVolume = num(v, 0, 400, 100);
 		else if(k == "resync") autoResync = num(v, 0, 1, 1);
 		else if(k == "upnp") portMapping = num(v, 0, 1, 1);
+		else if(k == "duck") duckVolume = num(v, 0, 100, 30);
+		else if(k == "chatov") chatOverlay = num(v, 0, 1, 1);
 	}
 }
 
@@ -190,6 +194,11 @@ NetplayManager::NetplayManager(EmuApp &app):
 	{
 		impl->voice.receive(fromId, pkt);
 	};
+	// the game quieter while anyone talks (from the audio threads, the level is atomic)
+	impl->voice.setActivityDelegate([this](bool active)
+	{
+		this->app.audio.setDuckLevel(active && settings.duckVolume < 100 ? settings.duckVolume / 100.f : 1.f);
+	});
 }
 
 NetplayManager::~NetplayManager()
@@ -234,6 +243,8 @@ void NetplayManager::setActive(bool on)
 	{
 		impl->tickTimer.cancel();
 		impl->voice.stop();
+		app.audio.setDuckLevel(1.f);
+		app.viewController().inputView.chatOverlay().clear();
 		impl->wasInSync = false;
 		impl->lastWaitMsg.clear();
 	}
@@ -499,6 +510,8 @@ void NetplayManager::sendChat(std::string_view text)
 		return;
 	impl->core.sendChat(t);
 	chat.push_back({.name = nickname(), .text = t, .self = true});
+	if(settings.chatOverlay)
+		app.viewController().inputView.chatOverlay().add("我", t, true);
 	if(chat.size() > 300)
 		chat.erase(chat.begin(), chat.begin() + 100);
 	notify();
@@ -622,7 +635,11 @@ void NetplayManager::processEvents()
 				if(chat.size() > 300)
 					chat.erase(chat.begin(), chat.begin() + 100);
 				unreadChat++;
-				app.postMessage(4, false, std::format("{}：{}", e.name, e.text));
+				// over the game where it can be read while playing, or a message in the menus
+				if(settings.chatOverlay)
+					app.viewController().inputView.chatOverlay().add(e.name, e.text, false);
+				if(!settings.chatOverlay || !app.viewController().isShowingEmulation())
+					app.postMessage(4, false, std::format("{}：{}", e.name, e.text));
 				changed = true;
 				break;
 			case Netplay::EventType::notice:

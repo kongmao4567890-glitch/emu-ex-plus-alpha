@@ -2024,7 +2024,8 @@ void EmuApp::onFocusChange(bool in)
 			viewController().inputView.resetInput();
 			startEmulation();
 		}
-		else if(pauseUnfocused && !system().isPaused() && !allWindowsAreFocused())
+		// 「联机对战」 keeps going under a dialog (typing a chat message): pausing stops everyone
+		else if(pauseUnfocused && !netplay.inSync() && !system().isPaused() && !allWindowsAreFocused())
 		{
 			log.info("pausing emulation with all windows unfocused");
 			pauseEmulation();

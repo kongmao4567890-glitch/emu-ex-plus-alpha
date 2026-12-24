@@ -168,7 +168,12 @@ void EmuAudio::start(FloatSeconds bufferDuration)
 					Audio::Format inputFormat = {{}, inputSampleFormat, channels};
 					auto span = rBuff.beginRead(inputFormat.framesToBytes(frames));
 					auto const framesToRead = inputFormat.bytesToFrames(span.size());
-					auto frameEndAddr = (char*)outputFormat.copyFrames(samples, span.data(), framesToRead, inputFormat, currentVolume);
+					// eased: down quickly when a voice starts, back up gently
+					float duckTo = duckTarget.load(std::memory_order_relaxed);
+					duckLevel += (duckTo - duckLevel) * (duckTo < duckLevel ? .5f : .1f);
+					if(std::abs(duckTo - duckLevel) < .01f)
+						duckLevel = duckTo;
+					auto frameEndAddr = (char*)outputFormat.copyFrames(samples, span.data(), framesToRead, inputFormat, currentVolume * duckLevel);
 					rBuff.endRead(span);
 					if(framesToRead < frames) [[unlikely]]
 					{

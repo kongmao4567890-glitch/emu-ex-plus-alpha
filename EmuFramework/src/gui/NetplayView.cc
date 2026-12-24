@@ -21,6 +21,8 @@
 #include <emuframework/NetplayManager.hh>
 #include <emuframework/viewUtils.hh>
 #include "../netplay/NetplayCore.hh"
+#include "ChatOverlay.hh"
+#include <emuframework/EmuInputView.hh>
 #include <algorithm>
 #include <format>
 #include <functional>
@@ -134,7 +136,8 @@ static constexpr std::string_view helpText =
 	"【文字聊天】在联机页面点「聊天」，或在按键设置里给「联机：聊天」设置一个按键，游戏中按下直接发消息。收到的消息在游戏画面上方显示。\n"
 	"\n"
 	"【语音通话】默认自由说话（检测到声音就发送），也可改成按住说话，在按键设置里给「联机：按住说话」设置按键或屏幕按键。"
-	"第一次使用会请求麦克风权限。建议戴耳机，以免游戏声音被麦克风收进去。\n"
+	"第一次使用会请求麦克风权限。有人说话时游戏声音会自动调低（可在「说话时游戏音量」里改）；对方声音从喇叭放出时不会被麦克风再发回去，避免啸叫。"
+	"用耳机效果最好。\n"
 	"\n"
 	"【不同步】画面不一致时会自动以房主为准重新同步；有的游戏在不同设备上存档略有差别，会自动关闭这项检查，必要时可手动点「重新同步」。";
 
@@ -573,6 +576,28 @@ public:
 				refresh();
 			}
 		},
+		duckVolume
+		{
+			"说话时游戏音量", "", attach,
+			[this]
+			{
+				static constexpr uint8_t steps[]{0, 15, 30, 50, 70, 100};
+				auto &v = app().netplay.settings.duckVolume;
+				auto it = std::ranges::upper_bound(steps, v);
+				v = it == std::end(steps) ? steps[0] : *it;
+				refresh();
+			}
+		},
+		chatOverlay
+		{
+			"聊天消息显示在游戏画面上", attach, app().netplay.settings.chatOverlay,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.chatOverlay = item.flipBoolValue(*this);
+				if(!app().netplay.settings.chatOverlay)
+					app().viewController().inputView.chatOverlay().clear();
+			}
+		},
 		advancedHeading{"高级", attach},
 		inputDelay
 		{
@@ -649,7 +674,8 @@ private:
 	TextMenuItem forceSync, resync, leave;
 	TextHeadingMenuItem voiceHeading;
 	BoolMenuItem voice;
-	DualTextMenuItem talkMode, voiceVolume, micVolume;
+	DualTextMenuItem talkMode, voiceVolume, micVolume, duckVolume;
+	BoolMenuItem chatOverlay;
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem inputDelay;
 	BoolMenuItem portMapping, autoResync;
@@ -716,6 +742,7 @@ private:
 		talkMode.set2ndName(s.pushToTalk ? "按住说话" : "自由说话");
 		voiceVolume.set2ndName(std::format("{}%", s.voiceVolume));
 		micVolume.set2ndName(!np.voiceActive() || np.micActive() ? std::format("{}%", s.micVolume) : std::string{"未开启"});
+		duckVolume.set2ndName(s.duckVolume >= 100 ? std::string{"不变"} : s.duckVolume == 0 ? std::string{"静音"} : std::format("降到 {}%", s.duckVolume));
 		inputDelay.set2ndName(s.inputDelay ? std::format("{} 帧", s.inputDelay) :
 			(np.inSync() ? std::format("自动（{} 帧）", c.inputDelay()) : std::string{"自动"}));
 		// the room: where to join, by kind of network, then who's in it
@@ -869,7 +896,9 @@ private:
 			items.push_back(&talkMode);
 			items.push_back(&voiceVolume);
 			items.push_back(&micVolume);
+			items.push_back(&duckVolume);
 		}
+		items.push_back(&chatOverlay);
 		items.push_back(&advancedHeading);
 		items.push_back(&inputDelay);
 		items.push_back(&portMapping);

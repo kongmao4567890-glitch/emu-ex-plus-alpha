@@ -71,6 +71,9 @@ public:
 	bool talkKey() const;
 	void setVolumes(float playback, float mic);
 	void setMuted(bool);
+	// someone's voice started or stopped (this side's or another's), for lowering
+	// the game's sound; called from the audio threads
+	void setActivityDelegate(std::function<void(bool active)>);
 	// any thread
 	void receive(int fromId, std::span<const uint8_t> packet);
 	bool isTalking() const;

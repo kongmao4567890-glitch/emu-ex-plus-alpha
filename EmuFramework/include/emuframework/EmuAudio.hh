@@ -78,6 +78,8 @@ public:
 	void setStereo(bool on);
 	void setSpeedMultiplier(double speed);
 	float volume() const { return currentVolume; }
+	// 「联机对战」's voice chat: the game quieter while someone talks (1 = as set), any thread
+	void setDuckLevel(float level) { duckTarget.store(level, std::memory_order_relaxed); }
 	bool setMaxVolume(int8_t vol);
 	int8_t maxVolume() const { return std::round(maxVolume_ * 100.f); }
 	void setOutputAPI(Audio::Api);
@@ -115,6 +117,8 @@ protected:
 	int rate_;
 	float maxVolume_{1.};
 	float currentVolume{1.};
+	std::atomic<float> duckTarget{1.f};
+	float duckLevel{1.f}; // audio thread, eased toward duckTarget
 	std::atomic<AudioWriteState> audioWriteState{AudioWriteState::BUFFER};
 	int8_t channels{2};
 	AudioFlags flags{defaultAudioFlags};

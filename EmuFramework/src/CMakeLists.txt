@@ -53,6 +53,7 @@ target_sources(
 	gui/GameMenuPages.cc
 	gui/FloatBar.cc
 	gui/TranslationOverlay.cc
+	gui/ChatOverlay.cc
 	gui/GUIOptionView.cc
 	gui/InputManagerView.cc
 	gui/InputOverridesView.cc

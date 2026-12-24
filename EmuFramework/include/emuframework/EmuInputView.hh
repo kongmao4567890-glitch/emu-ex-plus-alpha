@@ -33,6 +33,7 @@ class EmuVideoLayer;
 class EmuViewController;
 class FloatBar;
 class TranslationOverlay;
+class ChatOverlay;
 enum class AltSpeedMode;
 
 class EmuInputView : public View, public EmuAppHelper
@@ -58,6 +59,7 @@ public:
 	void setSpeedLevel(int idx);
 	FloatBar &floatBar() { return *floatBar_; }
 	TranslationOverlay &translationOverlay() { return *translation_; }
+	ChatOverlay &chatOverlay() { return *chat_; }
 	VController *activeVController() const { return vController; }
 	void setSystemGestureExclusion(bool on);
 	int uiElementHeight() const;
@@ -71,6 +73,7 @@ private:
 	int levelSpeed{};
 	std::unique_ptr<FloatBar> floatBar_;
 	std::unique_ptr<TranslationOverlay> translation_;
+	std::unique_ptr<ChatOverlay> chat_;
 
 	void updateRunSpeed(AltSpeedMode);
 };
