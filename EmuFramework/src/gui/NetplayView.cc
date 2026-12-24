@@ -29,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 import imagine;
 
@@ -147,6 +148,15 @@ static constexpr std::string_view helpText =
 	"\n"
 	"【不同步】画面不一致时会自动以房主为准重新同步；有的游戏在不同设备上存档略有差别，会自动关闭这项检查，必要时可手动点「重新同步」。";
 
+// a page only rebuilds its rows while it's the one on screen: one left behind the
+// game (or under another page) would otherwise remake them on every update, and
+// making the rows' text waits on the renderer, holding up the main thread
+static bool onScreen(View &v)
+{
+	auto &vc = v.appContext().applicationAs<EmuApp>().viewController();
+	return !vc.isShowingEmulation() && &vc.top() == &v;
+}
+
 // the host's address, typed or pasted (a whole invitation works too), the clipboard's filled in
 static void askAddress(View &v, const Input::Event &e)
 {
@@ -200,7 +210,8 @@ public:
 		},
 		refreshTimer{{.debugLabel = "NetplayRoomsView::refreshTimer"}, [this]
 		{
-			refresh();
+			if(onScreen(*this))
+				refresh();
 			return true;
 		}}
 	{
@@ -299,13 +310,29 @@ public:
 			});
 		}
 		app().netplay.unreadChat = 0;
-		app().netplay.addListener(this, [this]{ refresh(); });
+		app().netplay.addListener(this, [this]
+		{
+			if(onScreen(*this))
+				refresh();
+			else
+				stale = true;
+		});
 		refresh();
 	}
 
 	~NetplayChatView() override
 	{
 		app().netplay.removeListener(this);
+	}
+
+	void onShow() override
+	{
+		TableView::onShow();
+		if(std::exchange(stale, false))
+		{
+			app().netplay.unreadChat = 0;
+			refresh();
+		}
 	}
 
 private:
@@ -316,6 +343,7 @@ private:
 	std::vector<TextMenuItem> lines;
 	std::vector<MenuItem*> items;
 	size_t shownLines{SIZE_MAX};
+	bool stale{};
 
 	void refresh()
 	{
@@ -676,7 +704,13 @@ public:
 			if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}))
 				clipInvite = std::move(inv);
 		}
-		app().netplay.addListener(this, [this]{ refresh(); });
+		app().netplay.addListener(this, [this]
+		{
+			if(onScreen(*this))
+				refresh(false);
+			else
+				stale = true;
+		});
 		refresh();
 	}
 
@@ -685,7 +719,16 @@ public:
 		app().netplay.removeListener(this);
 	}
 
+	void onShow() override
+	{
+		TableView::onShow();
+		if(std::exchange(stale, false))
+			refresh(true);
+	}
+
 private:
+	bool stale{};
+	std::string shownState; // what the rows were last made from
 	TextHeadingMenuItem status;
 	TextMenuItem foundInvite, joinFriend, invite;
 	TextHeadingMenuItem moreHeading;
@@ -819,8 +862,37 @@ private:
 			}, e);
 	}
 
-	void refresh()
+	// what the page shows, to skip remaking the rows when none of it changed
+	std::string stateKey()
 	{
+		auto &np = app().netplay;
+		auto &c = np.core();
+		std::string k = np.statusText();
+		k += '\x1f';
+		k += np.settings.serialize();
+		if(np.isActive())
+		{
+			auto fp = c.fileProgress();
+			auto pm = c.portMapStatus();
+			k += std::format("|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|", int(c.phase()), c.isHost(), c.roomCode(), np.unreadChat,
+				fp.active, fp.total ? fp.done * 20 / fp.total : 0, int(pm.state), pm.externalIp, c.playerSeats(),
+				c.hostGame().contentName, c.wantsReady(), c.forceReady(), c.inputDelay());
+			if(c.isHost())
+				k += np.networkAddresses();
+			for(auto &p : c.peers())
+				k += std::format("{}:{}:{}:{}:{}:{}:{};", p.id, p.slot, p.name, p.rttMs, p.ready, p.talking, p.isSelf);
+		}
+		k += std::format("|{}|{}|{}|{}", np.voiceActive(), np.micActive(), clipInvite.has_value(), system().hasContent());
+		return k;
+	}
+
+	// after something done on the page always, on updates only when the shown state changed
+	void refresh(bool force = true)
+	{
+		auto key = stateKey();
+		if(!force && key == shownState)
+			return;
+		shownState = std::move(key);
 		auto &np = app().netplay;
 		auto &c = np.core();
 		auto &s = np.settings;

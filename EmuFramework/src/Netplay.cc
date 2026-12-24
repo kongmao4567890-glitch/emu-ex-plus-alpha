@@ -557,7 +557,12 @@ void NetplayManager::openReceivedFile()
 	addSystemLine(std::format("已收到游戏：{}，正在打开…", f->first));
 	app.postMessage(3, false, std::format("已收到游戏：{}，正在打开…", f->first));
 	app.createSystemWithMedia({}, path, f->first, Input::Event{}, {}, app.attachParams(),
-		[this](const Input::Event &e){ app.launchSystem(e); });
+		[this](const Input::Event &e)
+		{
+			// in 「最近游戏」 like any game opened, to find it again later
+			app.recentContent.add(app.system());
+			app.launchSystem(e);
+		});
 }
 
 std::string NetplayManager::statusText() const
