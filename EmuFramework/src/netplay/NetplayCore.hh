@@ -57,7 +57,7 @@ inline constexpr uint16_t discoveryPort = 55436;
 inline constexpr int protocolVersion = 2;
 inline constexpr size_t maxGameFileSize = 64 * 1024 * 1024;
 inline constexpr int maxSlots = 8;
-inline constexpr int maxPeers = 8; // the host included
+inline constexpr int maxPeers = 16; // the host included, spectators too
 
 struct InputEvent
 {
@@ -148,6 +148,8 @@ public:
 		std::string nickname{"玩家"};
 		std::string app; // rooms only accept the same emulator
 		int maxPlayers{2};
+		// host: seats for players (no more than the game has), everyone after them watches
+		int playerSeats{2};
 		int inputDelay{}; // frames, 0 = from the measured ping
 		double frameMs{1000. / 60.};
 		bool autoResync{true};
@@ -223,6 +225,13 @@ public:
 		size_t done{}, total{};
 	};
 	void requestGameFile(); // client
+
+	// who plays and who watches: slot -1 to watch
+	void requestSeat(int slot);              // client, the host decides
+	bool setPeerSeat(int peerId, int slot);  // host, a seat someone has is swapped
+	void kickPeer(int peerId);               // host
+	void setPlayerSeats(int seats);          // host
+	int playerSeats() const;
 	FileProgress fileProgress() const;
 	void provideGameFile(std::string name, std::shared_ptr<const std::vector<uint8_t>>); // host
 	void refuseGameFile(const std::string &reason); // host
@@ -279,6 +288,10 @@ private:
 		std::array<std::vector<InputEvent>, maxSlots> held;
 		uint32_t rawSize{};
 		std::vector<uint8_t> data; // zlib
+		// a spectator joining a game in progress: the frame the state is from, and the
+		// keys the host already has from there on
+		uint32_t startFrame{};
+		std::array<std::vector<FrameInput>, maxSlots> queued;
 	};
 
 	mutable std::mutex m;
@@ -343,6 +356,7 @@ private:
 	uint32_t emuEpoch{};
 	std::array<std::vector<InputEvent>, maxSlots> held;
 	std::vector<uint8_t> hashBuf; // stateHash()
+	size_t hashLen{};
 	std::unique_ptr<PortMapper> portMapper;
 	// game file transfers: the host's file and who's waiting for it, the client's download
 	std::shared_ptr<const std::vector<uint8_t>> gameFile_;
@@ -355,6 +369,10 @@ private:
 	size_t recvDone{}, recvReported{};
 	std::optional<std::pair<std::string, std::vector<uint8_t>>> received;
 	void pumpFiles();
+	std::vector<int> spectatorJoins; // host: ready spectators to bring in without a resync
+	int seats_{2};                   // client: from the host's peer list
+	void sendJoinSync(EmuHooks &);
+	bool moveSeat(Conn &, int slot);
 
 	// main thread input, under inputMutex
 	std::mutex inputMutex;

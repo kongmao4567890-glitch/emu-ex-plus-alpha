@@ -52,7 +52,8 @@ std::string NetplaySettings::serialize() const
 	};
 	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
-		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay));
+		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay))
+		+ std::format("seats={}\n", playerSeats);
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -87,6 +88,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "upnp") portMapping = num(v, 0, 1, 1);
 		else if(k == "duck") duckVolume = num(v, 0, 100, 30);
 		else if(k == "chatov") chatOverlay = num(v, 0, 1, 1);
+		else if(k == "seats") playerSeats = num(v, 1, 8, 2);
 	}
 }
 
@@ -264,6 +266,7 @@ static void prepareCore(NetplayManager &mgr, Netplay::Core &c, EmuApp &app)
 	c.config.nickname = mgr.settings.nickname;
 	c.config.app = ApplicationMeta::name;
 	c.config.maxPlayers = std::clamp(AppMeta::maxPlayers, 2, Netplay::maxSlots);
+	c.config.playerSeats = mgr.settings.playerSeats;
 	c.config.inputDelay = mgr.settings.inputDelay;
 	c.config.autoResync = mgr.settings.autoResync;
 	c.config.portMapping = mgr.settings.portMapping;
@@ -586,10 +589,13 @@ std::string NetplayManager::statusText() const
 		std::string where = c.roomCode().empty() ? std::format("端口 {}", c.port()) : std::format("房间号 {}", c.roomCode());
 		if(players <= 1)
 			return std::format("房间已开（{}），等待玩家加入", where);
-		return std::format("房主（{}）· {} 人{}", where, players, c.inSync() ? " · 对战中" : "");
+		int watching = std::ranges::count_if(peers, [](auto &p){ return p.slot < 0; });
+		return std::format("房主（{}）· {} 人{}{}", where, players, watching ? std::format("（{} 人观战）", watching) : std::string{},
+			c.inSync() ? " · 对战中" : "");
 	}
 	if(c.inSync())
-		return std::format("已加入 · {}P · {} 人 · 延迟 {} 帧", c.localSlot() + 1, players, c.inputDelay());
+		return c.localSlot() >= 0 ? std::format("已加入 · {}P · {} 人 · 延迟 {} 帧", c.localSlot() + 1, players, c.inputDelay()) :
+			std::format("观战中 · {} 人 · 点自己的名字可以上场", players);
 	auto host = c.hostGame();
 	if(!host.hasGame)
 		return std::format("已加入 · {} 人 · 等待房主打开游戏", players);
@@ -734,7 +740,11 @@ void NetplayManager::processEvents()
 				unreadChat++;
 				// over the game where it can be read while playing, or a message in the menus
 				if(settings.chatOverlay)
-					app.viewController().inputView.chatOverlay().add(e.name, e.text, false);
+				{
+					auto peers = c.peers();
+					bool watching = std::ranges::any_of(peers, [&](auto &p){ return p.id == e.fromId && p.slot < 0; });
+					app.viewController().inputView.chatOverlay().add(watching ? e.name + "（观战）" : e.name, e.text, false);
+				}
 				if(!settings.chatOverlay || !app.viewController().isShowingEmulation())
 					app.postMessage(4, false, std::format("{}：{}", e.name, e.text));
 				changed = true;

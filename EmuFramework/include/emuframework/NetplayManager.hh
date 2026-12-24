@@ -58,6 +58,7 @@ struct NetplaySettings
 	bool portMapping{true}; // ask the home router to open the room's port (UPnP)
 	uint8_t duckVolume{30}; // the game's sound while someone talks, percent (100 = unchanged)
 	bool chatOverlay{true}; // chat messages over the game
+	uint8_t playerSeats{2}; // host: how many play, everyone after them watches
 
 	std::string serialize() const;
 	void parse(std::string_view);

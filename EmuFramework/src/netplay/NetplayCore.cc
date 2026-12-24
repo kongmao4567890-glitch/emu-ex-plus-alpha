@@ -70,6 +70,7 @@ enum Msg : uint8_t
 	mFileRequest, // client -> host: send me the game
 	mFileChunk,   // host -> client: total, offset, file name, bytes
 	mFileFail,    // host -> client: why not
+	mSeatRequest, // client -> host: the seat wanted, -1 to watch
 };
 
 enum ConnKind : int { kPeer, kRelayControl, kRelayAccept, kRelayJoin };
@@ -702,6 +703,7 @@ struct Core::Conn
 	Clock::time_point created{}, lastRecv{}, lastVoice{}, attemptStart{};
 	std::shared_ptr<const std::vector<uint8_t>> fileData; // host: sending the game file
 	size_t fileOff{};
+	uint64_t expectedSyncHash{}; // host: the state it was sent, for checking its syncDone
 	std::string token;
 	bool closing{};
 	bool dead{};
@@ -1714,7 +1716,7 @@ void Core::handleMessage(Conn &c, uint8_t type, std::span<const uint8_t> payload
 
 int Core::assignSlot() const
 {
-	int players = std::clamp(config.maxPlayers, 1, maxSlots);
+	int players = std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots);
 	for(int s = 0; s < players; s++)
 	{
 		if(s == localSlot_)
@@ -1777,6 +1779,7 @@ void Core::sendPeerList()
 		if(c->kind == kPeer && c->hello && !c->dead)
 			entry(c->peerId, c->slot, c->ready, false, now - c->lastVoice < talkingHold, c->rttMs, c->name);
 	}
+	w.u8(std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots));
 	broadcast(mPeerList, w.b);
 	lastPeerList = now;
 }
@@ -1887,7 +1890,18 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				return;
 			c.ready = ready;
 			if(ready && myGame.hasGame)
-				resyncWanted = true;
+			{
+				// someone just watching a game already going: only they get the state
+				if(c.slot < 0 && synced)
+				{
+					if(std::ranges::find(spectatorJoins, c.peerId) == spectatorJoins.end())
+						spectatorJoins.push_back(c.peerId);
+				}
+				else
+				{
+					resyncWanted = true;
+				}
+			}
 			if(!ready && c.synced)
 			{
 				c.synced = false;
@@ -1903,7 +1917,7 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			auto h = r.u64();
 			if(!r.ok || e != epoch)
 				return;
-			if(h != syncHash && hashChecks)
+			if(h != c.expectedSyncHash && hashChecks)
 			{
 				// the same state saves differently on each side, checking can't work
 				hashChecks = false;
@@ -1963,6 +1977,29 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				post(EventType::notice, std::format("{} 请求重新同步", c.name));
 			}
 			return;
+		case mSeatRequest:
+		{
+			int slot = int8_t(r.u8());
+			if(!r.ok)
+				return;
+			int seats = std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots);
+			if(slot >= seats)
+				return;
+			if(slot >= 0)
+			{
+				bool taken = slot == localSlot_ || std::ranges::any_of(conns, [&](auto &e)
+					{ auto &o = *e.second; return &o != &c && o.kind == kPeer && o.hello && !o.dead && o.slot == slot; });
+				if(taken)
+				{
+					Writer w;
+					w.str(std::format("{}P 已经有人了", slot + 1));
+					queueSend(c, mNotice, w.b);
+					return;
+				}
+			}
+			moveSeat(c, slot);
+			return;
+		}
 		case mFileRequest:
 		{
 			if(!myGame.hasGame)
@@ -2006,6 +2043,106 @@ void Core::provideGameFile(std::string name, std::shared_ptr<const std::vector<u
 				post(EventType::notice, std::format("正在把游戏发给 {}", c->name));
 			}
 		}
+	}
+	wake();
+}
+
+// host: someone to another seat (or to watching), the game restarts from the
+// host's state for everyone when the players change
+bool Core::moveSeat(Conn &c, int slot)
+{
+	if(c.slot == slot)
+		return false;
+	c.slot = slot;
+	auto text = slot >= 0 ? std::format("{} 现在是 {}P", c.name, slot + 1) : std::format("{} 改为观战", c.name);
+	post(EventType::notice, text);
+	Writer w;
+	w.str(text);
+	broadcast(mNotice, w.b);
+	sendPeerList();
+	if(myGame.hasGame && c.ready)
+		resyncWanted = true;
+	post(EventType::status);
+	return true;
+}
+
+bool Core::setPeerSeat(int peerId, int slot)
+{
+	bool changed{};
+	{
+		std::scoped_lock l{m};
+		auto c = peerConn(peerId);
+		int seats = std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots);
+		if(role_ != Role::host || !c || slot >= seats || (slot >= 0 && slot == localSlot_))
+			return false;
+		// whoever has the seat gets the other one's
+		if(slot >= 0)
+		{
+			for(auto &[h, o] : conns)
+			{
+				if(o.get() != c && o->kind == kPeer && o->hello && !o->dead && o->slot == slot)
+					moveSeat(*o, c->slot);
+			}
+		}
+		changed = moveSeat(*c, slot);
+	}
+	wake();
+	return changed;
+}
+
+void Core::kickPeer(int peerId)
+{
+	{
+		std::scoped_lock l{m};
+		auto c = peerConn(peerId);
+		if(role_ != Role::host || !c)
+			return;
+		Writer w;
+		w.str("你被房主请出了房间");
+		queueSend(*c, mReject, w.b);
+		c->closing = true;
+		c->deadReason = "被房主请出";
+	}
+	wake();
+}
+
+void Core::setPlayerSeats(int seatsIn)
+{
+	{
+		std::scoped_lock l{m};
+		config.playerSeats = std::clamp(seatsIn, 1, maxSlots);
+		if(role_ != Role::host)
+			return;
+		int seats = std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots);
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && !c->dead && c->slot >= seats)
+				moveSeat(*c, -1);
+		}
+		sendPeerList();
+		post(EventType::status);
+	}
+	wake();
+}
+
+int Core::playerSeats() const
+{
+	std::scoped_lock l{m};
+	if(role_ == Role::host)
+		return std::clamp(std::min(config.playerSeats, config.maxPlayers), 1, maxSlots);
+	return seats_;
+}
+
+void Core::requestSeat(int slot)
+{
+	{
+		std::scoped_lock l{m};
+		auto c = hostConn();
+		if(role_ != Role::client || !c)
+			return;
+		Writer w;
+		w.u8(uint8_t(int8_t(slot)));
+		queueSend(*c, mSeatRequest, w.b);
 	}
 	wake();
 }
@@ -2126,12 +2263,15 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				p.talking = flags & 4;
 				list.push_back(std::move(p));
 			}
+			int seats = r.u8();
 			if(!r.ok)
 				return;
+			seats_ = std::max(seats, 1);
 			peerList = std::move(list);
+			// while playing, the seat comes with the host's state (its keys go with that epoch)
 			for(auto &p : peerList)
 			{
-				if(p.id == selfId_)
+				if(p.id == selfId_ && !synced && !pendingSync)
 					localSlot_ = p.slot;
 			}
 			post(EventType::status);
@@ -2206,6 +2346,7 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			sd.yourSlot = int8_t(r.u8());
 			sd.hashInterval = r.u16();
 			sd.hashChecks = r.u8();
+			sd.startFrame = r.u32();
 			for(int s = 0; s < maxSlots; s++)
 			{
 				if(!(sd.activeMask & (1 << s)))
@@ -2213,6 +2354,23 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 				int n = r.u8();
 				for(int i = 0; i < n; i++)
 					sd.held[s].push_back(r.event());
+			}
+			std::array<uint32_t, maxSlots> next{};
+			for(int s = 0; s < maxSlots; s++)
+			{
+				if(!(sd.activeMask & (1 << s)))
+					continue;
+				next[s] = r.u32();
+				int qn = r.u16();
+				for(int i = 0; i < qn && r.ok; i++)
+				{
+					FrameInput fi;
+					fi.frame = r.u32();
+					int n = r.u8();
+					for(int k = 0; k < n; k++)
+						fi.events.push_back(r.event());
+					sd.queued[s].push_back(std::move(fi));
+				}
 			}
 			sd.rawSize = r.u32();
 			auto data = r.rest();
@@ -2226,9 +2384,12 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			localSlot_ = sd.yourSlot;
 			hashInterval = std::max(sd.hashInterval, 30);
 			hashChecks = sd.hashChecks;
-			for(auto &q : queues)
-				q.clear();
-			queueNext.fill(sd.delay);
+			// the keys the host already had, the rest follow as they come
+			for(int s = 0; s < maxSlots; s++)
+			{
+				queues[s].assign(sd.queued[s].begin(), sd.queued[s].end());
+				queueNext[s] = (sd.activeMask & (1 << s)) ? next[s] : sd.delay;
+			}
 			pendingSync = std::move(sd);
 			waiting = false;
 			return;
@@ -2507,8 +2668,11 @@ void Core::onConnClosed(Conn &c, const std::string &reason)
 		if(c.kind != kPeer || !c.hello)
 			return;
 		post(EventType::notice, std::format("{} 离开了房间", c.name));
-		if(c.synced || c.ready)
+		// a player's keys are gone; a spectator leaving changes nothing for the others
+		if((c.synced || c.ready) && c.slot >= 0)
 			resyncWanted = true;
+		std::erase(spectatorJoins, c.peerId);
+		std::erase(fileWaiters, c.peerId);
 		c.hello = false;
 		sendPeerList();
 		post(EventType::status);
@@ -2817,6 +2981,7 @@ uint64_t Core::stateHash(EmuHooks &hooks)
 	if(buf.size() < size)
 		buf.resize(size);
 	auto n = hooks.saveState({buf.data(), size});
+	hashLen = n;
 	return hashBytes({buf.data(), n});
 }
 
@@ -2845,6 +3010,81 @@ void Core::setLocalCorrections(int slot)
 		if(std::ranges::none_of(localHeld, [&](auto &k){ return sameKey(h, k); }))
 			localPending.push_back({h.code, h.flags, 0, h.meta});
 	}
+}
+
+// host, emulation thread, between frames: spectators joining a game already going
+// get the state as it is now and the keys already sent for the frames after it,
+// the players carry on without a resync
+void Core::sendJoinSync(EmuHooks &hooks)
+{
+	std::vector<uint8_t> raw(hooks.stateSize());
+	raw.resize(hooks.saveState(raw));
+	if(raw.empty())
+		return;
+	auto h = stateHash(hooks); // as the joiner works it out after loading
+	uLongf zSize = compressBound(raw.size());
+	std::vector<uint8_t> z(zSize);
+	if(compress2(z.data(), &zSize, raw.data(), raw.size(), 1) != Z_OK)
+		return;
+	z.resize(zSize);
+	{
+		std::scoped_lock l{m};
+		if(!synced || epoch != emuEpoch)
+			return; // a full resync takes them in
+		auto joins = std::exchange(spectatorJoins, {});
+		Writer w;
+		w.u32(epoch);
+		w.u8(delay_);
+		w.u8(activeMask);
+		w.u8(0xFF); // watching
+		w.u16(hashInterval);
+		w.u8(hashChecks && config.autoResync && !autoResyncOff);
+		w.u32(frame);
+		for(int s = 0; s < maxSlots; s++)
+		{
+			if(!(activeMask & (1 << s)))
+				continue;
+			auto n = std::min(held[s].size(), size_t(255));
+			w.u8(n);
+			for(size_t i = 0; i < n; i++)
+				w.event(held[s][i]);
+		}
+		for(int s = 0; s < maxSlots; s++)
+		{
+			if(!(activeMask & (1 << s)))
+				continue;
+			std::vector<const FrameInput*> keys;
+			for(auto &fi : queues[s])
+			{
+				if(fi.frame >= frame)
+					keys.push_back(&fi);
+			}
+			w.u32(queueNext[s]);
+			w.u16(keys.size());
+			for(auto *fi : keys)
+			{
+				w.u32(fi->frame);
+				auto n = std::min(fi->events.size(), size_t(255));
+				w.u8(n);
+				for(size_t i = 0; i < n; i++)
+					w.event(fi->events[i]);
+			}
+		}
+		w.u32(raw.size());
+		w.bytes(z);
+		for(int id : joins)
+		{
+			auto c = peerConn(id);
+			if(!c || c->dead || !c->ready || c->slot >= 0)
+				continue;
+			// from here on the keys going out reach them too, in order after this
+			c->synced = true;
+			c->expectedSyncHash = h;
+			queueSend(*c, mSyncState, w.b);
+		}
+		post(EventType::status);
+	}
+	wake();
 }
 
 void Core::broadcastState(EmuHooks &hooks)
@@ -2887,6 +3127,7 @@ void Core::broadcastState(EmuHooks &hooks)
 			dropSync();
 			return;
 		}
+		spectatorJoins.clear(); // this brings everyone in
 		wasSynced = synced;
 		epoch++;
 		syncCount++;
@@ -2933,6 +3174,7 @@ void Core::broadcastState(EmuHooks &hooks)
 	w.u8(0xFF);
 	w.u16(interval);
 	w.u8(checks);
+	w.u32(0); // from the epoch's start
 	for(int s = 0; s < maxSlots; s++)
 	{
 		if(!(mask & (1 << s)))
@@ -2941,6 +3183,13 @@ void Core::broadcastState(EmuHooks &hooks)
 		w.u8(n);
 		for(size_t i = 0; i < n; i++)
 			w.event(held[s][i]);
+	}
+	for(int s = 0; s < maxSlots; s++)
+	{
+		if(!(mask & (1 << s)))
+			continue;
+		w.u32(delayFrames); // the first frame keys come for
+		w.u16(0); // none yet
 	}
 	w.u32(raw.size());
 	w.bytes(z);
@@ -2955,6 +3204,7 @@ void Core::broadcastState(EmuHooks &hooks)
 			if(c->kind != kPeer || !c->hello || c->dead || !c->ready)
 				continue;
 			c->synced = true;
+			c->expectedSyncHash = h0;
 			w.b[slotPos] = uint8_t(int8_t(c->slot));
 			queueSend(*c, mSyncState, w.b);
 		}
@@ -2991,8 +3241,8 @@ void Core::applySync(EmuHooks &hooks, SyncData &sd)
 	hooks.clearInput();
 	held = sd.held;
 	applyHeld(hooks);
-	frame = 0;
-	nextCommit = sd.delay;
+	frame = sd.startFrame;
+	nextCommit = sd.startFrame + sd.delay;
 	emuEpoch = sd.epoch;
 	auto h = stateHash(hooks);
 	int slot;
@@ -3038,6 +3288,12 @@ int Core::prepareFrames(EmuHooks &hooks, int wanted)
 			broadcastState(hooks);
 			l.lock();
 		}
+	}
+	else if(role_ == Role::host && synced && !spectatorJoins.empty() && epoch == emuEpoch)
+	{
+		l.unlock();
+		sendJoinSync(hooks);
+		l.lock();
 	}
 	if(!synced)
 	{
@@ -3152,7 +3408,7 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 				auto path = std::format("{}/{}-{}-{}.state", dumpDir, role_ == Role::host ? "host" : "client", emuEpoch, frame);
 				if(auto f = std::fopen(path.c_str(), "wb"))
 				{
-					std::fwrite(hashBuf.data(), 1, hooks.stateSize(), f);
+					std::fwrite(hashBuf.data(), 1, hashLen, f);
 					std::fclose(f);
 				}
 			}

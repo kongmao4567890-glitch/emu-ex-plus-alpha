@@ -190,6 +190,18 @@ struct Node
 		return false;
 	}
 
+	bool sawNotice(std::string_view text)
+	{
+		std::scoped_lock l{evMutex};
+		return std::ranges::any_of(events, [&](auto &e){ return e.type == EventType::notice && e.text.find(text) != std::string::npos; });
+	}
+
+	bool sawErrorText(std::string_view text)
+	{
+		std::scoped_lock l{evMutex};
+		return std::ranges::any_of(events, [&](auto &e){ return e.type == EventType::error && e.text.find(text) != std::string::npos; });
+	}
+
 	~Node() { stop(); }
 };
 
@@ -246,6 +258,7 @@ static void testDirect()
 	uint16_t port = 46000 + getpid() % 1000;
 	Node host{"主机", 1}, a{"小明", 2}, b{"小红", 3};
 	std::string err;
+	host.core.config.playerSeats = 3;
 	host.core.setGame(game);
 	CHECK(host.core.startHost(port, err), "host: %s", err.c_str());
 	host.start();
@@ -840,6 +853,70 @@ static void testFileTransfer()
 	CHECK(a.core.wantsReady(), "same file name doesn't match");
 }
 
+static void testSpectators()
+{
+	std::printf("== spectators\n");
+	uint16_t port = 50700 + getpid() % 200;
+	Node host{"房主", 81}, a{"对手", 82}, w1{"观众甲", 83}, w2{"观众乙", 84};
+	std::string err;
+	host.core.setGame(game); // 2 seats by default
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	for(auto *n : {&host, &a, &w1, &w2})
+		n->start();
+	a.core.setGame(game);
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 5s), "players didn't sync");
+	std::this_thread::sleep_for(2s);
+	auto epochBefore = host.core.emuFrame().first;
+
+	std::printf("-- two join to watch a game going on\n");
+	w1.core.setGame(game);
+	w2.core.setGame(game);
+	CHECK(w1.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(w2.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return w1.core.inSync() && w2.core.inSync(); }, 6s), "spectators didn't sync");
+	CHECK(w1.core.localSlot() == -1 && w2.core.localSlot() == -1, "spectator slots %d %d", w1.core.localSlot(), w2.core.localSlot());
+	CHECK(host.core.emuFrame().first == epochBefore && a.core.emuFrame().first == epochBefore,
+		"players were resynced: epoch %u -> %u", epochBefore, host.core.emuFrame().first);
+	CHECK(w1.core.playerSeats() == 2, "client sees %d seats", w1.core.playerSeats());
+	w1.core.sendChat("加油！");
+	CHECK(waitFor([&]{ return a.sawChat("加油！") && w2.sawChat("加油！") && host.sawChat("加油！"); }, 2s), "spectator chat");
+	sendVoice(w2, 10);
+	CHECK(waitFor([&]{ return a.voiceHeard >= 10; }, 2s), "spectator voice: %d", a.voiceHeard.load());
+	std::this_thread::sleep_for(4s);
+	size_t joinFrames = compareHistories(host, w1) + compareHistories(host, w2);
+	std::printf("   %zu frames compared with the spectators\n", joinFrames);
+	CHECK(joinFrames > 200, "too few frames: %zu", joinFrames);
+
+	std::printf("-- a spectator stalls: the players carry on\n");
+	w1.paused = true;
+	auto f0 = host.core.emuFrame().second;
+	std::this_thread::sleep_for(1500ms);
+	CHECK(host.core.emuFrame().second > f0 + 40, "host waited for a spectator (%u -> %u)", f0, host.core.emuFrame().second);
+	CHECK(host.core.waitingFor(500ms).empty(), "waiting for '%s'", host.core.waitingFor(500ms).c_str());
+	w1.paused = false;
+
+	std::printf("-- seats: a spectator asks for one that's taken, then the host swaps them\n");
+	w2.core.requestSeat(1);
+	CHECK(waitFor([&]{ return w2.sawNotice("2P 已经有人了"); }, 2s), "taken seat not refused");
+	int w2id = w2.core.selfId(), aid = a.core.selfId();
+	CHECK(host.core.setPeerSeat(w2id, 1), "host couldn't move");
+	CHECK(waitFor([&]{ return w2.core.inSync() && w2.core.localSlot() == 1 && a.core.inSync() && a.core.localSlot() == -1; }, 6s),
+		"swap: w2 slot %d a slot %d", w2.core.localSlot(), a.core.localSlot());
+	std::this_thread::sleep_for(3s);
+	compareHistories(host, w2);
+	compareHistories(host, a);
+
+	std::printf("-- the host lets a spectator go\n");
+	host.core.kickPeer(w1.core.selfId());
+	CHECK(waitFor([&]{ return w1.core.phase() == Phase::failed; }, 3s), "kick not applied");
+	CHECK(w1.sawErrorText("你被房主请出了房间"), "kick reason not shown");
+	CHECK(waitFor([&]{ return host.core.peers().size() == 3; }, 3s), "host still lists %zu", host.core.peers().size());
+	(void)aid;
+	std::this_thread::sleep_for(2s);
+	compareHistories(host, w2);
+}
+
 int main(int argc, char **argv)
 {
 	signal(SIGPIPE, SIG_IGN);
@@ -848,6 +925,7 @@ int main(int argc, char **argv)
 	testFallback();
 	testPortMapping();
 	testFileTransfer();
+	testSpectators();
 	testDiscovery();
 	testDirect();
 	testUnstableState();

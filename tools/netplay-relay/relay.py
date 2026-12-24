@@ -23,7 +23,7 @@ import time
 
 MAGIC = "EMUEXRELAY1"
 MAX_ROOMS = 2000
-MAX_JOINERS_PER_ROOM = 7
+MAX_JOINERS_PER_ROOM = 15  # 16 with the host: players and spectators
 LINE_TIMEOUT = 15
 ACCEPT_TIMEOUT = 20
 

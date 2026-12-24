@@ -135,6 +135,10 @@ static constexpr std::string_view helpText =
 	"一方打开菜单时，游戏会为所有人暂停。"
 	"掌机（GBA、GBC、NGP、WonderSwan、Lynx 等）只有一个玩家，联机时大家一起操作同一个游戏，适合轮流玩或观战。\n"
 	"\n"
+	"【观战】房主在「对战人数」里设几个人上场（默认 2 人），坐满后再进来的人自动观战，最多 16 人一起。"
+	"观战的人加入时不会打断正在玩的人，卡了也不会让别人等。观战的人点自己的名字可以「我要上场」，玩家点自己的名字可以「改为观战」；"
+	"房主点任何人的名字可以调整位置或请出房间。观战的人同样可以发文字、语音聊天。\n"
+	"\n"
 	"【文字聊天】在联机页面点「聊天」，或在按键设置里给「联机：聊天」设置一个按键，游戏中按下直接发消息。收到的消息在游戏画面上方显示。\n"
 	"\n"
 	"【语音通话】默认自由说话（检测到声音就发送），也可改成按住说话，在按键设置里给「联机：按住说话」设置按键或屏幕按键。"
@@ -610,6 +614,20 @@ public:
 			}
 		},
 		advancedHeading{"高级", attach},
+		playerSeats
+		{
+			"对战人数", "", attach,
+			[this]
+			{
+				auto &np = app().netplay;
+				int maxSeats = std::clamp(AppMeta::maxPlayers, 2, Netplay::maxSlots);
+				int seats = np.settings.playerSeats % maxSeats + 1;
+				np.settings.playerSeats = seats;
+				if(np.isActive() && np.core().isHost())
+					np.core().setPlayerSeats(seats);
+				refresh();
+			}
+		},
 		inputDelay
 		{
 			"输入延迟", "", attach,
@@ -688,10 +706,70 @@ private:
 	DualTextMenuItem talkMode, voiceVolume, micVolume, duckVolume;
 	BoolMenuItem chatOverlay;
 	TextHeadingMenuItem advancedHeading;
-	DualTextMenuItem inputDelay;
+	DualTextMenuItem playerSeats, inputDelay;
+	std::vector<Netplay::PeerInfo> peerInfo;
 	BoolMenuItem portMapping, autoResync;
 	TextMenuItem help;
 	std::vector<MenuItem*> items;
+
+	void peerMenu(size_t idx, const Input::Event &e)
+	{
+		if(idx >= peerInfo.size())
+			return;
+		auto p = peerInfo[idx];
+		auto &c = app().netplay.core();
+		int seats = c.playerSeats();
+		auto taken = [&](int slot)
+		{
+			return std::ranges::any_of(peerInfo, [&](auto &o){ return o.slot == slot && o.id != p.id; });
+		};
+		auto menu = makeViewWithName<TextTableView>(p.name, seats + 3);
+		if(c.isHost())
+		{
+			for(int s = 0; s < seats; s++)
+			{
+				if(s == p.slot || s == c.localSlot())
+					continue;
+				auto label = taken(s) ? std::format("设为 {}P（与现在的 {}P 交换）", s + 1, s + 1) : std::format("设为 {}P", s + 1);
+				menu->appendItem(label, [this, id = p.id, s](TextMenuItem &, View &v, const Input::Event &)
+					{ app().netplay.core().setPeerSeat(id, s); v.dismiss(); });
+			}
+			if(p.slot >= 0)
+				menu->appendItem("设为观战", [this, id = p.id](TextMenuItem &, View &v, const Input::Event &)
+					{ app().netplay.core().setPeerSeat(id, -1); v.dismiss(); });
+			menu->appendItem("请出房间", [this, id = p.id](TextMenuItem &, View &v, const Input::Event &e)
+			{
+				v.pushAndShowModal(makeView<YesNoAlertView>("确定把他请出房间吗？", YesNoAlertView::Delegates
+				{
+					.onYes = [this, id]{ app().netplay.core().kickPeer(id); refresh(); }
+				}), e);
+			});
+		}
+		else
+		{
+			int options = 0;
+			for(int s = 0; s < seats; s++)
+			{
+				if(s == p.slot || taken(s))
+					continue;
+				options++;
+				menu->appendItem(std::format("我要上场（{}P）", s + 1), [this, s](TextMenuItem &, View &v, const Input::Event &)
+					{ app().netplay.core().requestSeat(s); v.dismiss(); });
+			}
+			if(p.slot >= 0)
+			{
+				options++;
+				menu->appendItem("改为观战", [this](TextMenuItem &, View &v, const Input::Event &)
+					{ app().netplay.core().requestSeat(-1); v.dismiss(); });
+			}
+			if(!options)
+			{
+				app().postMessage(3, false, "位置都满了，请房主调整「对战人数」或让出位置");
+				return;
+			}
+		}
+		pushAndShow(std::move(menu), e);
+	}
 
 	void join(const Netplay::Invitation &inv)
 	{
@@ -754,6 +832,8 @@ private:
 		voiceVolume.set2ndName(std::format("{}%", s.voiceVolume));
 		micVolume.set2ndName(!np.voiceActive() || np.micActive() ? std::format("{}%", s.micVolume) : std::string{"未开启"});
 		duckVolume.set2ndName(s.duckVolume >= 100 ? std::string{"不变"} : s.duckVolume == 0 ? std::string{"静音"} : std::format("降到 {}%", s.duckVolume));
+		playerSeats.set2ndName(std::format("{} 人，其余观战", active && c.isHost() ? c.playerSeats() :
+			std::min<int>(s.playerSeats, std::clamp(AppMeta::maxPlayers, 2, Netplay::maxSlots))));
 		inputDelay.set2ndName(s.inputDelay ? std::format("{} 帧", s.inputDelay) :
 			(np.inSync() ? std::format("自动（{} 帧）", c.inputDelay()) : std::string{"自动"}));
 		// the room: where to join, by kind of network, then who's in it
@@ -850,8 +930,10 @@ private:
 				addrOrder.push_back(idx <= -3 ? static_cast<MenuItem*>(&addrHeadings[-3 - idx]) : &addrItems[item++]);
 		}
 		peerItems.clear();
-		for(auto &p : peers)
+		peerInfo = peers;
+		for(size_t i = 0; i < peers.size(); i++)
 		{
+			auto &p = peers[i];
 			auto who = std::format("{} {}{}{}{}", p.slot >= 0 ? std::format("{}P", p.slot + 1) : std::string{"观战"},
 				p.name, p.isHost ? "（房主）" : "", p.isSelf ? "（我）" : "", p.talking ? " · 说话中" : "");
 			std::string info;
@@ -859,8 +941,10 @@ private:
 				info = std::format("{} ms", p.rttMs);
 			if(!p.ready && !p.isHost)
 				info += info.empty() ? "未同步" : " · 未同步";
-			peerItems.emplace_back(who, info, attachParams(), DualTextMenuItem::SelectDelegate{});
-			peerItems.back().setSelectable(false);
+			// the host manages everyone, the others their own seat
+			bool canAct = c.isHost() ? !p.isSelf : p.isSelf;
+			peerItems.emplace_back(who, info, attachParams(), [this, i](const Input::Event &e){ peerMenu(i, e); });
+			peerItems.back().setSelectable(canAct);
 		}
 		items.clear();
 		items.push_back(&status);
@@ -919,6 +1003,8 @@ private:
 			items.push_back(&duckVolume);
 		}
 		items.push_back(&chatOverlay);
+		if(!active || c.isHost())
+			items.push_back(&playerSeats);
 		items.push_back(&advancedHeading);
 		items.push_back(&inputDelay);
 		items.push_back(&portMapping);
