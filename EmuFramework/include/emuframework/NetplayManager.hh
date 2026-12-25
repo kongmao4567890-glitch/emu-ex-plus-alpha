@@ -117,6 +117,8 @@ public:
 	bool startSearch();
 	void stopSearch();
 	std::string statusText() const;
+	// getting through to the other side (hole punching) while at it, else how it got through
+	std::string linkText() const;
 	std::string nickname() const;
 	// where others can reach this device ("interface address broadcast" lines,
 	// see Netplay::joinAddressList()) and the room's port

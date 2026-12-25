@@ -134,7 +134,10 @@ static constexpr std::string_view helpText =
 	"进不了对方的房间时，是对方的网络不让别人连进去（移动、联通的手机流量常常这样，电信一般可以）。"
 	"这时会自动弹出「请房主连我」的消息（也可以自己点这个按钮），把它发给房主；房主在微信 / QQ 里复制整条消息，回到模拟器就会自动连过来"
 	"（没连的话点「发现好友的请求」或房间里的「连好友」，房主没开房会自动开）。也可以直接换网络能连进来的一方（比如电信）开房间。"
-	"等房主的时候你这边会一直去敲房主的门，房主连过来时两边同时发起，即使双方的网络都不让别人连进来，通常也能连上，不需要任何服务器。\n"
+	"等房主的时候两边会同时用各种方式「打洞」，不需要任何服务器：TCP 从手机的每个地址去连对方（也走手机流量连一遍），每一两秒重来一次；"
+	"同时两边互相发 UDP 包，运营商对 UDP 一般更宽松，双方都收到后，TCP 还没通就整个联机改走 UDP（自动重发丢掉的包，按键发两份）。"
+	"打洞时联机页面最上面会显示进度（TCP 试了几次、UDP 发了几个包、收到对方的 UDP 没有、几秒），连上后显示连接方式"
+	"（直连 / 房主连过来 / TCP 打洞 / UDP 打洞），游戏画面右上角的状态里也有。房主那边打洞 45 秒，打不通会说试了多少次。\n"
 	"双方都用 WiFi：同一个 WiFi 直接就能连；不同的 WiFi 要有 IPv6（路由器设置里可以打开），"
 	"没有 IPv6 时把手机流量也打开（WiFi 不用关），只有联机走流量，用得很少。\n"
 	"地址在重新联网后会变，每次开房请重新发邀请。\n""\n"
@@ -401,6 +404,7 @@ public:
 	NetplayView(ViewAttachParams attach):
 		TableView{"联机对战", attach, items},
 		status{"", attach},
+		linkInfo{"", attach},
 		foundInvite
 		{
 			"", attach,
@@ -824,6 +828,7 @@ private:
 	bool stale{};
 	std::string shownState; // what the rows were last made from
 	TextHeadingMenuItem status;
+	TextMenuItem linkInfo; // hole punching's progress, or how the connection got through
 	TextMenuItem foundInvite, joinFriend, callMe, invite, connectFriend;
 	TextHeadingMenuItem moreHeading;
 	std::optional<Netplay::Invitation> clipInvite;
@@ -964,6 +969,8 @@ private:
 		auto &c = np.core();
 		std::string k = np.statusText();
 		k += '\x1f';
+		k += np.linkText();
+		k += '\x1f';
 		k += np.settings.serialize();
 		if(np.isActive())
 		{
@@ -993,6 +1000,9 @@ private:
 		auto &s = np.settings;
 		bool active = np.isActive();
 		status.compile(np.statusText());
+		auto link = np.linkText();
+		linkInfo.compile(link);
+		linkInfo.setSelectable(false);
 		nickname.set2ndName(np.nickname());
 		relayAddr.set2ndName(s.relayAddr.empty() ? std::string{"未设置"} : s.relayAddr);
 		port.set2ndName(std::to_string(s.port));
@@ -1121,6 +1131,8 @@ private:
 		}
 		items.clear();
 		items.push_back(&status);
+		if(!link.empty())
+			items.push_back(&linkInfo);
 		if(!active)
 		{
 			if(clipInvite)

@@ -44,6 +44,8 @@
 #include <thread>
 #include <vector>
 #include "PortMap.hh"
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 struct sockaddr_storage;
 
@@ -171,6 +173,8 @@ public:
 		// voice, and keys sent again in every packet, over UDP next to TCP (which keeps
 		// carrying everything, and alone when UDP doesn't get through)
 		bool useUdp{true};
+		// tests: off to see the UDP hole punching (the session over UDP) alone
+		bool tcpPunch{true};
 	};
 
 	using WakeDelegate = std::function<void()>;
@@ -202,9 +206,29 @@ public:
 	// started from the same port meanwhile, so when the host connects out at the same
 	// time both phone networks see their own side starting it and let it through, even
 	// when neither lets anything in ("hole punching")
-	bool startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock = {});
+	// Every way at once, until one gets through: TCP from the listening port (the room's
+	// at the host) to every address of the other side, from each of this side's addresses
+	// (a phone's network only lets in what answers what went out from that very address)
+	// and through config.altNetwork, connected again every second or two; and UDP sent
+	// back and forth between the same ports, which phone networks let through more often
+	// than TCP: once both sides hear each other, the session goes over it (a UdpStream)
+	// unless TCP got through within 2s.
+	// localAddrs: this side's addresses to punch from (empty: the system chooses)
+	bool startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock = {},
+		const std::vector<std::string> &localAddrs = {});
 	bool waitingForHost() const;
-	bool connectToJoiner(const std::vector<std::string> &addrs, std::string &err);
+	bool connectToJoiner(const std::vector<std::string> &addrs, std::string &err, const std::vector<std::string> &localAddrs = {});
+	struct PunchStatus
+	{
+		bool active{};   // trying to get through to the other side
+		int tcpTries{};  // TCP connections started
+		int udpSent{};   // UDP punches sent
+		bool udpHeard{}; // the other side's UDP got through
+		int secs{};
+	};
+	PunchStatus punchStatus() const;
+	// how the connection to the host (a client), or the last one in (the host), got through
+	std::string connectedVia() const;
 	void stop();
 	// LAN room search, the extra broadcast addresses are the interfaces' own
 	bool startDiscovery(std::vector<std::string> broadcastAddrs);
@@ -368,6 +392,32 @@ private:
 	Clock::time_point listenStart{};
 	std::vector<sockaddr_storage> knockTargets;   // client: the host's addresses, knocked on meanwhile
 	std::vector<Clock::time_point> knockNext;
+	std::vector<sockaddr_storage> knockLocals;    // client: the address each knock goes from (family 0: any)
+	std::vector<uint8_t> knockAlt;                // client: that knock goes through config.altNetwork
+	// where a datagram came in, to answer from there
+	struct PathLocal
+	{
+		bool has{};
+		int ifindex{};
+		in6_addr a6{};
+		in_addr a4{};
+	};
+	// hole punching: UDP to every address of the other side, from each of this side's
+	int punchFd{-1};                              // client waiting for the host: UDP on the listening port
+	bool punchV6{};
+	std::vector<sockaddr_storage> punchTargets, punchLocals;
+	Clock::time_point punchStart{}, punchUntil{}, lastPunch{}, punchHeardAt{};
+	sockaddr_storage punchPeer{};                 // where the other side's punch came from
+	socklen_t punchPeerLen{};
+	PathLocal punchLocal{};
+	bool punchHeard{};
+	int punchTcpTries{}, punchUdpSent{};
+	// host: connecting out to a joiner from each of this side's addresses, again and again
+	std::vector<sockaddr_storage> revTargets, revLocals;
+	std::vector<uint8_t> revAlt;
+	std::vector<Clock::time_point> revNext;
+	int revRefused{};                             // host: the joiner's address answered nobody's there
+	std::string via_;                             // client: how the connection got through
 	uint16_t hostUdpPort_{};                      // client: the host's room port, for UDP
 	uint32_t udpToken_{};                         // client: given by the host
 	Clock::time_point udpHeard_{}, lastUdpPing{}; // client: last heard from the host
@@ -455,7 +505,7 @@ private:
 	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err, bool reverse = false);
 	bool tryNextAddress(Conn &);
 	void sendHello(Conn &);
-	int openSocketTo(const sockaddr_storage &, bool alt, uint16_t localPort = 0);
+	int openSocketTo(const sockaddr_storage &, bool alt, uint16_t localPort = 0, const sockaddr_storage *localAddr = {});
 	void prefillUdp(Conn &);
 	void knockHost(Clock::time_point now);
 	bool hasAltNetwork() const;
@@ -473,7 +523,18 @@ private:
 	void updateDelay(Clock::time_point now);
 	void openHostUdp(uint16_t port);
 	void openClientUdp(Conn &host);
-	void handleUdp();
+	void handleUdp(int fd);
+	int openPunchUdp(uint16_t port, bool &v6);
+	void sendFrom(int fd, sockaddr_storage dst, const PathLocal &, std::span<const uint8_t> data);
+	void sendPunch(int fd, const sockaddr_storage &dst, const PathLocal &, bool heard);
+	void handlePunchPacket(int fd, const sockaddr_storage &src, const PathLocal &, std::span<const uint8_t> pkt);
+	void punch(Clock::time_point now);
+	void reverseKnock(Clock::time_point now);
+	void stopPunching();
+	void openStream(Clock::time_point now);
+	void sendStreamCtl(Conn &, uint8_t ctl);
+	void pumpStream(Conn &, Clock::time_point now);
+	void parseIn(Conn &);
 	bool udpUp(const Conn &) const;
 	void sendUdp(const Conn &, uint8_t kind, int from, std::span<const uint8_t> body);
 	void broadcastVoice(int fromId, std::span<const uint8_t> data, int exceptId);

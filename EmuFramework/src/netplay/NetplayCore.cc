@@ -26,6 +26,7 @@
 #include <string_view>
 #include <utility>
 #include <zlib.h>
+#include "UdpStream.hh"
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netdb.h>
@@ -83,7 +84,13 @@ enum UdpKind : uint8_t
 	uPong,     // the ping's time back
 	uVoice,    // a voice packet
 	uInputs,   // epoch u32, slot, first frame u32, count, then each frame's keys
+	// hole punching, between the room's port at the host and the listening one at a
+	// joiner waiting for it, with no token (not in the room yet)
+	uPunch = 0x70, // magic u32, from (0 host, 1 joiner), heard u8: opens the way through both networks
+	uStream,       // id u32, then a UdpStream packet or a control byte: the session over UDP
 };
+constexpr uint32_t punchMagic = 0x4E504558;
+enum StreamCtl : uint8_t { ctlSyn = 0x10, ctlSynAck, ctlRst };
 constexpr auto udpFresh = 3s;        // heard from within this: the UDP way works
 constexpr auto udpPingInterval = 500ms;
 constexpr size_t udpResend = 8;      // frames of keys in every packet (a lost one is in the next)
@@ -840,6 +847,17 @@ struct Core::Conn
 	bool closing{};
 	bool dead{};
 	std::string deadReason;
+	// the session over hole punched UDP (no socket of its own: fd -1)
+	std::unique_ptr<UdpStream> stream;
+	uint32_t streamId{};
+	int streamFd{-1};
+	sockaddr_storage streamPeer{};
+	PathLocal streamLocal{};
+	Clock::time_point lastSyn{};
+	bool rstReceived{};
+	bool revKnock{};   // host: one of the connections out to a joiner (quietly retried)
+	size_t revIdx{};
+	std::string via;   // how it got through
 };
 
 Core::Core() = default;
@@ -1084,6 +1102,8 @@ void Core::stop()
 	std::scoped_lock l{m};
 	for(auto &[h, c] : conns)
 	{
+		if(c->stream && !c->connecting && !c->dead)
+			sendStreamCtl(*c, ctlRst); // over UDP nothing else says it's gone
 		if(c->fd >= 0)
 			::close(c->fd);
 	}
@@ -1091,7 +1111,7 @@ void Core::stop()
 	for(int fd : listenFds)
 		::close(fd);
 	listenFds.clear();
-	for(int *fd : {&discoveryFd, &scanFd, &udpFd, &wakePipe[0], &wakePipe[1]})
+	for(int *fd : {&discoveryFd, &scanFd, &udpFd, &punchFd, &wakePipe[0], &wakePipe[1]})
 	{
 		if(*fd >= 0)
 			::close(*fd);
@@ -1128,6 +1148,18 @@ void Core::stop()
 	listening_ = false;
 	knockTargets.clear();
 	knockNext.clear();
+	knockLocals.clear();
+	knockAlt.clear();
+	punchTargets.clear();
+	punchLocals.clear();
+	punchStart = punchUntil = lastPunch = punchHeardAt = {};
+	punchHeard = false;
+	punchTcpTries = punchUdpSent = 0;
+	revTargets.clear();
+	revLocals.clear();
+	revAlt.clear();
+	revNext.clear();
+	via_.clear();
 	sentInputs.clear();
 }
 
@@ -1643,7 +1675,7 @@ void Core::pingUdp(Clock::time_point now)
 	}
 }
 
-void Core::handleUdp()
+void Core::handleUdp(int fd)
 {
 	uint8_t buf[2048];
 	while(true)
@@ -1658,7 +1690,7 @@ void Core::handleUdp()
 		msg.msg_iovlen = 1;
 		msg.msg_control = ctl;
 		msg.msg_controllen = sizeof(ctl);
-		auto n = ::recvmsg(udpFd, &msg, MSG_DONTWAIT);
+		auto n = ::recvmsg(fd, &msg, MSG_DONTWAIT);
 		if(n <= 0)
 			return;
 		socklen_t srcLen = msg.msg_namelen;
@@ -1684,6 +1716,11 @@ void Core::handleUdp()
 				ifindex = pi.ifindex;
 				hasLocal = true;
 			}
+		}
+		if(buf[0] == uPunch || buf[0] == uStream)
+		{
+			handlePunchPacket(fd, src, {hasLocal, ifindex, local6, local4}, {buf, size_t(n)});
+			continue;
 		}
 		Reader r{{buf, size_t(n)}};
 		int kind = r.u8();
@@ -2064,24 +2101,26 @@ bool Core::hasAltNetwork() const
 }
 
 // a non-blocking connect started, the default way or through config.altNetwork; -1 if it can't
-int Core::openSocketTo(const sockaddr_storage &a, bool alt, uint16_t localPort)
+int Core::openSocketTo(const sockaddr_storage &a, bool alt, uint16_t localPort, const sockaddr_storage *localAddr)
 {
 	int fd = socket(a.ss_family, SOCK_STREAM, 0);
 	if(fd < 0)
 		return -1;
 	setNonBlocking(fd);
 	setTcpOptions(fd);
-	if(localPort)
+	if(localPort || localAddr)
 	{
-		// from the room's own port: the other side's knocking is to it
+		// from the room's own port: the other side's knocking is to it (and from one
+		// address of this side's: what the other side's network lets back in)
 		reusePort(fd);
 		sockaddr_storage local{};
+		if(localAddr && localAddr->ss_family == a.ss_family)
+			local = *localAddr;
 		socklen_t len;
 		if(a.ss_family == AF_INET6)
 		{
 			auto &l6 = (sockaddr_in6&)local;
 			l6.sin6_family = AF_INET6;
-			l6.sin6_addr = in6addr_any;
 			l6.sin6_port = htons(localPort);
 			len = sizeof(sockaddr_in6);
 		}
@@ -2089,11 +2128,14 @@ int Core::openSocketTo(const sockaddr_storage &a, bool alt, uint16_t localPort)
 		{
 			auto &l4 = (sockaddr_in&)local;
 			l4.sin_family = AF_INET;
-			l4.sin_addr.s_addr = htonl(INADDR_ANY);
 			l4.sin_port = htons(localPort);
 			len = sizeof(sockaddr_in);
 		}
-		bind(fd, (sockaddr*)&local, len); // if not, from any port
+		if(bind(fd, (sockaddr*)&local, len) != 0 && localAddr)
+		{
+			::close(fd); // that address is gone
+			return -1;
+		}
 	}
 	auto &bind = alt ? config.altNetwork.bind : config.bindDefault;
 	if((bind && !bind(fd)) || (::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS))
@@ -2171,6 +2213,8 @@ void Core::acceptClient(int listenFd)
 		setNonBlocking(fd);
 		setTcpOptions(fd);
 		auto c = addConn(fd, kPeer);
+		if(role_ == Role::host)
+			c->via = "直连";
 		if(role_ == Role::client)
 		{
 			// the host connecting to this side: it's the one connection, say hello like
@@ -2180,6 +2224,7 @@ void Core::acceptClient(int listenFd)
 				closeConn(*c, "");
 				continue;
 			}
+			c->via = via_ = "房主连过来";
 			sendHello(*c);
 			knockTargets.clear();
 			for(auto &[oh, o] : conns)
@@ -2202,7 +2247,58 @@ void Core::sendHello(Conn &c)
 	queueSend(c, mHello, w.b);
 }
 
-bool Core::startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock)
+// this side's addresses to punch from: the internet IPv6 ones (a phone has several, and
+// its network only lets back in what answers what went out from that very address)
+static std::vector<sockaddr_storage> punchSources(const std::vector<std::string> &addrs)
+{
+	std::vector<sockaddr_storage> out;
+	for(auto a : addrs)
+	{
+		if(a.starts_with('['))
+			a = a.substr(1, a.find(']') - 1);
+		if(auto pct = a.find('%'); pct != std::string::npos)
+			a.resize(pct);
+		sockaddr_in6 s6{};
+		s6.sin6_family = AF_INET6;
+		if(inet_pton(AF_INET6, a.c_str(), &s6.sin6_addr) != 1 || (s6.sin6_addr.s6_addr[0] & 0xE0) != 0x20)
+			continue;
+		sockaddr_storage ss{};
+		std::memcpy(&ss, &s6, sizeof(s6));
+		if(std::ranges::none_of(out, [&](auto &o){ return std::memcmp(&o, &ss, sizeof(ss)) == 0; }))
+			out.push_back(ss);
+	}
+	return out;
+}
+
+// every way to try: each address of the other side from any address of this side's, from
+// each of this side's of the same family, and through config.altNetwork
+static void punchPairs(const std::vector<sockaddr_storage> &targets, const std::vector<sockaddr_storage> &locals, bool alt,
+	std::vector<sockaddr_storage> &outTargets, std::vector<sockaddr_storage> &outLocals, std::vector<uint8_t> &outAlt)
+{
+	outTargets.clear();
+	outLocals.clear();
+	outAlt.clear();
+	auto add = [&](const sockaddr_storage &t, const sockaddr_storage &l, bool viaAlt)
+	{
+		outTargets.push_back(t);
+		outLocals.push_back(l);
+		outAlt.push_back(viaAlt);
+	};
+	for(auto &t : targets)
+	{
+		add(t, {}, false);
+		for(auto &l : locals)
+		{
+			if(l.ss_family == t.ss_family)
+				add(t, l, false);
+		}
+		if(alt)
+			add(t, {}, true);
+	}
+}
+
+bool Core::startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock,
+	const std::vector<std::string> &localAddrs)
 {
 	reachedHost_ = false;
 	std::vector<sockaddr_storage> targets;
@@ -2252,14 +2348,26 @@ bool Core::startClientListen(uint16_t port, std::string &err, const std::vector<
 		}
 	}
 	setNonBlocking(fd);
+	bool v6{};
+	int udp = openPunchUdp(port, v6);
 	{
 		std::scoped_lock l{m};
 		listenFds.push_back(fd);
 		listening_ = true;
 		listenStart = Clock::now();
 		port_ = port;
-		knockNext.assign(targets.size(), Clock::now());
-		knockTargets = std::move(targets);
+		auto locals = punchSources(localAddrs);
+		punchPairs(targets, locals, hasAltNetwork(), knockTargets, knockLocals, knockAlt);
+		knockNext.assign(knockTargets.size(), Clock::now());
+		punchFd = udp;
+		punchV6 = v6;
+		punchTargets = std::move(targets);
+		punchLocals = std::move(locals);
+		punchStart = Clock::now();
+		punchUntil = punchStart + 10min;
+		lastPunch = {};
+		punchHeard = false;
+		punchTcpTries = punchUdpSent = 0;
 	}
 	running = true;
 	netThread = std::thread{[this]{ netLoop(); }};
@@ -2272,7 +2380,7 @@ bool Core::waitingForHost() const
 	return listening_ && !hostConn();
 }
 
-bool Core::connectToJoiner(const std::vector<std::string> &addrs, std::string &err)
+bool Core::connectToJoiner(const std::vector<std::string> &addrs, std::string &err, const std::vector<std::string> &localAddrs)
 {
 	std::vector<sockaddr_storage> list;
 	std::string name;
@@ -2312,8 +2420,19 @@ bool Core::connectToJoiner(const std::vector<std::string> &addrs, std::string &e
 				return true;
 			}
 		}
-		if(!connectToAddrs(std::move(list), kPeer, name, err, true))
-			return false;
+		// every way at once, again and again for a while: see reverseKnock() and punch()
+		auto locals = punchSources(localAddrs);
+		punchPairs(list, locals, hasAltNetwork(), revTargets, revLocals, revAlt);
+		auto now = Clock::now();
+		revNext.assign(revTargets.size(), now);
+		punchTargets = std::move(list);
+		punchLocals = std::move(locals);
+		punchStart = now;
+		punchUntil = now + 45s;
+		lastPunch = {};
+		punchHeard = false;
+		punchTcpTries = punchUdpSent = 0;
+		revRefused = 0;
 	}
 	wake();
 	return true;
@@ -2358,13 +2477,17 @@ void Core::knockHost(Clock::time_point now)
 	}
 	for(size_t i = 0; i < knockTargets.size(); i++)
 	{
-		if(now < knockNext[i] || std::ranges::any_of(conns, [&](auto &e){ return e.second->knock && e.second->knockIdx == i && !e.second->dead; }))
+		if(now < knockNext[i] || std::ranges::any_of(conns, [&](auto &e){ return e.second->knock && !e.second->stream && e.second->knockIdx == i && !e.second->dead; }))
 			continue;
 		knockNext[i] = now + 1s;
-		int fd = openSocketTo(knockTargets[i], false, port_);
+		if(!config.tcpPunch)
+			continue;
+		int fd = openSocketTo(knockTargets[i], knockAlt[i], port_, knockLocals[i].ss_family ? &knockLocals[i] : nullptr);
 		if(fd < 0)
 			continue;
+		punchTcpTries++;
 		auto c = addConn(fd, kPeer);
+		c->altPass = knockAlt[i];
 		c->knock = true;
 		c->knockIdx = i;
 		c->connecting = true;
@@ -2375,8 +2498,434 @@ void Core::knockHost(Clock::time_point now)
 	}
 }
 
+// UDP on the listening port of a joiner waiting for the host, both IPv6 and IPv4 when it
+// can, noting where datagrams came in (to answer from that address)
+int Core::openPunchUdp(uint16_t port, bool &v6)
+{
+	int one = 1, zero = 0;
+	int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+	if(fd >= 0)
+	{
+		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+		setsockopt(fd, IPPROTO_IPV6, IPV6_RECVPKTINFO, &one, sizeof(one));
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)); // the UDP next to TCP binds here later
+		sockaddr_in6 a{};
+		a.sin6_family = AF_INET6;
+		a.sin6_port = htons(port);
+		if(bind(fd, (sockaddr*)&a, sizeof(a)) == 0)
+		{
+			setNonBlocking(fd);
+			v6 = true;
+			return fd;
+		}
+		::close(fd);
+	}
+	fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if(fd < 0)
+		return -1;
+	setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &one, sizeof(one));
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_port = htons(port);
+	if(bind(fd, (sockaddr*)&a, sizeof(a)) != 0)
+	{
+		::close(fd);
+		return -1;
+	}
+	setNonBlocking(fd);
+	v6 = false;
+	return fd;
+}
+
+// a datagram from one of this side's addresses (or the system's choice), on an IPv6 socket
+// IPv4 goes as a mapped address
+void Core::sendFrom(int fd, sockaddr_storage dst, const PathLocal &local, std::span<const uint8_t> data)
+{
+	bool v6 = fd == udpFd ? udpV6 : punchV6;
+	if(v6 && dst.ss_family == AF_INET)
+	{
+		auto v4 = (sockaddr_in&)dst;
+		sockaddr_in6 m6{};
+		m6.sin6_family = AF_INET6;
+		m6.sin6_port = v4.sin_port;
+		m6.sin6_addr.s6_addr[10] = m6.sin6_addr.s6_addr[11] = 0xFF;
+		std::memcpy(&m6.sin6_addr.s6_addr[12], &v4.sin_addr, 4);
+		dst = {};
+		std::memcpy(&dst, &m6, sizeof(m6));
+	}
+	else if(!v6 && dst.ss_family == AF_INET6)
+	{
+		return; // an IPv4 only socket
+	}
+	iovec iov{(void*)data.data(), data.size()};
+	msghdr msg{};
+	msg.msg_name = &dst;
+	msg.msg_namelen = dst.ss_family == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+	alignas(cmsghdr) uint8_t ctl[CMSG_SPACE(sizeof(Pktinfo6))]{};
+	if(local.has)
+	{
+		msg.msg_control = ctl;
+		auto cm = (cmsghdr*)ctl;
+		if(v6)
+		{
+			msg.msg_controllen = CMSG_SPACE(sizeof(Pktinfo6));
+			cm->cmsg_level = IPPROTO_IPV6;
+			cm->cmsg_type = IPV6_PKTINFO;
+			cm->cmsg_len = CMSG_LEN(sizeof(Pktinfo6));
+			Pktinfo6 pi{local.a6, unsigned(local.ifindex)};
+			std::memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+		}
+		else
+		{
+			msg.msg_controllen = CMSG_SPACE(sizeof(Pktinfo4));
+			cm->cmsg_level = IPPROTO_IP;
+			cm->cmsg_type = IP_PKTINFO;
+			cm->cmsg_len = CMSG_LEN(sizeof(Pktinfo4));
+			Pktinfo4 pi{local.ifindex, local.a4, {}};
+			std::memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+		}
+	}
+	if(::sendmsg(fd, &msg, MSG_DONTWAIT) < 0 && local.has && msg.msg_control)
+	{
+		msg.msg_control = nullptr; // that address is gone: the system's choice
+		msg.msg_controllen = 0;
+		::sendmsg(fd, &msg, MSG_DONTWAIT);
+	}
+}
+
+void Core::sendPunch(int fd, const sockaddr_storage &dst, const PathLocal &local, bool heard)
+{
+	Writer w;
+	w.u8(uPunch);
+	w.u32(punchMagic);
+	w.u8(role_ == Role::host ? 0 : 1);
+	w.u8(heard);
+	sendFrom(fd, dst, local, w.b);
+	punchUdpSent++;
+}
+
+static bool punchingNow(Role role, bool listening, bool haveHost, bool revActive)
+{
+	return role == Role::client ? listening && !haveHost : revActive;
+}
+
+// UDP back and forth with the other side: each side's going out opens its own network for
+// the other's coming in (the same addresses and ports both ways)
+void Core::punch(Clock::time_point now)
+{
+	int fd = role_ == Role::client ? punchFd : udpFd;
+	bool active = punchingNow(role_, listening_, hostConn(), !revTargets.empty() || (role_ == Role::host && now < punchUntil));
+	if(role_ == Role::client && !active && punchFd >= 0 && hostConn() && !hostConn()->stream)
+	{
+		// in over TCP: the UDP next to it has its own socket
+		::close(punchFd);
+		punchFd = -1;
+	}
+	if(!active || fd < 0 || punchTargets.empty() || now >= punchUntil)
+		return;
+	auto elapsed = now - punchStart;
+	auto interval = elapsed < 15s ? 200ms : elapsed < 60s ? 500ms : 1500ms;
+	if(now - lastPunch < interval)
+		return;
+	lastPunch = now;
+	for(auto &t : punchTargets)
+	{
+		sendPunch(fd, t, {}, punchHeard);
+		for(auto &l : punchLocals)
+		{
+			if(l.ss_family != AF_INET6 || t.ss_family != AF_INET6)
+				continue;
+			PathLocal from{.has = true};
+			from.a6 = ((const sockaddr_in6&)l).sin6_addr;
+			sendPunch(fd, t, from, punchHeard);
+		}
+	}
+	// the way the other side's punch came in, answered from where it arrived
+	if(punchHeard && punchPeerLen)
+		sendPunch(fd, punchPeer, punchLocal, true);
+}
+
+void Core::handlePunchPacket(int fd, const sockaddr_storage &src, const PathLocal &local, std::span<const uint8_t> pkt)
+{
+	auto now = Clock::now();
+	Reader r{pkt};
+	auto kind = r.u8();
+	if(kind == uPunch)
+	{
+		auto magic = r.u32();
+		int from = r.u8();
+		int heard = r.u8();
+		if(!r.ok || magic != punchMagic || (role_ == Role::host) != (from == 1))
+			return;
+		bool wanted = role_ == Role::client ? listening_ : now < punchUntil;
+		if(!wanted)
+			return;
+		if(!punchHeard)
+		{
+			punchHeardAt = now;
+			post(EventType::status);
+		}
+		punchHeard = true;
+		punchPeer = src;
+		punchPeerLen = src.ss_family == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
+		punchLocal = local;
+		if(!heard)
+			sendPunch(fd, src, local, true); // at once: it's this side's network opening for them
+		return;
+	}
+	auto id = r.u32();
+	auto rest = r.rest();
+	if(!r.ok || !id || rest.empty())
+		return;
+	Conn *c{};
+	for(auto &[h, o] : conns)
+	{
+		if(o->stream && o->streamId == id && !o->dead)
+			c = o.get();
+	}
+	uint8_t t = rest[0];
+	if(t == ctlSyn)
+	{
+		// a joiner whose UDP got through: its session over it (it says hello like over TCP)
+		if(role_ != Role::host || phase_ != Phase::open)
+			return;
+		if(!c)
+		{
+			c = addConn(-1, kPeer);
+			c->stream = std::make_unique<UdpStream>();
+			c->streamId = id;
+			c->via = "UDP 打洞";
+			post(EventType::notice, "好友的 UDP 打洞成功，等他进来…");
+		}
+		c->streamFd = fd;
+		c->streamPeer = src;
+		c->streamLocal = local;
+		c->lastRecv = now;
+		sendStreamCtl(*c, ctlSynAck);
+		return;
+	}
+	if(!c)
+		return;
+	if(t == ctlSynAck)
+	{
+		if(role_ != Role::client || !c->connecting)
+			return;
+		if(auto h = hostConn(); h && h != c)
+		{
+			closeConn(*c, ""); // in over TCP meanwhile
+			return;
+		}
+		c->connecting = false;
+		c->knock = false;
+		c->lastRecv = now;
+		c->via = via_ = "UDP 打洞";
+		knockTargets.clear();
+		for(auto &[oh, o] : conns)
+		{
+			if(o.get() != c && o->knock)
+				closeConn(*o, "");
+		}
+		post(EventType::notice, "打洞成功（UDP），连上房主了");
+		sendHello(*c);
+		handleWritable(*c);
+		return;
+	}
+	if(t == ctlRst)
+	{
+		c->rstReceived = true;
+		closeConn(*c, role_ == Role::client && !c->connecting ? "主机已关闭房间或断开了连接" : "");
+		return;
+	}
+	if(t != UdpStream::tData && t != UdpStream::tAck)
+		return;
+	// a phone moving between networks: follow it
+	c->streamFd = fd;
+	c->streamPeer = src;
+	c->streamLocal = local;
+	std::vector<uint8_t> got;
+	c->stream->receive(rest, now, got);
+	c->lastRecv = now;
+	if(!got.empty() && !c->connecting)
+	{
+		c->in.insert(c->in.end(), got.begin(), got.end());
+		parseIn(*c);
+	}
+	if(!c->dead)
+		handleWritable(*c); // the answers, and the ack
+}
+
+// a joiner hearing the host's UDP: unless TCP got through meanwhile, the session goes over it
+void Core::openStream(Clock::time_point now)
+{
+	if(role_ != Role::client || !listening_ || punchFd < 0 || !punchHeard || hostConn())
+		return;
+	if(config.tcpPunch && now - punchHeardAt < 2s)
+		return; // TCP's a moment more to get through
+	Conn *c{};
+	for(auto &[h, o] : conns)
+	{
+		if(o->stream && o->connecting && !o->dead)
+			c = o.get();
+	}
+	if(!c)
+	{
+		static std::mt19937 rng{std::random_device{}()};
+		c = addConn(-1, kPeer);
+		c->stream = std::make_unique<UdpStream>();
+		c->streamId = rng() | 1;
+		c->connecting = true;
+		c->knock = true; // quietly tried again
+		c->attemptStart = now;
+	}
+	if(now - c->lastSyn < 250ms)
+		return;
+	c->lastSyn = now;
+	c->streamFd = punchFd;
+	c->streamPeer = punchPeer;
+	c->streamLocal = punchLocal;
+	sendStreamCtl(*c, ctlSyn);
+}
+
+void Core::sendStreamCtl(Conn &c, uint8_t ctl)
+{
+	if(c.streamFd < 0)
+		return;
+	Writer w;
+	w.u8(uStream);
+	w.u32(c.streamId);
+	w.u8(ctl);
+	sendFrom(c.streamFd, c.streamPeer, c.streamLocal, w.b);
+}
+
+void Core::pumpStream(Conn &c, Clock::time_point now)
+{
+	if(!c.stream || c.connecting || c.dead || c.streamFd < 0)
+		return;
+	c.stream->pump(now, [&](std::span<const uint8_t> p)
+	{
+		uint8_t buf[UdpStream::headerSize + UdpStream::mss + 8];
+		buf[0] = uStream;
+		buf[1] = c.streamId;
+		buf[2] = c.streamId >> 8;
+		buf[3] = c.streamId >> 16;
+		buf[4] = c.streamId >> 24;
+		std::memcpy(buf + 5, p.data(), p.size());
+		sendFrom(c.streamFd, c.streamPeer, c.streamLocal, {buf, p.size() + 5});
+	});
+	if(c.stream->failed(now))
+		closeConn(c, "网络连接中断");
+	else if(c.closing && !c.stream->unacked())
+		closeConn(c, c.deadReason.empty() ? "连接已关闭" : c.deadReason);
+}
+
+// host: connecting out to a joiner that couldn't get in, every way, again every 2s
+void Core::reverseKnock(Clock::time_point now)
+{
+	if(role_ != Role::host || (revTargets.empty() && punchTargets.empty()))
+		return;
+	// the joiner got in (any way, its own knocking too): done
+	if(std::ranges::any_of(conns, [&](auto &e){ auto &c = *e.second; return !c.dead && c.hello && c.created >= punchStart; }))
+	{
+		stopPunching();
+		return;
+	}
+	if(now >= punchUntil)
+	{
+		bool inProgress = std::ranges::any_of(conns, [&](auto &e){ auto &c = *e.second; return !c.dead && c.created >= punchStart &&
+			c.kind == kPeer && !c.connecting; });
+		if(!inProgress)
+			post(EventType::notice, std::format("连不上好友：试了 {} 次 TCP、发了 {} 个 UDP 包{}，都没打通", punchTcpTries, punchUdpSent,
+				punchHeard ? "（收到过对方的 UDP）" : "（没收到过对方的任何数据）"));
+		stopPunching();
+		return;
+	}
+	// its address answers there's nothing on the port, again and again: it isn't waiting
+	if(revRefused >= 3 * int(std::max<size_t>(revTargets.size(), 1)) && !punchHeard)
+	{
+		post(EventType::notice, "连不上好友：对方没有在等（他要先点「请房主连我」）");
+		stopPunching();
+		return;
+	}
+	if(!config.tcpPunch)
+		return;
+	for(size_t i = 0; i < revTargets.size(); i++)
+	{
+		if(now < revNext[i] || std::ranges::any_of(conns, [&](auto &e){ return e.second->revKnock && e.second->revIdx == i && !e.second->dead; }))
+			continue;
+		revNext[i] = now + 2s;
+		int fd = openSocketTo(revTargets[i], revAlt[i], port_, revLocals[i].ss_family ? &revLocals[i] : nullptr);
+		if(fd < 0)
+			continue;
+		punchTcpTries++;
+		auto c = addConn(fd, kPeer);
+		c->reverse = true;
+		c->revKnock = true;
+		c->revIdx = i;
+		c->altPass = revAlt[i];
+		c->connecting = true;
+		c->addrs = {revTargets[i]};
+		c->addrIdx = 0;
+		c->localPort = port_;
+		c->attemptStart = now;
+	}
+}
+
+void Core::stopPunching()
+{
+	revTargets.clear();
+	revLocals.clear();
+	revAlt.clear();
+	revNext.clear();
+	punchTargets.clear();
+	punchUntil = {};
+	for(auto &[h, c] : conns)
+	{
+		if(c->revKnock && c->connecting)
+			closeConn(*c, "");
+	}
+}
+
+Core::PunchStatus Core::punchStatus() const
+{
+	std::scoped_lock l{m};
+	auto now = Clock::now();
+	PunchStatus st;
+	st.active = role_ == Role::client ? listening_ && !hostConn() : !punchTargets.empty() && now < punchUntil;
+	st.tcpTries = punchTcpTries;
+	st.udpSent = punchUdpSent;
+	st.udpHeard = punchHeard;
+	st.secs = punchStart == Clock::time_point{} ? 0 : int(std::chrono::duration_cast<std::chrono::seconds>(now - punchStart).count());
+	return st;
+}
+
+std::string Core::connectedVia() const
+{
+	std::scoped_lock l{m};
+	if(role_ == Role::client)
+		return via_;
+	const Conn *last{};
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && c->hello && !c->dead && (!last || c->created > last->created))
+			last = c.get();
+	}
+	return last ? last->via : std::string{};
+}
+
 void Core::handleWritable(Conn &c)
 {
+	if(c.stream)
+	{
+		if(c.outPos < c.out.size())
+			c.stream->write({c.out.data() + c.outPos, c.out.size() - c.outPos});
+		c.out.clear();
+		c.outPos = 0;
+		pumpStream(c, Clock::now());
+		return;
+	}
 	while(c.outPos < c.out.size())
 	{
 		auto r = ::send(c.fd, c.out.data() + c.outPos, c.out.size() - c.outPos, MSG_NOSIGNAL);
@@ -2420,6 +2969,14 @@ void Core::handleReadable(Conn &c)
 		if(c.in.size() > maxMessageSize + 16)
 			break;
 	}
+	parseIn(c);
+	if(closedReason)
+		closeConn(c, closedReason);
+}
+
+// the messages that have arrived whole
+void Core::parseIn(Conn &c)
+{
 	size_t pos = 0;
 	while(!c.dead && pos < c.in.size())
 	{
@@ -2457,8 +3014,6 @@ void Core::handleReadable(Conn &c)
 	}
 	if(pos)
 		c.in.erase(c.in.begin(), c.in.begin() + std::min(pos, c.in.size()));
-	if(closedReason)
-		closeConn(c, closedReason);
 }
 
 bool Core::handleRelayLine(Conn &c, const std::string &line)
@@ -3538,6 +4093,9 @@ void Core::periodic(Clock::time_point now)
 	pingUdp(now);
 	updateDelay(now);
 	knockHost(now);
+	reverseKnock(now);
+	punch(now);
+	openStream(now);
 	if(role_ == Role::client && listening_ && !hostConn() && phase_ == Phase::connecting && now - listenStart > 10min)
 	{
 		phase_ = Phase::failed;
@@ -3563,7 +4121,12 @@ void Core::periodic(Clock::time_point now)
 			continue;
 		// an address that doesn't answer gets a short wait when there are others to try
 		bool moreToTry = c->addrIdx + 1 < c->addrs.size() || (!c->altPass && hasAltNetwork());
-		if(c->knock)
+		if(c->revKnock && c->connecting)
+		{
+			if(now - c->attemptStart > 9s)
+				closeConn(*c, "");
+		}
+		else if(c->knock)
 		{
 			if(c->connecting && now - c->attemptStart > 9s)
 				closeConn(*c, "");
@@ -3598,6 +4161,8 @@ void Core::onConnClosed(Conn &c, const std::string &reason)
 			phase_ = Phase::failed;
 			return;
 		}
+		if(c.kind == kPeer && c.revKnock && !c.hello)
+			return; // one way of many, tried again (reverseKnock() says when they've all failed)
 		if(c.kind == kPeer && c.reverse && !c.hello)
 		{
 			post(EventType::notice, std::format("连不上好友：{}", reason.empty() ? std::string{"对方没有在等"} : reason));
@@ -3716,8 +4281,15 @@ void Core::netLoop()
 				pfds.push_back({udpFd, POLLIN, 0});
 				handles.push_back(-4);
 			}
+			if(punchFd >= 0)
+			{
+				pfds.push_back({punchFd, POLLIN, 0});
+				handles.push_back(-5);
+			}
 			for(auto &[h, c] : conns)
 			{
+				if(c->fd < 0)
+					continue; // over UDP (a stream), or waiting for config.altNetwork
 				short ev = POLLIN;
 				if(c->connecting || c->outPos < c->out.size())
 					ev |= POLLOUT;
@@ -3757,7 +4329,12 @@ void Core::netLoop()
 				else if(h == -4)
 				{
 					if(udpFd >= 0)
-						handleUdp();
+						handleUdp(udpFd);
+				}
+				else if(h == -5)
+				{
+					if(punchFd >= 0)
+						handleUdp(punchFd);
 				}
 				else
 				{
@@ -3776,6 +4353,13 @@ void Core::netLoop()
 						getsockopt(c.fd, SOL_SOCKET, SO_ERROR, &soErr, &len);
 						if(soErr && c.knock)
 						{
+							closeConn(c, "");
+							continue;
+						}
+						if(soErr && c.revKnock)
+						{
+							if(soErr == ECONNREFUSED)
+								revRefused++;
 							closeConn(c, "");
 							continue;
 						}
@@ -3813,12 +4397,26 @@ void Core::netLoop()
 										if(o.get() != &c && o->knock)
 											closeConn(*o, "");
 									}
-									post(EventType::notice, "连上房主了");
+									c.via = via_ = "TCP 打洞";
+									post(EventType::notice, "打洞成功（TCP），连上房主了");
 								}
 								if(!c.reverse)
 								{
+									if(c.via.empty())
+										c.via = via_ = "直连";
 									sendHello(c);
 									break;
+								}
+								if(c.revKnock)
+								{
+									// one way got through: the rest can stop
+									revTargets.clear();
+									for(auto &[oh, o] : conns)
+									{
+										if(o.get() != &c && o->revKnock && o->connecting)
+											closeConn(*o, "");
+									}
+									c.via = "连过去（TCP 打洞）";
 								}
 								// connected out to a joiner: it says hello; the host's UDP goes to it
 								// first (same port), opening the way back through the host's network
@@ -3856,11 +4454,14 @@ void Core::netLoop()
 				}
 			}
 		}
-		periodic(Clock::now());
+		auto now = Clock::now();
+		periodic(now);
 		for(auto &[h, c] : conns)
 		{
 			if(!c->dead && !c->connecting && c->outPos < c->out.size())
 				handleWritable(*c);
+			else if(!c->dead && c->stream)
+				pumpStream(*c, now); // resends and acks
 		}
 		for(auto it = conns.begin(); it != conns.end();)
 		{
@@ -3868,6 +4469,8 @@ void Core::netLoop()
 			{
 				auto c = std::move(it->second);
 				it = conns.erase(it);
+				if(c->stream && !c->rstReceived)
+					sendStreamCtl(*c, ctlRst);
 				onConnClosed(*c, c->deadReason);
 				if(c->fd >= 0)
 					::close(c->fd);

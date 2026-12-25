@@ -186,6 +186,18 @@ static const char *carrierLettingNoneIn(std::span<const std::string> addrs)
 	return carrier;
 }
 
+// this phone's internet IPv6 addresses, to hole punch from each
+static std::vector<std::string> punchAddresses(const NetplayManager &np)
+{
+	std::vector<std::string> out;
+	for(auto &a : Netplay::joinAddressList(np.networkAddresses(), Netplay::defaultPort))
+	{
+		if(a.kind == Netplay::AddressKind::internet6)
+			out.push_back(a.text);
+	}
+	return out;
+}
+
 // a friend's 「请房主连我」, told apart from the next one by where it asks to be connected
 static std::string callBackKey(const Netplay::Invitation &inv)
 {
@@ -541,7 +553,7 @@ bool NetplayManager::waitForHost(std::string &err, bool shareLater)
 	c.setGame(gameInfo(app));
 	// knocking at the host's addresses meanwhile: with the host connecting out at the same
 	// time, both networks let it through even when neither lets anything in
-	if(!c.startClientListen(settings.port, err, impl->lastJoinAddrs))
+	if(!c.startClientListen(settings.port, err, impl->lastJoinAddrs, punchAddresses(*this)))
 	{
 		useMobileNetwork(false);
 		return false;
@@ -582,7 +594,7 @@ bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string 
 		}
 		if(!isActive() && !hostRoom(err))
 			return false;
-		if(!impl->core.connectToJoiner(inv.addrs, err))
+		if(!impl->core.connectToJoiner(inv.addrs, err, punchAddresses(*this)))
 			return false;
 		impl->handledCallBack = callBackKey(inv);
 		addSystemLine(std::format("正在连 {}…", inv.host.empty() ? std::string{"好友"} : inv.host));
@@ -849,6 +861,22 @@ std::string NetplayManager::statusText() const
 		status.insert(sep == std::string::npos ? status.size() : sep, "（走手机流量）");
 	}
 	return status;
+}
+
+std::string NetplayManager::linkText() const
+{
+	auto &c = impl->core;
+	if(!isActive())
+		return {};
+	if(auto ps = c.punchStatus(); ps.active)
+	{
+		return std::format("打洞中 {} 秒：TCP {} 次 · UDP {} 包{}", ps.secs, ps.tcpTries, ps.udpSent,
+			ps.udpHeard ? " · 收到对方了" : "");
+	}
+	if(c.phase() != Netplay::Phase::open || (c.isHost() && c.peers().size() <= 1))
+		return {};
+	auto via = c.connectedVia();
+	return via.empty() ? std::string{} : std::format("连接方式：{}", via);
 }
 
 void NetplayManager::sendChat(std::string_view text)
@@ -1224,7 +1252,16 @@ void NetplayManager::tick()
 					slow = std::format("本机画面掉帧（{:.0f}帧/秒）：关掉滤镜试试", drawnFps);
 			}
 			// the numbers, then on a line of its own what's slowing the game
-			auto line = std::format("{}ms · {} · 输入延迟{}帧 · 等待{:.1f}%{}", ping, st.udp ? "UDP" : "TCP", st.delay,
+			// the way it goes, and how it got through when that took hole punching or the host calling back
+			auto via = c.connectedVia();
+			std::string way = st.udp ? "UDP" : "TCP";
+			if(via == "UDP 打洞")
+				way = "UDP打洞";
+			else if(via.contains("打洞"))
+				way += "（打洞）";
+			else if(via == "房主连过来")
+				way += "（回连）";
+			auto line = std::format("{}ms · {} · 输入延迟{}帧 · 等待{:.1f}%{}", ping, way, st.delay,
 				waitedPct, c.viaAltNetwork() ? " · 流量" : "");
 			if(!who.empty() || !slow.empty())
 				line += std::format("\n{}{}{}", who, who.empty() || slow.empty() ? "" : " · ", slow);

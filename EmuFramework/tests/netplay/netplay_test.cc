@@ -902,6 +902,55 @@ static void testCallBack()
 	CHECK(h2.core.phase() == Phase::open, "room closed after a failed call back");
 }
 
+// TCP not getting through at all (both phone networks letting nothing in): the UDP each
+// side sends the other opens the way, and the session goes over it
+static void testUdpPunch()
+{
+	std::printf("== UDP hole punching: the session over UDP\n");
+	uint16_t port = 49870 + getpid() % 20;
+	Node host{"移动房主", 141}, a{"联通好友", 142};
+	host.core.config.tcpPunch = a.core.config.tcpPunch = false;
+	std::string err;
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	host.start();
+	a.start();
+	CHECK(a.core.startClientListen(port + 1, err, {"127.0.0.1:" + std::to_string(port)}, {"::1"}), "%s", err.c_str());
+	std::this_thread::sleep_for(500ms);
+	auto ps = a.core.punchStatus();
+	CHECK(ps.active && ps.udpSent > 0 && ps.tcpTries == 0, "joiner punching: active %d udp %d tcp %d", ps.active, ps.udpSent, ps.tcpTries);
+	CHECK(!ps.udpHeard, "heard a host that isn't punching");
+	CHECK(host.core.connectToJoiner({"127.0.0.1:" + std::to_string(port + 1)}, err, {"::1"}), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 8s), "didn't sync over UDP: host %d joiner %d", host.core.inSync(), a.core.inSync());
+	CHECK(a.core.connectedVia() == "UDP 打洞", "joiner got through by '%s'", a.core.connectedVia().c_str());
+	CHECK(host.core.connectedVia() == "UDP 打洞", "host: the joiner got through by '%s'", host.core.connectedVia().c_str());
+	CHECK(a.sawNotice("打洞成功（UDP）"), "joiner not told");
+	ps = a.core.punchStatus();
+	CHECK(!ps.active && ps.udpHeard, "joiner still punching: active %d heard %d", ps.active, ps.udpHeard);
+	CHECK(waitFor([&]{ return !host.core.punchStatus().active; }, 3s), "host still punching");
+	sendVoice(host, 10);
+	sendVoice(a, 10);
+	CHECK(waitFor([&]{ return a.voiceHeard >= 10 && host.voiceHeard >= 10; }, 3s), "voice over the UDP session: joiner heard %d, host heard %d",
+		a.voiceHeard.load(), host.voiceHeard.load());
+	a.core.sendChat("UDP 打洞成功了吗");
+	CHECK(waitFor([&]{ return host.sawChat("UDP 打洞成功了吗"); }, 3s), "chat over the UDP session");
+	std::this_thread::sleep_for(3s);
+	CHECK(a.core.peers().size() == 2 && a.core.peers()[0].rttMs >= 0, "joiner's view of the room: %zu", a.core.peers().size());
+	host.typing = a.typing = false;
+	std::this_thread::sleep_for(300ms);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	auto n = compareHistories(host, a);
+	std::printf("   %zu frames compared over the UDP session\n", n);
+	CHECK(n > 100, "too few frames compared");
+	// the host closing the room: the joiner hears of it at once (no TCP to drop)
+	host.core.stop();
+	CHECK(waitFor([&]{ return a.core.phase() == Phase::failed; }, 3s), "joiner not told the room's gone: phase %d", int(a.core.phase()));
+	a.core.stop();
+}
+
 // UDP not getting through (or a side without it): everything over TCP as before
 static void testNoUdp()
 {
@@ -1355,6 +1404,7 @@ int main(int argc, char **argv)
 	testNoUdp();
 	testUdpWays();
 	testCallBack();
+	testUdpPunch();
 	testBadNetwork();
 	testPortMapping();
 	testFileTransfer();

@@ -100,6 +100,8 @@ jobs:
         g++ -std=c++23 -O2 -Wall -Wextra -Werror -I../../src/netplay $(pkg-config --cflags opus speexdsp) \
           voice_test.cc $(pkg-config --libs opus speexdsp) -o voice_test
         ./voice_test
+        g++ -std=c++23 -O2 -Wall -Wextra -Werror -I../../src/netplay udpstream_test.cc -o udpstream_test
+        ./udpstream_test
         g++ -std=c++23 -O1 -pthread -Wall -Wextra -I../../src/netplay \
           netplay_test.cc ../../src/netplay/NetplayCore.cc ../../src/netplay/PortMap.cc -lz -o netplay_test
         ./netplay_test ../../../tools/netplay-relay/relay.py
