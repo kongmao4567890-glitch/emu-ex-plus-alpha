@@ -125,8 +125,7 @@ static constexpr std::string_view helpText =
 	"\n"
 	"【不同网络、手机流量】\n"
 	"手机流量一般有公网 IPv6，邀请里的「不同网络」地址就是它，双方都要有 IPv6。房主页面没有「互联网地址 IPv6」一栏时，说明当前网络没有 IPv6，"
-	"可以换用流量，或者用中转服务器：在一台有公网地址的电脑或服务器上运行本项目 tools/netplay-relay/relay.py（只需 Python 3），"
-	"房主在「更多联机方式」里填中转服务器地址，点「通过中转服务器创建房间」，再照常邀请好友（服务器地址和房间号都在邀请里，好友不用另外填）。\n"
+	"把手机流量也打开就行（WiFi 不用关）。\n"
 	"房主在家里 WiFi 下时，模拟器会自动请求路由器打开端口（UPnP，大多数路由器默认支持），成功后房主页面会出现「互联网地址 IPv4」，"
 	"邀请里也会带上，不同网络的好友直接就能连。宽带没有公网 IPv4（运营商内网）时这招无效，页面会提示。\n"
 	"WiFi 和手机流量都开着时（Android 6 以上），联机会同时备好手机流量：加入时 WiFi 连不上，就自动改走手机流量再试一遍，"
@@ -1081,10 +1080,8 @@ private:
 			items.push_back(&joinAddr);
 			if(!app().netplay.lastJoinFailed)
 				items.push_back(&callMe);
-			items.push_back(&relayHost);
-			items.push_back(&relayJoin);
+			// the relay server ones aren't offered: 「请房主连我」 and its knocking do without a server
 			items.push_back(&nickname);
-			items.push_back(&relayAddr);
 			items.push_back(&port);
 		}
 		else
