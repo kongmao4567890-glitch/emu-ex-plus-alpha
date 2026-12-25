@@ -1,6 +1,13 @@
 name: EX Emulators
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      emulators:
+        description: 'Which emulators: all, or a comma separated list like NES.emu,GBA.emu'
+        default: all
 
 # Pushing again supersedes the run already going: two matrices at once means
 # about thirty Gradle daemons resolving the Android plugin's dependencies
@@ -11,6 +18,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Pushes to a work branch build NES.emu only: a quicker check, and one Gradle
+  # job instead of 15 asking Maven at once (HTTP 429). Pull requests, master
+  # (which releases) and pushes whose message has [all] or [全部] build them all;
+  # a manual run builds the list it's given.
+  plan:
+    name: Choose emulators
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.pick.outputs.images }}
+    steps:
+    - id: pick
+      env:
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        WANTED: ${{ github.event.inputs.emulators }}
+        MESSAGE: ${{ github.event.head_commit.message }}
+      run: |
+        all='["2600.emu","C64.emu","GBA.emu","GBC.emu","Lynx.emu","MD.emu","MSX.emu","NEO.emu","NES.emu","NGP.emu","PCE.emu","Saturn.emu","Snes9x","Snes9x-1.43","Swan.emu"]'
+        if [ "$EVENT" = workflow_dispatch ]; then
+          if [ -z "$WANTED" ] || [ "$WANTED" = all ]; then
+            images="$all"
+          else
+            images=$(python3 -c 'import json, os; print(json.dumps([s.strip() for s in os.environ["WANTED"].split(",") if s.strip()]))')
+          fi
+        elif [ "$REF" = refs/heads/master ] || [ "$EVENT" = pull_request ] || [[ "$MESSAGE" == *"[all]"* ]] || [[ "$MESSAGE" == *"[全部]"* ]]; then
+          images="$all"
+        else
+          images='["NES.emu"]'
+        fi
+        echo "Building: $images"
+        echo "images=$images" >> "$GITHUB_OUTPUT"
+
   # Every run stores 15 APKs plus a combined archive, and once the account's
   # artifact storage is full every upload fails even though the APKs built.
   # Only the newest run's artifacts are worth keeping, so drop the rest.
@@ -119,7 +158,7 @@ jobs:
 
   build_images:
     name: Build images
-    needs: [build, cleanup]
+    needs: [build, cleanup, plan]
     runs-on: ubuntu-latest
     strategy:
       # Gradle resolves its own dependencies from Maven once per job, and with 15
@@ -127,7 +166,7 @@ jobs:
       # the other 14 builds over one flaky download just means re-running them all.
       fail-fast: false
       matrix:
-        image: ["2600.emu", "C64.emu", "GBA.emu", "GBC.emu", "Lynx.emu", "MD.emu", "MSX.emu", "NEO.emu", "NES.emu", "NGP.emu", "PCE.emu", "Saturn.emu", "Snes9x", "Snes9x-1.43", "Swan.emu"]
+        image: ${{ fromJSON(needs.plan.outputs.images) }}
     steps:
     - name: Install build dependencies
       run: |
