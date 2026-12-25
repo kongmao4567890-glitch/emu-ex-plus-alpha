@@ -38,6 +38,8 @@ public:
 	// main thread
 	void add(std::string_view name, std::string_view text, bool self);
 	void clear();
+	// the connection's state in a line at the top right (empty: none)
+	void setStatus(std::string);
 	void place(WRect gameRect);
 	void draw(Gfx::RendererCommands &__restrict__) const;
 
@@ -52,6 +54,7 @@ private:
 	GM::Painter painter;
 	GM::Labels labels;
 	std::vector<Line> lines;
+	std::string status;
 	WRect gameRect{};
 	std::optional<Gfx::GlyphTextureSet> face;
 	int facePx{};

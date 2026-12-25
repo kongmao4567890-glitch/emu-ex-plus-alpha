@@ -22,6 +22,7 @@
 #include "gui/ChatOverlay.hh"
 #include <emuframework/EmuInputView.hh>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <charconv>
@@ -56,7 +57,7 @@ std::string NetplaySettings::serialize() const
 	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
 		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay))
-		+ std::format("seats={}\nmobile={}\ncall={}\n", playerSeats, int(mobileFallback), int(callMode));
+		+ std::format("seats={}\nmobile={}\ncall={}\nstat={}\n", playerSeats, int(mobileFallback), int(callMode), int(statusOverlay));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -94,6 +95,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "seats") playerSeats = num(v, 1, 8, 2);
 		else if(k == "mobile") mobileFallback = num(v, 0, 1, 1);
 		else if(k == "call") callMode = num(v, 0, 1, 1);
+		else if(k == "stat") statusOverlay = num(v, 0, 1, 1);
 	}
 }
 
@@ -190,6 +192,11 @@ struct NetplayManager::Impl
 	SteadyClockTimePoint shareDeadline{};
 	bool joining{};     // a join that hasn't got in yet
 	std::vector<std::string> lastJoinAddrs; // the host's, knocked at while waiting for it
+	// the last 10s of the emulation's turns, run or waiting, for the status over the game
+	std::array<std::pair<uint32_t, uint32_t>, 10> turns{};
+	size_t turnPos{};
+	uint32_t lastRun{}, lastWaited{};
+	bool resumeWatched{};
 };
 
 // sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
@@ -1056,7 +1063,50 @@ void NetplayManager::tick()
 		impl->lastTalking = talking;
 		c.setTalking(talking);
 	}
+	// the connection's state over the game
+	{
+		auto st = c.stats();
+		impl->turns[impl->turnPos] = {st.ticksRun - impl->lastRun, st.ticksWaited - impl->lastWaited};
+		impl->turnPos = (impl->turnPos + 1) % impl->turns.size();
+		impl->lastRun = st.ticksRun;
+		impl->lastWaited = st.ticksWaited;
+		auto &overlay = app.viewController().inputView.chatOverlay();
+		if(settings.statusOverlay && st.synced)
+		{
+			uint32_t run{}, waited{};
+			for(auto &[r, w] : impl->turns)
+			{
+				run += r;
+				waited += w;
+			}
+			int ping = -1;
+			for(auto &p : c.peers())
+			{
+				if(!p.isSelf)
+					ping = std::max(ping, p.rttMs);
+			}
+			overlay.setStatus(std::format("{}ms · {} · 输入延迟{}帧 · 等待{:.1f}%{}", ping, st.udp ? "UDP" : "TCP", st.delay,
+				run + waited ? waited * 100. / (run + waited) : 0., c.viaAltNetwork() ? " · 流量" : ""));
+		}
+		else
+		{
+			overlay.setStatus({});
+		}
+	}
 	notify(); // ping times and who's talking
+}
+
+void NetplayManager::watchResume()
+{
+	if(impl->resumeWatched)
+		return;
+	impl->resumeWatched = true;
+	app.appContext().addOnResume([this](ApplicationContext, bool)
+	{
+		resumeCount++;
+		notify();
+		return true;
+	});
 }
 
 bool NetplayManager::captureInput(const InputAction &a)

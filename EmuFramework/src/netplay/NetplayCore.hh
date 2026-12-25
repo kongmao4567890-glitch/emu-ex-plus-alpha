@@ -271,6 +271,7 @@ public:
 		bool synced{};
 		bool udp{};                // the UDP way works (to the host, or to a client)
 		int udpInputs{}, udpVoice{}; // frames of keys and voice packets that came by UDP first
+		uint32_t ticksRun{}, ticksWaited{}; // the emulation's turns: frames run, or waiting for someone's keys
 	};
 	Stats stats() const;
 
@@ -392,6 +393,7 @@ private:
 	bool autoResyncOff{};
 	int hashMatches{}, hashMismatches{}, syncCount{};
 	uint8_t waitMask{};
+	uint32_t ticksRun{}, ticksWaited{};
 	Clock::time_point waitSince{};
 	bool waiting{};
 

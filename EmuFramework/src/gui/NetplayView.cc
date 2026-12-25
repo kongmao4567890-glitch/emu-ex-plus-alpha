@@ -132,7 +132,7 @@ static constexpr std::string_view helpText =
 	"连上后状态栏会显示「走手机流量」；开房时邀请里也会带上手机流量的地址，WiFi 不让外面连进来时，好友可以从这个地址连。"
 	"只有这条联机连接走流量，其他应用照常用 WiFi，流量用得很少（语音每分钟约 0.2 MB）。不需要时在「高级」里关掉「WiFi 连不上时自动用手机流量」。\n"
 	"进不了对方的房间时，是对方的网络不让别人连进去（部分地区的手机流量就是这样）："
-	"点「请房主连我」，把消息发给房主，房主复制后在联机页面点「发现好友的请求」就会连过来（房主没开房会自动开）。"
+	"点「请房主连我」，把消息发给房主，房主复制后在联机页面点「发现好友的请求」（或房间里的「连好友」）就会连过来（房主没开房会自动开）。"
 	"等房主的时候你这边会一直去敲房主的门，房主连过来时两边同时发起，即使双方的网络都不让别人连进来，通常也能连上，不需要任何服务器。\n"
 	"双方都用 WiFi：同一个 WiFi 直接就能连；不同的 WiFi 要有 IPv6（路由器设置里可以打开），"
 	"没有 IPv6 时把手机流量也打开（WiFi 不用关），只有联机走流量，用得很少。\n"
@@ -155,6 +155,8 @@ static constexpr std::string_view helpText =
 	"这时手机音量键调的是通话音量；不想要可以关掉「外放时用通话模式」。"
 	"网络允许时，语音和按键走 UDP（丢一两个包不影响，也不会卡住画面），不行时自动走 TCP。"
 	"按键延迟会跟着网络自动调整：网络抖动时稍微加大，稳定后慢慢减小。用耳机效果最好。\n"
+	"游戏画面右上角会显示联机状态：来回时间（毫秒）、走 UDP 还是 TCP、输入延迟几帧、最近 10 秒等对方的时间占比"
+	"（等待高就是网络慢或不稳，或者对方的手机慢），不想看可以关掉「游戏画面上显示联机状态」。\n"
 	"\n"
 	"【不同步】画面不一致时会自动以房主为准重新同步；有的游戏在不同设备上存档略有差别，会自动关闭这项检查，必要时可手动点「重新同步」。";
 
@@ -441,6 +443,21 @@ public:
 				app().netplay.shareInvitation();
 			}
 		},
+		connectFriend
+		{
+			"连好友（好友进不来时：复制他发来的消息后点这里）", attach,
+			[this]
+			{
+				auto inv = Netplay::parseInvitation(appContext().clipboardText());
+				if(!inv.callBack)
+				{
+					app().postMessage(5, false, "剪贴板里没有好友的请求：先在微信 / QQ 里复制好友发来的整条「请房主连我」消息");
+					return;
+				}
+				clipInvite.reset();
+				join(inv);
+			}
+		},
 		moreHeading{"更多联机方式", attach},
 		nickname
 		{
@@ -671,6 +688,16 @@ public:
 					app().viewController().inputView.chatOverlay().clear();
 			}
 		},
+		statusOverlay
+		{
+			"游戏画面上显示联机状态（网速、延迟、等待）", attach, app().netplay.settings.statusOverlay,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.statusOverlay = item.flipBoolValue(*this);
+				if(!app().netplay.settings.statusOverlay)
+					app().viewController().inputView.chatOverlay().setStatus({});
+			}
+		},
 		advancedHeading{"高级", attach},
 		playerSeats
 		{
@@ -737,17 +764,17 @@ public:
 			}
 		}
 	{
-		// someone sent an invitation and it's been copied: offer it at the top (a friend's
-		// call back also while hosting)
-		if(!app().netplay.isActive() || app().netplay.isHost())
-		{
-			auto inv = Netplay::parseInvitation(appContext().clipboardText());
-			if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}) &&
-				(!app().netplay.isActive() || inv.callBack))
-				clipInvite = std::move(inv);
-		}
+		app().netplay.watchResume();
+		checkClipboard();
 		app().netplay.addListener(this, [this]
 		{
+			// back from the chat app: a friend's message may have been copied meanwhile
+			if(app().netplay.resumeCount != seenResume && onScreen(*this))
+			{
+				checkClipboard();
+				refresh(true);
+				return;
+			}
 			if(onScreen(*this))
 				refresh(false);
 			else
@@ -761,6 +788,19 @@ public:
 		app().netplay.removeListener(this);
 	}
 
+	// someone sent an invitation and it's been copied: offer it at the top (a friend's
+	// call back also while hosting)
+	void checkClipboard()
+	{
+		auto &np = app().netplay;
+		seenResume = np.resumeCount;
+		if(np.isActive() && !np.isHost())
+			return;
+		auto inv = Netplay::parseInvitation(appContext().clipboardText());
+		if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}) && (!np.isActive() || inv.callBack))
+			clipInvite = std::move(inv);
+	}
+
 	void onShow() override
 	{
 		TableView::onShow();
@@ -772,9 +812,10 @@ private:
 	bool stale{};
 	std::string shownState; // what the rows were last made from
 	TextHeadingMenuItem status;
-	TextMenuItem foundInvite, joinFriend, callMe, invite;
+	TextMenuItem foundInvite, joinFriend, callMe, invite, connectFriend;
 	TextHeadingMenuItem moreHeading;
 	std::optional<Netplay::Invitation> clipInvite;
+	unsigned seenResume{};
 	DualTextMenuItem nickname;
 	TextMenuItem host, search, joinAddr, relayHost, relayJoin;
 	DualTextMenuItem relayAddr, port;
@@ -789,7 +830,7 @@ private:
 	TextHeadingMenuItem voiceHeading;
 	BoolMenuItem voice;
 	DualTextMenuItem talkMode, voiceVolume, micVolume, duckVolume;
-	BoolMenuItem callMode, chatOverlay;
+	BoolMenuItem callMode, chatOverlay, statusOverlay;
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem playerSeats, inputDelay;
 	std::vector<Netplay::PeerInfo> peerInfo;
@@ -1093,7 +1134,11 @@ private:
 				items.push_back(&foundInvite);
 			}
 			if(c.isHost() && c.phase() == Netplay::Phase::open)
+			{
 				items.push_back(&invite);
+				if(c.roomCode().empty())
+					items.push_back(&connectFriend);
+			}
 			for(auto *a : addrOrder)
 				items.push_back(a);
 			items.push_back(&roomHeading);
@@ -1126,6 +1171,7 @@ private:
 			items.push_back(&callMode);
 		}
 		items.push_back(&chatOverlay);
+		items.push_back(&statusOverlay);
 		if(!active || c.isHost())
 			items.push_back(&playerSeats);
 		items.push_back(&advancedHeading);

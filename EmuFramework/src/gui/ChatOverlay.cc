@@ -56,14 +56,29 @@ void ChatOverlay::clear()
 {
 	{
 		std::scoped_lock lock{layoutMutex};
-		if(lines.empty())
+		if(lines.empty() && status.empty())
 			return;
 		lines.clear();
+		status.clear();
 		hasLines = false;
 		dirty = true;
 		prepareLocked();
 	}
 	expireTimer.cancel();
+	view.postDraw();
+}
+
+void ChatOverlay::setStatus(std::string s)
+{
+	{
+		std::scoped_lock lock{layoutMutex};
+		if(s == status)
+			return;
+		status = std::move(s);
+		hasLines = !lines.empty() || !status.empty();
+		dirty = true;
+		prepareLocked();
+	}
 	view.postDraw();
 }
 
@@ -76,7 +91,7 @@ bool ChatOverlay::expire()
 		auto now = SteadyClock::now();
 		changed = std::erase_if(lines, [&](auto &l){ return now >= l.expires; });
 		any = !lines.empty();
-		hasLines = any;
+		hasLines = any || !status.empty();
 		if(changed)
 		{
 			dirty = true;
@@ -136,7 +151,7 @@ void ChatOverlay::layout()
 {
 	painter.clear();
 	labels.reset();
-	if(lines.empty() || gameRect.xSize() <= 0)
+	if((lines.empty() && status.empty()) || gameRect.xSize() <= 0)
 	{
 		painter.upload(view.rendererTask());
 		return;
@@ -146,6 +161,21 @@ void ChatOverlay::layout()
 	int basePx = (app.menuFace.nominalHeight() ? app.menuFace : view.defaultFace()).nominalHeight();
 	auto &f = faceForSize(std::max(10, basePx));
 	int pad = m.px(6);
+	if(!status.empty())
+	{
+		// the connection's state: a small line at the top right
+		auto &label = labels.add(status, Font::normal, f, {{0, 0}, {gameRect.xSize(), 1}}, Colors::white, LT2DO, false, 1);
+		int sw = label.text.width(), sh = label.text.height();
+		int sx = gameRect.x2 - m.px(6) - sw - pad * 2, sy = gameRect.y + m.px(6);
+		painter.round({{sx, sy}, {sx + sw + pad * 2, sy + sh + pad}}, rgb(0, .45f), m.px(5));
+		label.rect = {{sx + pad, sy + pad / 2}, {sx + pad + sw, sy + pad / 2 + sh}};
+	}
+	if(lines.empty())
+	{
+		painter.upload(view.rendererTask());
+		labels.prepareDraw();
+		return;
+	}
 	int maxW = std::max(m.px(120), std::min(gameRect.xSize() * 3 / 5, view.viewRect().xSize() - m.px(16)));
 	int x = gameRect.x + m.px(6), y = gameRect.y + m.px(6);
 	int w = 0, h = 0;
@@ -181,7 +211,7 @@ void ChatOverlay::draw(Gfx::RendererCommands &__restrict__ cmds) const
 		self.requestPrepare();
 		return;
 	}
-	if(lines.empty() || !painter.size())
+	if((lines.empty() && status.empty()) || !painter.size())
 		return;
 	auto &app = view.appContext().applicationAs<EmuApp>();
 	painter.draw(cmds, atlas(app));

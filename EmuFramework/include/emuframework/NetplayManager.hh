@@ -61,6 +61,7 @@ struct NetplaySettings
 	uint8_t playerSeats{2}; // host: how many play, everyone after them watches
 	bool mobileFallback{true}; // on Wi-Fi with mobile data on: use it when the Wi-Fi can't get through
 	bool callMode{true}; // talking over the phone's speaker: its call mode, whose echo cancelling takes out the game too
+	bool statusOverlay{true}; // the connection's state (round trip, UDP or TCP, delay, waiting) over the game
 
 	std::string serialize() const;
 	void parse(std::string_view);
@@ -101,6 +102,9 @@ public:
 	bool waitForHost(std::string &err);
 	std::string callBackText() const;
 	bool lastJoinFailed{}; // a join that never got in: offer the above
+	// the app coming back to the front (a friend's message copied meanwhile): counts up
+	unsigned resumeCount{};
+	void watchResume();
 	// a friend without the host's game gets it sent over
 	void requestGameFile();
 	void leave();
