@@ -23,6 +23,7 @@
 #include <emuframework/EmuInputView.hh>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cctype>
 #include <charconv>
@@ -192,10 +193,18 @@ struct NetplayManager::Impl
 	SteadyClockTimePoint shareDeadline{};
 	bool joining{};     // a join that hasn't got in yet
 	std::vector<std::string> lastJoinAddrs; // the host's, knocked at while waiting for it
-	// the last 10s of the emulation's turns, run or waiting, for the status over the game
-	std::array<std::pair<uint32_t, uint32_t>, 10> turns{};
-	size_t turnPos{};
-	uint32_t lastRun{}, lastWaited{};
+	// the last 10s of the emulation's turns (run, or waiting and for whom) and frames, for
+	// the status over the game
+	struct Second
+	{
+		uint32_t run{}, waited{}, frames{}, drawn{};
+		std::array<uint32_t, Netplay::maxSlots> slots{};
+	};
+	std::array<Second, 10> seconds{};
+	size_t secondPos{}, secondsKept{};
+	Netplay::Core::Stats lastStats{};
+	std::atomic<uint32_t> drawn{}; // frames run that went to the screen (the emulation's thread)
+	uint32_t lastDrawn{};
 	bool resumeWatched{};
 };
 
@@ -950,7 +959,22 @@ void NetplayManager::processEvents()
 					// never got in: likely the host's network letting nobody in
 					impl->joining = false;
 					lastJoinFailed = true;
-					text += "。对方的网络可能不让别人连进去（部分地区的手机流量就是这样）：点「请房主连我」把消息发给房主，或者换你来开房间";
+					// China Mobile's phone network (2409:8…) lets no connection in from outside
+					// (its internet IPv6 addresses, the ones starting 2 or 3, are all that)
+					int mobile{}, otherGlobal{};
+					for(std::string_view a : impl->lastJoinAddrs)
+					{
+						if(a.starts_with('['))
+							a.remove_prefix(1);
+						if(a.starts_with("2409:8"))
+							mobile++;
+						else if((a.starts_with('2') || a.starts_with('3')) && a.contains(':'))
+							otherGlobal++;
+					}
+					bool mobileHost = mobile && !otherGlobal;
+					text += mobileHost ?
+						"。对方用的是移动的网络，移动不让别人连进去（不是你的问题）：点「请房主连我」把消息发给房主，或者换你来开房间" :
+						"。对方的网络可能不让别人连进去（部分地区的手机流量就是这样）：点「请房主连我」把消息发给房主，或者换你来开房间";
 				}
 				addSystemLine(text);
 				app.postErrorMessage(8, text);
@@ -1066,27 +1090,78 @@ void NetplayManager::tick()
 	// the connection's state over the game
 	{
 		auto st = c.stats();
-		impl->turns[impl->turnPos] = {st.ticksRun - impl->lastRun, st.ticksWaited - impl->lastWaited};
-		impl->turnPos = (impl->turnPos + 1) % impl->turns.size();
-		impl->lastRun = st.ticksRun;
-		impl->lastWaited = st.ticksWaited;
+		auto &last = impl->lastStats;
+		auto &sec = impl->seconds[impl->secondPos];
+		sec.run = st.ticksRun - last.ticksRun;
+		sec.waited = st.ticksWaited - last.ticksWaited;
+		sec.frames = st.frame >= last.frame && st.epoch == last.epoch ? st.frame - last.frame : st.frame;
+		for(int s = 0; s < Netplay::maxSlots; s++)
+			sec.slots[s] = st.slotWaits[s] - last.slotWaits[s];
+		auto drawn = impl->drawn.load(std::memory_order_relaxed);
+		sec.drawn = drawn - impl->lastDrawn;
+		impl->lastDrawn = drawn;
+		impl->secondPos = (impl->secondPos + 1) % impl->seconds.size();
+		impl->secondsKept = std::min(impl->secondsKept + 1, impl->seconds.size());
+		// a second this phone wasn't playing (in the menu, out of sync) starts the count over
+		if(!st.synced || !app.system().isActive())
+		{
+			impl->secondsKept = 0;
+			impl->secondPos = 0;
+		}
+		last = st;
 		auto &overlay = app.viewController().inputView.chatOverlay();
 		if(settings.statusOverlay && st.synced)
 		{
-			uint32_t run{}, waited{};
-			for(auto &[r, w] : impl->turns)
+			uint32_t run{}, waited{}, frames{}, drawnFrames{};
+			std::array<uint32_t, Netplay::maxSlots> slots{};
+			for(size_t i = 0; i < impl->secondsKept; i++)
 			{
-				run += r;
-				waited += w;
+				auto &e = impl->seconds[i];
+				run += e.run;
+				waited += e.waited;
+				frames += e.frames;
+				drawnFrames += e.drawn;
+				for(int s = 0; s < Netplay::maxSlots; s++)
+					slots[s] += e.slots[s];
 			}
+			double waitedPct = run + waited ? waited * 100. / (run + waited) : 0.;
 			int ping = -1;
-			for(auto &p : c.peers())
+			auto peers = c.peers();
+			for(auto &p : peers)
 			{
 				if(!p.isSelf)
 					ping = std::max(ping, p.rttMs);
 			}
-			overlay.setStatus(std::format("{}ms · {} · 输入延迟{}帧 · 等待{:.1f}%{}", ping, st.udp ? "UDP" : "TCP", st.delay,
-				run + waited ? waited * 100. / (run + waited) : 0., c.viaAltNetwork() ? " · 流量" : ""));
+			// whose keys it waits for most, and this phone falling behind with nobody to wait for
+			// (a heavy video filter, say): either side slows everyone, the other side's waiting shows it
+			std::string who;
+			if(waitedPct >= 2)
+			{
+				auto slot = int(std::ranges::max_element(slots) - slots.begin());
+				for(auto &p : peers)
+				{
+					if(p.slot == slot && !p.isSelf)
+						who = std::format("在等{}", p.name);
+				}
+			}
+			// this phone not keeping up, with nobody to wait for: its game runs slow and everyone
+			// waits for it (or its picture skips frames), a heavy video filter for one
+			std::string slow;
+			if(impl->secondsKept >= 5)
+			{
+				double fps = double(frames) / impl->secondsKept, drawnFps = double(drawnFrames) / impl->secondsKept;
+				double wantFps = 1000. / std::max(c.config.frameMs, 1.);
+				if(waitedPct < 3 && fps < wantFps * .93)
+					slow = std::format("本机跟不上（{:.0f}帧/秒），拖慢了大家：关掉滤镜试试", fps);
+				else if(waitedPct < 3 && drawnFrames < frames * .85)
+					slow = std::format("本机画面掉帧（{:.0f}帧/秒）：关掉滤镜试试", drawnFps);
+			}
+			// the numbers, then on a line of its own what's slowing the game
+			auto line = std::format("{}ms · {} · 输入延迟{}帧 · 等待{:.1f}%{}", ping, st.udp ? "UDP" : "TCP", st.delay,
+				waitedPct, c.viaAltNetwork() ? " · 流量" : "");
+			if(!who.empty() || !slow.empty())
+				line += std::format("\n{}{}{}", who, who.empty() || slow.empty() ? "" : " · ", slow);
+			overlay.setStatus(std::move(line));
 		}
 		else
 		{
@@ -1134,6 +1209,8 @@ bool NetplayManager::runFrames(EmuSystemTaskContext task, EmuVideo *video, EmuAu
 	h.audio = audio;
 	h.rendered = false;
 	impl->core.runFrames(h, frames);
+	if(video)
+		impl->drawn.fetch_add(1, std::memory_order_relaxed);
 	app.system().updateBackupMemoryCounter();
 	return h.rendered;
 }

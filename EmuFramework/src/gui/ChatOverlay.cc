@@ -164,7 +164,8 @@ void ChatOverlay::layout()
 	if(!status.empty())
 	{
 		// the connection's state: a small line at the top right
-		auto &label = labels.add(status, Font::normal, f, {{0, 0}, {gameRect.xSize(), 1}}, Colors::white, LT2DO, false, 1);
+		int statusMaxW = std::max(m.px(120), gameRect.xSize() - m.px(12) - pad * 2);
+		auto &label = labels.add(status, Font::normal, f, {{0, 0}, {statusMaxW, 1}}, Colors::white, LT2DO, false, 4);
 		int sw = label.text.width(), sh = label.text.height();
 		int sx = gameRect.x2 - m.px(6) - sw - pad * 2, sy = gameRect.y + m.px(6);
 		painter.round({{sx, sy}, {sx + sw + pad * 2, sy + sh + pad}}, rgb(0, .45f), m.px(5));

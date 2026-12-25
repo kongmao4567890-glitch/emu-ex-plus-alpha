@@ -272,6 +272,7 @@ public:
 		bool udp{};                // the UDP way works (to the host, or to a client)
 		int udpInputs{}, udpVoice{}; // frames of keys and voice packets that came by UDP first
 		uint32_t ticksRun{}, ticksWaited{}; // the emulation's turns: frames run, or waiting for someone's keys
+		std::array<uint32_t, maxSlots> slotWaits{}; // the turns waited for each player's keys
 	};
 	Stats stats() const;
 
@@ -394,6 +395,7 @@ private:
 	int hashMatches{}, hashMismatches{}, syncCount{};
 	uint8_t waitMask{};
 	uint32_t ticksRun{}, ticksWaited{};
+	std::array<uint32_t, maxSlots> slotWaits{};
 	Clock::time_point waitSince{};
 	bool waiting{};
 

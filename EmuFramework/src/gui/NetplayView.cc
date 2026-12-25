@@ -1006,7 +1006,7 @@ private:
 			else
 			{
 				joinAddrs = np.roomAddresses();
-				bool hasInternet = false;
+				bool hasInternet = false, onlyChinaMobile = true;
 				std::optional<Netplay::AddressKind> lastKind;
 				for(size_t i = 0; i < joinAddrs.size(); i++)
 				{
@@ -1028,7 +1028,12 @@ private:
 						addrRows.push_back({"", -3 - int(addrHeadings.size() - 1)});
 					}
 					if(a.kind == Netplay::AddressKind::internet6 || a.kind == Netplay::AddressKind::internet4)
+					{
 						hasInternet = true;
+						// China Mobile's phone network (2409:8…) lets no connection in from outside
+						if(a.kind == Netplay::AddressKind::internet4 || !a.text.starts_with("2409:8"))
+							onlyChinaMobile = false;
+					}
 					auto where = a.hotspot ? "  热点" : a.cellular ? "  流量" : a.iface == "upnp" ? "  路由器已开端口" : "";
 					addrRows.push_back({std::format("{}{}", a.text, where), int(i)});
 				}
@@ -1041,6 +1046,9 @@ private:
 				else if(!hasInternet)
 					note = "现在只有同一 WiFi 的人能进。不同网络的好友：请打开手机流量（WiFi 不用关，只有联机走流量），"
 						"或者在路由器设置里打开 IPv6";
+				else if(onlyChinaMobile)
+					note = "你用的是移动的网络，移动一般不让别人连进来。好友进不来时：让他点「请房主连我」把消息发给你，"
+						"你复制后点「连好友」；或者让好友开房间";
 				for(auto &line : wrapText(note, 34))
 				{
 					if(!line.empty())

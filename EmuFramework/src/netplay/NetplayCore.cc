@@ -1230,7 +1230,7 @@ Core::Stats Core::stats() const
 	}
 	return {.frame = frame, .epoch = epoch, .hashMatches = hashMatches, .hashMismatches = hashMismatches,
 		.syncs = syncCount, .delay = delay_, .synced = synced, .udp = udp, .udpInputs = udpInputsIn, .udpVoice = udpVoiceIn,
-		.ticksRun = ticksRun, .ticksWaited = ticksWaited};
+		.ticksRun = ticksRun, .ticksWaited = ticksWaited, .slotWaits = slotWaits};
 }
 
 std::vector<PeerInfo> Core::peers() const
@@ -4315,6 +4315,11 @@ int Core::prepareFrames(EmuHooks &hooks, int wanted)
 		}
 		waitMask = missing;
 		ticksWaited++;
+		for(int sl = 0; sl < maxSlots; sl++)
+		{
+			if(missing & (1 << sl))
+				slotWaits[sl]++;
+		}
 	}
 	else
 	{
