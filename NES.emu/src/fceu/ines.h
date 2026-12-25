@@ -320,6 +320,7 @@ void Mapper452_Init(CartInfo *);
 void Mapper471_Init(CartInfo *);
 void Mapper523_Init(CartInfo *);
 void Rainbow_Init(CartInfo *);
+void RC666_Init(CartInfo *);
 void Mapper534_Init(CartInfo *);
 
 void INX_007T_Init(CartInfo* info);

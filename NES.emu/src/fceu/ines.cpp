@@ -71,6 +71,9 @@ static int iNES_InitFCEUMM(int num);
 // Sizes from the header, used by the boards ported from FCEUmm
 static int mmPrgRomSize = 0;
 static int mmChrRomSize = 0;
+// PRG/CHR-ROM sizes as in the file (the buffers are rounded up to powers of two)
+int iNESPrgRealSize = 0;
+int iNESChrRealSize = 0;
 static size_t mmTotalFileSize = 0;
 
 static int MapperNo = 0;
@@ -534,7 +537,7 @@ typedef struct {
 // to something more unified for ines 2.0 specific
 static int not_power2[] =
 {
-	53, 198, 228, 547
+	53, 198, 228, 547, 666
 };
 
 BMAPPINGLocal bmap[] = {
@@ -837,6 +840,7 @@ BMAPPINGLocal bmap[] = {
 	{"NJ064",    452, Mapper534_Init},
 	{"Jncota KT-???", 523, Mapper523_Init},
 	{"Rainbow", 682, Rainbow_Init},
+	{"RC666 (SotN NES)", 666, RC666_Init},
 
 	{"",					0, NULL}
 };
@@ -884,6 +888,7 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 	int not_round_size = 0;
 	int rom_size_bytes = 0;
 	int vrom_size_bytes = 0;
+	int vrom_read_bytes = 0;
 
 	if (!iNES2)	{
 		not_round_size = head.ROM_size << 14;
@@ -938,6 +943,8 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 		mmChrRomSize = vrom_size_bytes;
 	if (mmPrgRomSize > rom_size_bytes) mmPrgRomSize = rom_size_bytes;
 	if (mmChrRomSize > vrom_size_bytes) mmChrRomSize = vrom_size_bytes;
+	iNESPrgRealSize = mmPrgRomSize;
+	iNESChrRealSize = mmChrRomSize;
 
 	ROM = (uint8*)FCEU_malloc(rom_size_bytes);
 	memset(ROM, 0xFF, rom_size_bytes);
@@ -1010,12 +1017,15 @@ int iNESLoad(const char *name, FCEUFILE *fp, int OverwriteVidMode) {
 
 	FCEU_fread(ROM, 1, (round) ? rom_size_bytes : not_round_size, fp);
 
+	// a PRG-ROM not a power of two is read as it is: so is its CHR-ROM, and what
+	// follows them (a misc ROM) starts right after
+	vrom_read_bytes = (round || !mmChrRomSize) ? vrom_size_bytes : mmChrRomSize;
 	if (vrom_size_bytes)
-		FCEU_fread(VROM, 1, vrom_size_bytes, fp);
+		FCEU_fread(VROM, 1, vrom_read_bytes, fp);
 
 	// Misc ROMS
 	if ((head.misc_roms & 0x03) && !(head.ROM_type & 4)) {
-		MiscROM_size = filesize - rom_size_bytes - vrom_size_bytes;
+		MiscROM_size = filesize - ((round) ? rom_size_bytes : not_round_size) - vrom_read_bytes;
 		MiscROM = (uint8 *)FCEU_malloc(MiscROM_size);
 		memset(MiscROM, 0xFF, MiscROM_size);
 		FCEU_fread(MiscROM, 1, MiscROM_size, fp);

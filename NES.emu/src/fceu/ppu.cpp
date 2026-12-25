@@ -37,6 +37,7 @@
 #include "driver.h"
 #include "debug.h"
 #include "boards/rainbow.h"
+#include "boards/rc666.h"
 		 
 #include <cstring>
 #include <cstdio>
@@ -1182,7 +1183,18 @@ static void RefreshLine(int lastpixel) {
 	//This high-level graphics MMC5 emulation code was written for MMC5 carts in "CL" mode.
 	//It's probably not totally correct for carts in "SL" mode.
 
-	if (RainbowPPU.active) {
+	if (RC666PPU.active) {
+		// a split window across the whole line ignores the fine horizontal scroll
+		uint8 savedXOffset = XOffset;
+		if (RC666_LineIgnoresFineX(scanline))
+			XOffset = 0;
+		#define PPUT_RC666
+		for (X1 = firsttile; X1 < lasttile; X1++) {
+			#include "pputile.inc"
+		}
+		#undef PPUT_RC666
+		XOffset = savedXOffset;
+	} else if (RainbowPPU.active) {
 		#define PPUT_RAINBOW
 		for (X1 = firsttile; X1 < lasttile; X1++) {
 			#include "pputile.inc"
@@ -1505,6 +1517,8 @@ static void FetchSpriteData(void) {
 					if (SpriteON)
 						RENDER_LOGP(C + 8);
 					dst.ca[1] = C[8];
+					if (RC666PPU.spriteRemap)
+						RC666_SpriteRemap(vadr, dst.ca[0], dst.ca[1]);
 					dst.x = spr->x;
 					dst.atr = spr->atr;
 
@@ -1561,6 +1575,8 @@ static void FetchSpriteData(void) {
 					if (SpriteON)
 						RENDER_LOGP(C + 8);
 					dst.ca[1] = C[8];
+					if (RC666PPU.spriteRemap)
+						RC666_SpriteRemap(vadr, dst.ca[0], dst.ca[1]);
 					dst.x = spr->x;
 					dst.atr = spr->atr;
 

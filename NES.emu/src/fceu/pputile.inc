@@ -40,7 +40,19 @@ if (X1 >= 2) {
 	P += 8;
 }
 
-#ifdef PPUT_RAINBOW
+#ifdef PPUT_RC666
+uint8 rcb[9];
+{
+	// RC666 (mapper 666): FPGA nametables, extended tiles, flips, pixel remap, split window
+	uint8 rattr;
+	RC666_BgTile(RefreshAddr, X1, scanline, (PPU[0] & 0x10) << 8, rcb, rattr);
+	rcb[8] = rcb[1];
+	cc = rattr;
+	C = rcb;
+	vadr = 0;
+	(void)vadr;
+}
+#elif defined(PPUT_RAINBOW)
 {
 	// Rainbow (mapper 682): extended attributes/background, fill mode and window
 	const uint32 rnt = (RefreshAddr >> 10) & 3;
@@ -130,7 +142,7 @@ if (X1 >= 2) {
 	#endif
 #endif
 
-#endif // PPUT_RAINBOW
+#endif // PPUT_RC666 / PPUT_RAINBOW
 
 atlatch >>= 2;
 atlatch |= cc << 2;
@@ -138,7 +150,7 @@ atlatch |= cc << 2;
 pshift[0] <<= 8;
 pshift[1] <<= 8;
 
-#ifndef PPUT_RAINBOW
+#if !defined(PPUT_RAINBOW) && !defined(PPUT_RC666)
 #ifdef PPUT_MMC5SP
 	C = MMC5HackVROMPTR + vadr;
 	C += ((MMC5HackSPPage & 0x3f & MMC5HackVROMMask) << 12);
@@ -168,7 +180,7 @@ pshift[1] <<= 8;
 	#endif
 #endif
 
-#endif // !PPUT_RAINBOW
+#endif // !PPUT_RAINBOW && !PPUT_RC666
 
 #ifdef PPUT_HOOK
 	PPU_hook(vadr);
