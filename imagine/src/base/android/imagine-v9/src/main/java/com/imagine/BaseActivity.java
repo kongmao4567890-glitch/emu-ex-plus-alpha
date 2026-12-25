@@ -924,6 +924,65 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		}
 	}
 
+	// 「联机对战」: mobile data kept up alongside Wi-Fi, for a netplay connection the Wi-Fi
+	// can't get through (its sockets are sent that way natively, android_setsocknetwork())
+	private android.net.ConnectivityManager.NetworkCallback mobileCallback;
+	private volatile long mobileHandle;
+
+	// true when it's been asked for: on Wi-Fi or Ethernet, Android 6+
+	boolean setMobileNetwork(boolean on)
+	{
+		if(Build.VERSION.SDK_INT < 23)
+			return false;
+		try
+		{
+			android.net.ConnectivityManager cm = (android.net.ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+			if(cm == null)
+				return false;
+			if(!on)
+			{
+				if(mobileCallback != null)
+					cm.unregisterNetworkCallback(mobileCallback);
+				mobileCallback = null;
+				mobileHandle = 0;
+				return false;
+			}
+			if(mobileCallback != null)
+				return true;
+			android.net.Network active = cm.getActiveNetwork();
+			android.net.NetworkCapabilities caps = active != null ? cm.getNetworkCapabilities(active) : null;
+			if(caps == null || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ||
+				!(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+					caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)))
+				return false; // on mobile data already, or no network
+			android.net.NetworkRequest req = new android.net.NetworkRequest.Builder()
+				.addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+				.addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+				.build();
+			mobileCallback = new android.net.ConnectivityManager.NetworkCallback()
+			{
+				@Override public void onAvailable(android.net.Network n) { mobileHandle = n.getNetworkHandle(); }
+				@Override public void onLost(android.net.Network n) { if(mobileHandle == n.getNetworkHandle()) mobileHandle = 0; }
+				@Override public void onUnavailable() { mobileHandle = 0; }
+			};
+			cm.requestNetwork(req, mobileCallback);
+			return true;
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "mobile network: " + e);
+			mobileCallback = null;
+			mobileHandle = 0;
+			return false;
+		}
+	}
+
+	// its Network.getNetworkHandle() once it's up, 0 before
+	long mobileNetwork()
+	{
+		return mobileHandle;
+	}
+
 	String clipboardText()
 	{
 		try

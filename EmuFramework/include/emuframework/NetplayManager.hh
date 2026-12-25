@@ -59,6 +59,7 @@ struct NetplaySettings
 	uint8_t duckVolume{30}; // the game's sound while someone talks, percent (100 = unchanged)
 	bool chatOverlay{true}; // chat messages over the game
 	uint8_t playerSeats{2}; // host: how many play, everyone after them watches
+	bool mobileFallback{true}; // on Wi-Fi with mobile data on: use it when the Wi-Fi can't get through
 
 	std::string serialize() const;
 	void parse(std::string_view);
@@ -150,6 +151,7 @@ private:
 	void setActive(bool);
 	void tick();
 	void updateMulticastLock();
+	void useMobileNetwork(bool on);
 };
 
 }

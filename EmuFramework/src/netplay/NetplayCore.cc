@@ -693,6 +693,9 @@ struct Core::Conn
 	size_t outPos{};
 	std::vector<sockaddr_storage> addrs;
 	size_t addrIdx{};
+	bool altPass{};    // trying the addresses through config.altNetwork
+	bool waitingAlt{}; // for config.altNetwork to come up, with no socket meanwhile
+	Clock::time_point altWaitStart{};
 	int peerId{-1};
 	bool hello{};
 	std::string name;
@@ -749,6 +752,7 @@ bool Core::startCommon(Role r, std::string &err)
 		desyncStreak = 0;
 		waiting = false;
 		nextPeerId = 1;
+		viaAlt_ = false;
 	}
 	return true;
 }
@@ -1482,53 +1486,94 @@ bool Core::connectTo(const std::string &host, uint16_t port, int kind, std::stri
 
 bool Core::connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err)
 {
-	for(size_t i = 0; i < addrs.size(); i++)
-	{
-		auto &a = addrs[i];
-		int fd = socket(a.ss_family, SOCK_STREAM, 0);
-		if(fd < 0)
-			continue;
-		setNonBlocking(fd);
-		setTcpOptions(fd);
-		int r = ::connect(fd, (sockaddr*)&a, addrLen(a));
-		if(r != 0 && errno != EINPROGRESS)
-		{
-			::close(fd);
-			continue;
-		}
-		auto c = addConn(fd, kind);
-		c->connecting = true;
-		c->addrs = std::move(addrs);
-		c->addrIdx = i;
-		c->attemptStart = Clock::now();
+	auto c = addConn(-1, kind);
+	c->connecting = true;
+	c->addrs = std::move(addrs);
+	c->addrIdx = size_t(-1);
+	if(tryNextAddress(*c))
 		return true;
-	}
+	conns.erase(c->handle);
 	err = std::format("无法连接到 {}", name);
 	return false;
 }
 
-// the connection's next address after one that failed or didn't answer
+bool Core::hasAltNetwork() const
+{
+	return config.altNetwork.ready && config.altNetwork.bind;
+}
+
+// a non-blocking connect started, the default way or through config.altNetwork; -1 if it can't
+int Core::openSocketTo(const sockaddr_storage &a, bool alt)
+{
+	int fd = socket(a.ss_family, SOCK_STREAM, 0);
+	if(fd < 0)
+		return -1;
+	setNonBlocking(fd);
+	setTcpOptions(fd);
+	auto &bind = alt ? config.altNetwork.bind : config.bindDefault;
+	if((bind && !bind(fd)) || (::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS))
+	{
+		::close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+// the connection's next address after one that failed or didn't answer: all of
+// them the default way, then all of them again through config.altNetwork
 bool Core::tryNextAddress(Conn &c)
 {
-	while(++c.addrIdx < c.addrs.size())
+	while(true)
 	{
-		auto &a = c.addrs[c.addrIdx];
-		int fd = socket(a.ss_family, SOCK_STREAM, 0);
-		if(fd < 0)
-			continue;
-		setNonBlocking(fd);
-		setTcpOptions(fd);
-		if(::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS)
+		while(++c.addrIdx < c.addrs.size())
 		{
-			::close(fd);
-			continue;
+			int fd = openSocketTo(c.addrs[c.addrIdx], c.altPass);
+			if(fd < 0)
+				continue;
+			if(c.fd >= 0)
+				::close(c.fd);
+			c.fd = fd;
+			c.attemptStart = Clock::now();
+			return true;
 		}
-		::close(c.fd);
-		c.fd = fd;
-		c.attemptStart = Clock::now();
-		return true;
+		if(c.altPass || !hasAltNetwork() || c.addrs.empty())
+			return false;
+		c.altPass = true;
+		c.addrIdx = size_t(-1);
+		post(EventType::notice, std::format("连不上，改用{}试试…", config.altNetwork.name));
+		if(!config.altNetwork.ready())
+		{
+			// it takes a moment to come up
+			if(c.fd >= 0)
+				::close(c.fd);
+			c.fd = -1;
+			c.waitingAlt = true;
+			c.altWaitStart = Clock::now();
+			post(EventType::status);
+			return true;
+		}
 	}
-	return false;
+}
+
+void Core::checkAltWait(Conn &c, Clock::time_point now)
+{
+	if(config.altNetwork.ready())
+	{
+		c.waitingAlt = false;
+		c.addrIdx = size_t(-1);
+		if(!tryNextAddress(c))
+			closeConn(c, std::format("通过{}也连不上，请检查地址", config.altNetwork.name));
+	}
+	else if(now - c.altWaitStart > std::chrono::seconds{config.altNetwork.waitSecs})
+	{
+		closeConn(c, std::format("连不上，{}也没有打开（请打开手机的移动数据）", config.altNetwork.name));
+	}
+}
+
+bool Core::viaAltNetwork() const
+{
+	std::scoped_lock l{m};
+	return viaAlt_;
 }
 
 void Core::acceptClient(int listenFd)
@@ -2639,7 +2684,12 @@ void Core::periodic(Clock::time_point now)
 		if(c->dead)
 			continue;
 		// an address that doesn't answer gets a short wait when there are others to try
-		if(c->connecting && now - c->attemptStart > (c->addrIdx + 1 < c->addrs.size() ? 4s : connectTimeout))
+		bool moreToTry = c->addrIdx + 1 < c->addrs.size() || (!c->altPass && hasAltNetwork());
+		if(c->connecting && c->waitingAlt)
+		{
+			checkAltWait(*c, now);
+		}
+		else if(c->connecting && now - c->attemptStart > (moreToTry ? 4s : connectTimeout))
 		{
 			if(!tryNextAddress(*c))
 				closeConn(*c, "连接超时，请检查地址，或对方的网络是否允许连入");
@@ -2830,6 +2880,11 @@ void Core::netLoop()
 						}
 						c.connecting = false;
 						c.lastRecv = Clock::now();
+						if(c.altPass)
+						{
+							viaAlt_ = true;
+							post(EventType::notice, std::format("已通过{}连上", config.altNetwork.name));
+						}
 						switch(c.kind)
 						{
 							case kPeer:
@@ -2884,7 +2939,8 @@ void Core::netLoop()
 				auto c = std::move(it->second);
 				it = conns.erase(it);
 				onConnClosed(*c, c->deadReason);
-				::close(c->fd);
+				if(c->fd >= 0)
+					::close(c->fd);
 			}
 			else
 			{

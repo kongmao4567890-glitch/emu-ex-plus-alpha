@@ -263,6 +263,11 @@ public:
 	std::string networkAddresses() const;
 	// Wi-Fi may drop broadcast packets to save power, this lets them in (LAN room search)
 	void setMulticastLock(bool on) const;
+	// mobile data kept up alongside Wi-Fi (Android 6+), for a connection the Wi-Fi can't get
+	// through: true when it's been asked for (on Wi-Fi), mobileNetwork() is its handle
+	// (for android_setsocknetwork()) once it's up, 0 before
+	bool setMobileNetwork(bool on) const;
+	uint64_t mobileNetwork() const;
 	void setClipboardText(std::string_view text) const;
 	// the clipboard's text, empty if none (main thread, when the app is in front)
 	std::string clipboardText() const;

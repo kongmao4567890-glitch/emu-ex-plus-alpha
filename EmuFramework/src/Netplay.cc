@@ -33,6 +33,9 @@
 #include <random>
 #include <sstream>
 #include <utility>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 import imagine;
 
 namespace EmuEx
@@ -53,7 +56,7 @@ std::string NetplaySettings::serialize() const
 	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
 		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay))
-		+ std::format("seats={}\n", playerSeats);
+		+ std::format("seats={}\nmobile={}\n", playerSeats, int(mobileFallback));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -89,6 +92,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "duck") duckVolume = num(v, 0, 100, 30);
 		else if(k == "chatov") chatOverlay = num(v, 0, 1, 1);
 		else if(k == "seats") playerSeats = num(v, 1, 8, 2);
+		else if(k == "mobile") mobileFallback = num(v, 0, 1, 1);
 	}
 }
 
@@ -177,7 +181,26 @@ struct NetplayManager::Impl
 	bool micMuted{};
 	unsigned ticks{};
 	Netplay::PortMapStatus::State lastPortMap{};
+	// mobile data alongside Wi-Fi: asked for while in a session, its handle once it's up
+	bool mobileAsked{};
+	std::atomic<uint64_t> mobileNet{};
 };
+
+// sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
+static bool bindSocketToNetwork([[maybe_unused]] int fd, [[maybe_unused]] uint64_t handle)
+{
+	#ifdef __ANDROID__
+	using SetSockNetwork = int (*)(uint64_t, int);
+	static SetSockNetwork setSockNetwork = []() -> SetSockNetwork
+	{
+		auto lib = dlopen("libandroid.so", RTLD_NOW);
+		return lib ? reinterpret_cast<SetSockNetwork>(dlsym(lib, "android_setsocknetwork")) : nullptr;
+	}();
+	return handle && setSockNetwork && setSockNetwork(handle, fd) == 0;
+	#else
+	return false;
+	#endif
+}
 
 NetplayManager::NetplayManager(EmuApp &app):
 	app{app},
@@ -247,6 +270,7 @@ void NetplayManager::setActive(bool on)
 	{
 		impl->tickTimer.cancel();
 		impl->voice.stop();
+		useMobileNetwork(false);
 		app.audio.setDuckLevel(1.f);
 		app.viewController().inputView.chatOverlay().clear();
 		impl->wasInSync = false;
@@ -274,14 +298,43 @@ static void prepareCore(NetplayManager &mgr, Netplay::Core &c, EmuApp &app)
 	c.config.frameMs = 1000. / std::clamp(hz, 30., 120.);
 }
 
+// On Wi-Fi with mobile data also on, mobile data is brought up next to it: a host's
+// mobile data address goes in the invitation (it can be reached that way when the Wi-Fi
+// lets nothing in), and a joiner tries the addresses again that way when none answers
+// through the Wi-Fi.
+void NetplayManager::useMobileNetwork(bool on)
+{
+	auto ctx = app.appContext();
+	bool want = on && settings.mobileFallback;
+	if(want || impl->mobileAsked)
+		impl->mobileAsked = ctx.setMobileNetwork(want);
+	impl->mobileNet = impl->mobileAsked ? ctx.mobileNetwork() : 0;
+	auto &alt = impl->core.config.altNetwork;
+	if(impl->mobileAsked)
+	{
+		log.info("mobile data asked for alongside Wi-Fi");
+		alt.ready = [this]{ return impl->mobileNet.load(std::memory_order_relaxed) != 0; };
+		alt.bind = [this](int fd){ return bindSocketToNetwork(fd, impl->mobileNet.load(std::memory_order_relaxed)); };
+	}
+	else
+	{
+		alt.ready = {};
+		alt.bind = {};
+	}
+}
+
 bool NetplayManager::hostRoom(std::string &err)
 {
 	auto &c = impl->core;
 	c.stop();
 	prepareCore(*this, c, app);
+	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
 	if(!c.startHost(settings.port, err))
+	{
+		useMobileNetwork(false);
 		return false;
+	}
 	chat.clear();
 	unreadChat = 0;
 	addSystemLine(std::format("房间已创建，端口 {}", settings.port));
@@ -299,9 +352,13 @@ bool NetplayManager::hostRelayRoom(std::string &err)
 	auto &c = impl->core;
 	c.stop();
 	prepareCore(*this, c, app);
+	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
 	if(!c.startHostRelay(settings.relayAddr, err))
+	{
+		useMobileNetwork(false);
 		return false;
+	}
 	chat.clear();
 	unreadChat = 0;
 	addSystemLine("正在通过中转服务器创建房间…");
@@ -314,9 +371,13 @@ bool NetplayManager::joinRoom(const std::string &addr, std::string &err)
 	auto &c = impl->core;
 	c.stop();
 	prepareCore(*this, c, app);
+	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
 	if(!c.startClient(addr, err))
+	{
+		useMobileNetwork(false);
 		return false;
+	}
 	settings.lastAddr = addr;
 	chat.clear();
 	unreadChat = 0;
@@ -338,9 +399,13 @@ bool NetplayManager::joinRoom(std::vector<std::string> addrs, std::string &err)
 	auto &c = impl->core;
 	c.stop();
 	prepareCore(*this, c, app);
+	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
 	if(!c.startClient(addrs, err))
+	{
+		useMobileNetwork(false);
 		return false;
+	}
 	settings.lastAddr = addrs.front();
 	chat.clear();
 	unreadChat = 0;
@@ -394,9 +459,13 @@ bool NetplayManager::joinRelayRoom(const std::string &code, std::string &err)
 	auto &c = impl->core;
 	c.stop();
 	prepareCore(*this, c, app);
+	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
 	if(!c.startClientRelay(settings.relayAddr, code, err))
+	{
+		useMobileNetwork(false);
 		return false;
+	}
 	settings.lastRoomCode = code;
 	chat.clear();
 	unreadChat = 0;
@@ -598,15 +667,19 @@ std::string NetplayManager::statusText() const
 		return std::format("房主（{}）· {} 人{}{}", where, players, watching ? std::format("（{} 人观战）", watching) : std::string{},
 			c.inSync() ? " · 对战中" : "");
 	}
-	if(c.inSync())
-		return c.localSlot() >= 0 ? std::format("已加入 · {}P · {} 人 · 延迟 {} 帧", c.localSlot() + 1, players, c.inputDelay()) :
-			std::format("观战中 · {} 人 · 点自己的名字可以上场", players);
-	auto host = c.hostGame();
-	if(!host.hasGame)
-		return std::format("已加入 · {} 人 · 等待房主打开游戏", players);
-	if(!c.wantsReady())
-		return std::format("已加入 · 请打开与房主相同的游戏：{}", host.contentName);
-	return std::format("已加入 · {} 人 · 正在同步…", players);
+	auto clientStatus = [&]() -> std::string
+	{
+		if(c.inSync())
+			return c.localSlot() >= 0 ? std::format("已加入 · {}P · {} 人 · 延迟 {} 帧", c.localSlot() + 1, players, c.inputDelay()) :
+				std::format("观战中 · {} 人 · 点自己的名字可以上场", players);
+		auto host = c.hostGame();
+		if(!host.hasGame)
+			return std::format("已加入 · {} 人 · 等待房主打开游戏", players);
+		if(!c.wantsReady())
+			return std::format("已加入 · 请打开与房主相同的游戏：{}", host.contentName);
+		return std::format("已加入 · {} 人 · 正在同步…", players);
+	};
+	return c.viaAltNetwork() ? clientStatus() + " · 走手机流量" : clientStatus();
 }
 
 void NetplayManager::sendChat(std::string_view text)
@@ -840,6 +913,13 @@ void NetplayManager::tick()
 	{
 		impl->micPermissionAsked = false;
 		applyVoiceSettings();
+	}
+	// mobile data comes up (or goes away) a little after it's asked for
+	if(impl->mobileAsked)
+	{
+		auto net = app.appContext().mobileNetwork();
+		if(net != impl->mobileNet.exchange(net))
+			log.info("mobile data alongside Wi-Fi: {}", net ? "up" : "down");
 	}
 	if(auto pm = c.portMapStatus(); pm.state != impl->lastPortMap)
 	{

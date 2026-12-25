@@ -585,6 +585,81 @@ static void testFallback()
 	close(bh);
 }
 
+// Wi-Fi on, but it can't reach the host: the addresses again through mobile data
+static void testAltNetwork()
+{
+	std::printf("== Wi-Fi can't get through: mobile data instead\n");
+	uint16_t port = 49960 + getpid() % 30;
+	Node host{"房主", 71};
+	std::string err;
+	host.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	auto addr = "127.0.0.1:" + std::to_string(port);
+	auto hasEvent = [](Node &n, std::string_view text)
+	{
+		std::scoped_lock l{n.evMutex};
+		return std::ranges::any_of(n.events, [&](auto &e){ return e.text.find(text) != std::string::npos; });
+	};
+	// the default way fails, mobile data is up
+	{
+		Node a{"流量党", 72};
+		a.core.setGame(game);
+		std::atomic_int altBinds{};
+		a.core.config.bindDefault = [](int){ return false; };
+		a.core.config.altNetwork.ready = []{ return true; };
+		a.core.config.altNetwork.bind = [&](int){ altBinds++; return true; };
+		CHECK(a.core.startClient(std::vector<std::string>{addr}, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return a.core.phase() == Phase::open; }, 8s), "not through mobile data, phase %d", int(a.core.phase()));
+		CHECK(a.core.viaAltNetwork(), "not marked as through mobile data");
+		CHECK(altBinds > 0, "mobile data's socket binding not used");
+		CHECK(hasEvent(a, "已通过手机流量连上"), "no notice about mobile data");
+		a.core.stop();
+	}
+	// Wi-Fi works: mobile data isn't touched
+	{
+		Node b{"WiFi党", 73};
+		b.core.setGame(game);
+		std::atomic_int altBinds{};
+		b.core.config.altNetwork.ready = []{ return true; };
+		b.core.config.altNetwork.bind = [&](int){ altBinds++; return true; };
+		CHECK(b.core.startClient(std::vector<std::string>{addr}, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return b.core.phase() == Phase::open; }, 8s), "Wi-Fi join: phase %d", int(b.core.phase()));
+		CHECK(!b.core.viaAltNetwork() && altBinds == 0, "used mobile data with Wi-Fi working");
+		b.core.stop();
+	}
+	// mobile data takes a moment to come up
+	{
+		Node c{"慢流量", 74};
+		c.core.setGame(game);
+		std::atomic_bool up{};
+		c.core.config.bindDefault = [](int){ return false; };
+		c.core.config.altNetwork.ready = [&]{ return up.load(); };
+		c.core.config.altNetwork.bind = [](int){ return true; };
+		auto t0 = Clock::now();
+		CHECK(c.core.startClient(std::vector<std::string>{addr}, err), "%s", err.c_str());
+		std::this_thread::sleep_for(1500ms);
+		CHECK(c.core.phase() != Phase::failed, "gave up before mobile data came up");
+		up = true;
+		CHECK(waitFor([&]{ return c.core.phase() == Phase::open; }, 8s), "after mobile data came up: phase %d", int(c.core.phase()));
+		std::printf("   connected %.1fs after starting, mobile data up after 1.5s\n", std::chrono::duration<double>(Clock::now() - t0).count());
+		c.core.stop();
+	}
+	// no mobile data at all: says so
+	{
+		Node d{"没流量", 75};
+		d.core.setGame(game);
+		d.core.config.bindDefault = [](int){ return false; };
+		d.core.config.altNetwork.ready = []{ return false; };
+		d.core.config.altNetwork.bind = [](int){ return true; };
+		d.core.config.altNetwork.waitSecs = 2;
+		CHECK(d.core.startClient(std::vector<std::string>{addr}, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return d.core.phase() == Phase::failed; }, 8s), "no mobile data: phase %d", int(d.core.phase()));
+		CHECK(hasEvent(d, "移动数据"), "no word about turning on mobile data");
+		d.core.stop();
+	}
+	host.core.stop();
+}
+
 // a home router that speaks just enough UPnP
 struct FakeRouter
 {
@@ -923,6 +998,7 @@ int main(int argc, char **argv)
 	testAddresses();
 	testRejects();
 	testFallback();
+	testAltNetwork();
 	testPortMapping();
 	testFileTransfer();
 	testSpectators();

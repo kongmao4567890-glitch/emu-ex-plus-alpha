@@ -129,6 +129,9 @@ static constexpr std::string_view helpText =
 	"房主在「更多联机方式」里填中转服务器地址，点「通过中转服务器创建房间」，再照常邀请好友（服务器地址和房间号都在邀请里，好友不用另外填）。\n"
 	"房主在家里 WiFi 下时，模拟器会自动请求路由器打开端口（UPnP，大多数路由器默认支持），成功后房主页面会出现「互联网地址 IPv4」，"
 	"邀请里也会带上，不同网络的好友直接就能连。宽带没有公网 IPv4（运营商内网）时这招无效，页面会提示。\n"
+	"WiFi 和手机流量都开着时（Android 6 以上），联机会同时备好手机流量：加入时 WiFi 连不上，就自动改走手机流量再试一遍，"
+	"连上后状态栏会显示「走手机流量」；开房时邀请里也会带上手机流量的地址，WiFi 不让外面连进来时，好友可以从这个地址连。"
+	"只有这条联机连接走流量，其他应用照常用 WiFi，流量用得很少（语音每分钟约 0.2 MB）。不需要时在「高级」里关掉「WiFi 连不上时自动用手机流量」。\n"
 	"地址在重新联网后会变，每次开房请重新发邀请。\n""\n"
 	"【对战】房主是 1P，加入的人依次是 2P、3P…，超过游戏支持的人数时为观战。"
 	"双方的游戏画面完全同步：任何一方按键都会在同一帧生效，网络慢时会稍微等一下对方。"
@@ -679,6 +682,16 @@ public:
 					app().postMessage(3, false, "下次创建房间时生效");
 			}
 		},
+		mobileFallback
+		{
+			"WiFi 连不上时自动用手机流量", attach, app().netplay.settings.mobileFallback,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.mobileFallback = item.flipBoolValue(*this);
+				if(app().netplay.isActive())
+					app().postMessage(3, false, "下次创建或加入房间时生效");
+			}
+		},
 		autoResync
 		{
 			"不同步时自动纠正", attach, app().netplay.settings.autoResync,
@@ -751,7 +764,7 @@ private:
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem playerSeats, inputDelay;
 	std::vector<Netplay::PeerInfo> peerInfo;
-	BoolMenuItem portMapping, autoResync;
+	BoolMenuItem portMapping, mobileFallback, autoResync;
 	TextMenuItem help;
 	std::vector<MenuItem*> items;
 
@@ -1082,6 +1095,7 @@ private:
 		items.push_back(&advancedHeading);
 		items.push_back(&inputDelay);
 		items.push_back(&portMapping);
+		items.push_back(&mobileFallback);
 		items.push_back(&autoResync);
 		items.push_back(&help);
 		if(active)

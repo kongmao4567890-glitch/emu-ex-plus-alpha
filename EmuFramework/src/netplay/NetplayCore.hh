@@ -156,6 +156,18 @@ public:
 		// host: ask the home router to forward the port (UPnP)
 		bool portMapping{true};
 		std::string portMapSearchAddr{PortMapper::defaultSearchAddr};
+		// Another way out, tried with every address once they've all failed the system's
+		// default way (Android: mobile data while on a Wi-Fi that can't get through).
+		// Called on the network thread; leave the functions empty for none.
+		struct AltNetwork
+		{
+			std::function<bool()> ready;      // up and usable now
+			std::function<bool(int fd)> bind; // send this socket that way
+			std::string name{"手机流量"};
+			int waitSecs{10};                 // how long to wait for it to come up
+		};
+		AltNetwork altNetwork;
+		std::function<bool(int fd)> bindDefault; // tests: false makes the default way fail
 	};
 
 	using WakeDelegate = std::function<void()>;
@@ -194,6 +206,8 @@ public:
 	uint16_t port() const;
 	std::string roomCode() const;
 	std::string relayAddress() const;
+	// connected to the host through config.altNetwork
+	bool viaAltNetwork() const;
 	std::vector<PeerInfo> peers() const;
 	int selfId() const;
 	GameInfo hostGame() const;
@@ -327,6 +341,7 @@ private:
 	std::vector<std::pair<int, std::vector<uint8_t>>> voiceOut; // heard, delivered outside the lock
 	Clock::time_point talkingSent{};
 	bool talking_{};
+	bool viaAlt_{};
 
 	// lockstep, shared with the emulation thread under m
 	bool synced{};
@@ -402,6 +417,9 @@ private:
 	bool connectTo(const std::string &host, uint16_t port, int kind, std::string &err);
 	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err);
 	bool tryNextAddress(Conn &);
+	int openSocketTo(const sockaddr_storage &, bool alt);
+	bool hasAltNetwork() const;
+	void checkAltWait(Conn &, Clock::time_point now);
 	void sendPeerList();
 	void sendGameInfo(Conn *only = nullptr);
 	void updateReady();

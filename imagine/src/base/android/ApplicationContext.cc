@@ -649,6 +649,45 @@ void ApplicationContext::setMulticastLock(bool on) const
 		env->ExceptionClear();
 }
 
+bool ApplicationContext::setMobileNetwork(bool on) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jboolean)> jSetMobileNetwork{env, baseActivity, "setMobileNetwork", "(Z)Z"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jSetMobileNetwork)
+	{
+		env->ExceptionClear();
+		return false;
+	}
+	bool asked = jSetMobileNetwork(env, baseActivity, on);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return false;
+	}
+	return asked;
+}
+
+uint64_t ApplicationContext::mobileNetwork() const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jlong()> jMobileNetwork{env, baseActivity, "mobileNetwork", "()J"};
+	if(!jMobileNetwork)
+	{
+		env->ExceptionClear();
+		return 0;
+	}
+	auto handle = jMobileNetwork(env, baseActivity);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return 0;
+	}
+	return uint64_t(handle);
+}
+
 void ApplicationContext::setClipboardText(std::string_view text) const
 {
 	auto env = mainThreadJniEnv();
