@@ -195,6 +195,12 @@ public:
 	// tries each address in turn until one answers (an invitation's LAN and internet addresses)
 	bool startClient(const std::vector<std::string> &addrs, std::string &err);
 	bool startClientRelay(const std::string &relayAddr, const std::string &roomCode, std::string &err);
+	// When the host's network lets no connection in (some phone networks), the host
+	// connects to the joiner instead: the joiner listens on the port (and sends the host
+	// makeCallBack()'s message), the host calls connectToJoiner() with its addresses
+	bool startClientListen(uint16_t port, std::string &err);
+	bool waitingForHost() const;
+	bool connectToJoiner(const std::vector<std::string> &addrs, std::string &err);
 	void stop();
 	// LAN room search, the extra broadcast addresses are the interfaces' own
 	bool startDiscovery(std::vector<std::string> broadcastAddrs);
@@ -349,6 +355,10 @@ private:
 	bool viaAlt_{};
 	// UDP next to the TCP connections, on the room's port at the host
 	int udpFd{-1};
+	bool udpV6{};                                 // host: an IPv6 (dual stack) socket
+	bool listening_{};                            // client: waiting for the host to connect here
+	Clock::time_point listenStart{};
+	uint16_t hostUdpPort_{};                      // client: the host's room port, for UDP
 	uint32_t udpToken_{};                         // client: given by the host
 	Clock::time_point udpHeard_{}, lastUdpPing{}; // client: last heard from the host
 	int udpInputsIn{}, udpVoiceIn{};
@@ -429,8 +439,9 @@ private:
 	void clientHandle(Conn &, uint8_t type, std::span<const uint8_t>);
 	void acceptClient(int listenFd);
 	bool connectTo(const std::string &host, uint16_t port, int kind, std::string &err);
-	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err);
+	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err, bool reverse = false);
 	bool tryNextAddress(Conn &);
+	void sendHello(Conn &);
 	int openSocketTo(const sockaddr_storage &, bool alt);
 	bool hasAltNetwork() const;
 	void checkAltWait(Conn &, Clock::time_point now);
@@ -498,12 +509,15 @@ struct Invitation
 	std::string app, host, game;
 	std::vector<std::string> addrs; // direct addresses, as written
 	std::string relay, roomCode;    // a room on a relay server
+	bool callBack{};                // a friend asking the host to connect to them (addrs are theirs)
 	bool empty() const { return addrs.empty() && roomCode.empty(); }
 };
 
 std::string makeInvitation(std::string_view app, std::string_view hostName, std::string_view game,
 	std::span<const JoinAddress> addrs, std::string_view relay, std::string_view roomCode);
 Invitation parseInvitation(std::string_view text);
+// a joiner who can't get into the host's room asking the host to connect to them
+std::string makeCallBack(std::string_view app, std::string_view name, std::span<const JoinAddress> addrs);
 // addresses written in text: IPv4 with an optional port, IPv6 bare or as [addr]:port
 std::vector<std::string> findAddresses(std::string_view text);
 // the order to try an invitation's addresses in from this device: its own LAN

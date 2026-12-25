@@ -132,6 +132,8 @@ static constexpr std::string_view helpText =
 	"WiFi 和手机流量都开着时（Android 6 以上），联机会同时备好手机流量：加入时 WiFi 连不上，就自动改走手机流量再试一遍，"
 	"连上后状态栏会显示「走手机流量」；开房时邀请里也会带上手机流量的地址，WiFi 不让外面连进来时，好友可以从这个地址连。"
 	"只有这条联机连接走流量，其他应用照常用 WiFi，流量用得很少（语音每分钟约 0.2 MB）。不需要时在「高级」里关掉「WiFi 连不上时自动用手机流量」。\n"
+	"进不了对方的房间、对方却能进你的房间时，是对方的网络不让别人连进去（部分地区的手机流量就是这样）："
+	"点「请房主连我」，把消息发给房主，房主复制后在联机页面点「发现好友的请求」就会连过来（房主没开房会自动开）。\n"
 	"地址在重新联网后会变，每次开房请重新发邀请。\n""\n"
 	"【对战】房主是 1P，加入的人依次是 2P、3P…，超过游戏支持的人数时为观战。"
 	"双方的游戏画面完全同步：任何一方按键都会在同一帧生效，网络慢时会稍微等一下对方。"
@@ -416,6 +418,17 @@ public:
 					return;
 				}
 				pushAndShow(makeView<NetplayRoomsView>(), e);
+			}
+		},
+		callMe
+		{
+			"请房主连我（进不了对方的房间时）", attach,
+			[this]
+			{
+				std::string err;
+				if(!app().netplay.waitForHost(err))
+					app().postErrorMessage(5, err);
+				refresh();
 			}
 		},
 		invite
@@ -722,11 +735,13 @@ public:
 			}
 		}
 	{
-		// someone sent an invitation and it's been copied: offer it at the top
-		if(!app().netplay.isActive())
+		// someone sent an invitation and it's been copied: offer it at the top (a friend's
+		// call back also while hosting)
+		if(!app().netplay.isActive() || app().netplay.isHost())
 		{
 			auto inv = Netplay::parseInvitation(appContext().clipboardText());
-			if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}))
+			if(!inv.empty() && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}) &&
+				(!app().netplay.isActive() || inv.callBack))
 				clipInvite = std::move(inv);
 		}
 		app().netplay.addListener(this, [this]
@@ -755,7 +770,7 @@ private:
 	bool stale{};
 	std::string shownState; // what the rows were last made from
 	TextHeadingMenuItem status;
-	TextMenuItem foundInvite, joinFriend, invite;
+	TextMenuItem foundInvite, joinFriend, callMe, invite;
 	TextHeadingMenuItem moreHeading;
 	std::optional<Netplay::Invitation> clipInvite;
 	DualTextMenuItem nickname;
@@ -1039,7 +1054,7 @@ private:
 			if(!p.isSelf && p.rttMs >= 0)
 				info = std::format("{} ms", p.rttMs);
 			if(!p.ready && !p.isHost)
-				info += info.empty() ? "未同步" : " · 未同步";
+				info += info.empty() ? "没打开同一个游戏" : " · 没打开同一个游戏";
 			// the host manages everyone, the others their own seat
 			bool canAct = c.isHost() ? !p.isSelf : p.isSelf;
 			peerItems.emplace_back(who, info, attachParams(), [this, i](const Input::Event &e){ peerMenu(i, e); });
@@ -1052,15 +1067,21 @@ private:
 			if(clipInvite)
 			{
 				auto &inv = *clipInvite;
-				foundInvite.compile(std::format("发现好友的邀请：{}{}，点这里加入", inv.host.empty() ? std::string{"好友"} : inv.host,
-					inv.game.empty() ? std::string{} : std::format("的《{}》", inv.game)));
+				foundInvite.compile(inv.callBack ?
+					std::format("发现好友的请求：{} 进不了你的房间，点这里开房连过去", inv.host.empty() ? std::string{"好友"} : inv.host) :
+					std::format("发现好友的邀请：{}{}，点这里加入", inv.host.empty() ? std::string{"好友"} : inv.host,
+						inv.game.empty() ? std::string{} : std::format("的《{}》", inv.game)));
 				items.push_back(&foundInvite);
 			}
 			items.push_back(&joinFriend);
+			if(app().netplay.lastJoinFailed)
+				items.push_back(&callMe);
 			items.push_back(&host);
 			items.push_back(&moreHeading);
 			items.push_back(&search);
 			items.push_back(&joinAddr);
+			if(!app().netplay.lastJoinFailed)
+				items.push_back(&callMe);
 			items.push_back(&relayHost);
 			items.push_back(&relayJoin);
 			items.push_back(&nickname);
@@ -1069,6 +1090,12 @@ private:
 		}
 		else
 		{
+			if(c.isHost() && clipInvite && clipInvite->callBack)
+			{
+				foundInvite.compile(std::format("发现好友的请求：{} 进不了你的房间，点这里连过去",
+					clipInvite->host.empty() ? std::string{"好友"} : clipInvite->host));
+				items.push_back(&foundInvite);
+			}
 			if(c.isHost() && c.phase() == Netplay::Phase::open)
 				items.push_back(&invite);
 			for(auto *a : addrOrder)

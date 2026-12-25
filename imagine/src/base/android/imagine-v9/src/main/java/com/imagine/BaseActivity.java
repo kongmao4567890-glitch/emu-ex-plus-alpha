@@ -987,34 +987,75 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 	// cancelling takes the speaker's sound (the game's too) out of the microphone, as other
 	// games' voice chat does. Not with earphones (no echo, and it would move Bluetooth audio
 	// to the low quality call link). True when it's on.
-	private int savedAudioMode = -1;
+	private int savedAudioMode = -1; // the audio thread's
 	private boolean savedSpeakerphone;
+	private boolean voiceCallMode;
+	private java.util.concurrent.ExecutorService audioModeThread;
 
+	// The switch itself on a thread of its own: on some phones setMode() takes seconds
+	// while the audio hardware changes over, the app's main thread mustn't wait for it
+	// (the system closes apps that don't answer). The streams already open get moved
+	// over by the system (the app opens them again when told they were cut off).
 	boolean setVoiceCallMode(boolean on)
 	{
 		try
 		{
-			AudioManager am = (AudioManager)getSystemService(Context.AUDIO_SERVICE);
+			final AudioManager am = (AudioManager)getSystemService(Context.AUDIO_SERVICE);
 			if(am == null)
 				return false;
+			if(audioModeThread == null)
+				audioModeThread = java.util.concurrent.Executors.newSingleThreadExecutor();
 			if(!on)
 			{
-				if(savedAudioMode != -1)
+				if(!voiceCallMode)
+					return false;
+				voiceCallMode = false;
+				audioModeThread.execute(new Runnable()
 				{
-					am.setSpeakerphoneOn(savedSpeakerphone);
-					am.setMode(savedAudioMode);
-					savedAudioMode = -1;
-				}
+					@Override public void run()
+					{
+						try
+						{
+							if(savedAudioMode != -1)
+							{
+								am.setSpeakerphoneOn(savedSpeakerphone);
+								am.setMode(savedAudioMode);
+								savedAudioMode = -1;
+							}
+						}
+						catch(Throwable e)
+						{
+							Log.w("BaseActivity", "voice call mode off: " + e);
+						}
+					}
+				});
 				return false;
 			}
-			if(savedAudioMode != -1)
+			if(voiceCallMode)
 				return true;
 			if(earphonesConnected(am))
 				return false;
-			savedAudioMode = am.getMode();
-			savedSpeakerphone = am.isSpeakerphoneOn();
-			am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-			am.setSpeakerphoneOn(true); // the loudspeaker, not the earpiece
+			voiceCallMode = true;
+			audioModeThread.execute(new Runnable()
+			{
+				@Override public void run()
+				{
+					try
+					{
+						if(savedAudioMode == -1)
+						{
+							savedAudioMode = am.getMode();
+							savedSpeakerphone = am.isSpeakerphoneOn();
+						}
+						am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+						am.setSpeakerphoneOn(true); // the loudspeaker, not the earpiece
+					}
+					catch(Throwable e)
+					{
+						Log.w("BaseActivity", "voice call mode: " + e);
+					}
+				}
+			});
 			return true;
 		}
 		catch(Throwable e)

@@ -88,6 +88,32 @@ constexpr auto udpFresh = 3s;        // heard from within this: the UDP way work
 constexpr auto udpPingInterval = 500ms;
 constexpr size_t udpResend = 8;      // frames of keys in every packet (a lost one is in the next)
 constexpr size_t maxDatagram = 1400;
+// where a datagram came in (IPV6_PKTINFO / IP_PKTINFO), so the answer leaves the same way:
+// the same network on a phone with Wi-Fi and mobile data both up, and the same address
+// when there are several (IPv6's temporary ones), as the client only takes it from there
+#ifndef IPV6_RECVPKTINFO
+#define IPV6_RECVPKTINFO 49
+#endif
+#ifndef IPV6_PKTINFO
+#define IPV6_PKTINFO 50
+#endif
+#ifndef IP_PKTINFO
+#define IP_PKTINFO 8
+#endif
+struct Pktinfo6 { in6_addr addr; unsigned ifindex; };       // struct in6_pktinfo
+struct Pktinfo4 { int ifindex; in_addr specDst, addr; };     // struct in_pktinfo
+
+// CMSG_NXTHDR(), whose function armv7's old sysroot lacks
+cmsghdr *nextCmsg(msghdr &msg, cmsghdr *cm)
+{
+	if(cm->cmsg_len < sizeof(cmsghdr))
+		return nullptr;
+	auto next = (cmsghdr*)((uint8_t*)cm + CMSG_ALIGN(cm->cmsg_len));
+	auto end = (uint8_t*)msg.msg_control + msg.msg_controllen;
+	if((uint8_t*)next + sizeof(cmsghdr) > end || (uint8_t*)next + CMSG_ALIGN(next->cmsg_len) > end)
+		return nullptr;
+	return next;
+}
 
 constexpr size_t maxMessageSize = 96 * 1024 * 1024;
 constexpr size_t maxNameBytes = 30;
@@ -449,6 +475,19 @@ static constexpr std::string_view netLabel = "不同网络：";
 static constexpr std::string_view vpnLabel = "组网VPN：";
 static constexpr std::string_view relayLabel = "中转服务器：";
 static constexpr std::string_view codeLabel = "房间号：";
+static constexpr std::string_view callBackTail = " 请房主连我】";
+static constexpr std::string_view callBackLabel = "连我：";
+
+std::string makeCallBack(std::string_view app, std::string_view name, std::span<const JoinAddress> addrs)
+{
+	std::string s = std::format("【{}{}{} 加入不了你的房间（你的网络不让别人连进来），换你连他\n", app, callBackTail, name);
+	s += std::format("房主复制这整条消息，打开 {} → 联机对战 → 点最上面的「发现好友的请求」，就会连过去（没开房会自动开）\n", app);
+	std::string list;
+	for(auto &a : addrs)
+		list += list.empty() ? a.text : " " + a.text;
+	s += std::format("{}{}\n", callBackLabel, list);
+	return s;
+}
 
 std::string makeInvitation(std::string_view app, std::string_view hostName, std::string_view game,
 	std::span<const JoinAddress> addrs, std::string_view relay, std::string_view roomCode)
@@ -581,6 +620,21 @@ static std::string_view afterLabel(std::string_view text, std::string_view label
 Invitation parseInvitation(std::string_view text)
 {
 	Invitation inv;
+	if(auto tail = text.find(callBackTail); tail != std::string_view::npos)
+	{
+		inv.callBack = true;
+		auto open = text.rfind("【", tail);
+		if(open != std::string_view::npos)
+			inv.app = text.substr(open + std::string_view{"【"}.size(), tail - open - std::string_view{"【"}.size());
+		auto rest = text.substr(tail + callBackTail.size());
+		if(auto sp = rest.find(" 加入不了"); sp != std::string_view::npos)
+			inv.host = rest.substr(0, sp); // who's asking
+		// the whole line after the label: all of the friend's addresses
+		auto at = text.find(callBackLabel);
+		auto line = at == std::string_view::npos ? text : text.substr(at + callBackLabel.size());
+		inv.addrs = findAddresses(line.substr(0, line.find('\n')));
+		return inv;
+	}
 	if(auto tail = text.find(inviteTail); tail != std::string_view::npos)
 	{
 		auto open = text.rfind("【", tail);
@@ -707,6 +761,7 @@ struct Core::Conn
 	size_t outPos{};
 	std::vector<sockaddr_storage> addrs;
 	size_t addrIdx{};
+	bool reverse{};    // host: connected out to a joiner waiting for it, who says hello
 	bool altPass{};    // trying the addresses through config.altNetwork
 	bool waitingAlt{}; // for config.altNetwork to come up, with no socket meanwhile
 	Clock::time_point altWaitStart{};
@@ -723,6 +778,11 @@ struct Core::Conn
 	sockaddr_storage udpAddr{};
 	socklen_t udpAddrLen{};
 	Clock::time_point udpHeard{};
+	Clock::time_point udpConfirmed{}; // the client says it hears the host's UDP
+	bool udpHasLocal{};               // where its datagrams came in, to answer from there
+	int udpIfindex{};
+	in6_addr udpLocal6{};
+	in_addr udpLocal4{};
 	// round trips, the last few (for the input delay)
 	std::array<int, 8> rtts{};
 	size_t rttCount{}, rttPos{};
@@ -1024,6 +1084,8 @@ void Core::stop()
 		q.clear();
 	udpToken_ = 0;
 	udpHeard_ = {};
+	hostUdpPort_ = 0;
+	listening_ = false;
 	sentInputs.clear();
 }
 
@@ -1359,10 +1421,13 @@ void Core::openHostUdp(uint16_t port)
 	if(!config.useUdp)
 		return;
 	int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+	int one = 1;
 	if(fd >= 0)
 	{
 		int zero = 0;
 		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+		setsockopt(fd, IPPROTO_IPV6, IPV6_RECVPKTINFO, &one, sizeof(one));
+		udpV6 = true;
 		sockaddr_in6 a{};
 		a.sin6_family = AF_INET6;
 		a.sin6_addr = in6addr_any;
@@ -1378,6 +1443,8 @@ void Core::openHostUdp(uint16_t port)
 		fd = socket(AF_INET, SOCK_DGRAM, 0);
 		if(fd < 0)
 			return;
+		setsockopt(fd, IPPROTO_IP, IP_PKTINFO, &one, sizeof(one));
+		udpV6 = false;
 		sockaddr_in a{};
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -1401,10 +1468,34 @@ void Core::openClientUdp(Conn &c)
 	socklen_t len = sizeof(peer);
 	if(getpeername(c.fd, (sockaddr*)&peer, &len) != 0)
 		return;
+	if(hostUdpPort_ && listening_)
+	{
+		// the host connected here from some port of its own: its UDP is on the room's port
+		// (otherwise the port connected to is right, also when a router forwards another)
+		if(peer.ss_family == AF_INET6)
+			((sockaddr_in6&)peer).sin6_port = htons(hostUdpPort_);
+		else
+			((sockaddr_in&)peer).sin_port = htons(hostUdpPort_);
+	}
 	int fd = socket(peer.ss_family, SOCK_DGRAM, 0);
 	if(fd < 0)
 		return;
 	setNonBlocking(fd);
+	if(listening_ && port_)
+	{
+		// the host connected here: it sends its first UDP to this port too, which opens
+		// the way back through its network
+		int one = 1;
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		sockaddr_storage local{};
+		socklen_t localLen = sizeof(local);
+		getsockname(c.fd, (sockaddr*)&local, &localLen);
+		if(local.ss_family == AF_INET6)
+			((sockaddr_in6&)local).sin6_port = htons(port_);
+		else
+			((sockaddr_in&)local).sin_port = htons(port_);
+		bind(fd, (sockaddr*)&local, localLen);
+	}
 	if((c.altPass && config.altNetwork.bind && !config.altNetwork.bind(fd)) || ::connect(fd, (sockaddr*)&peer, len) != 0)
 	{
 		::close(fd);
@@ -1416,11 +1507,13 @@ void Core::openClientUdp(Conn &c)
 	pingUdp(Clock::now());
 }
 
+// both ways: the host has heard the client and the client says it hears the host (a
+// client hearing the host's answers knows both already); otherwise everything goes by TCP
 bool Core::udpUp(const Conn &c) const
 {
 	auto now = Clock::now();
 	if(role_ == Role::host)
-		return udpFd >= 0 && c.udpAddrLen && now - c.udpHeard < udpFresh;
+		return udpFd >= 0 && c.udpAddrLen && now - c.udpHeard < udpFresh && now - c.udpConfirmed < udpFresh;
 	return udpFd >= 0 && now - udpHeard_ < udpFresh;
 }
 
@@ -1437,8 +1530,46 @@ void Core::sendUdp(const Conn &c, uint8_t kind, int from, std::span<const uint8_
 		return;
 	if(role_ == Role::host)
 	{
-		if(c.udpAddrLen)
-			::sendto(udpFd, w.b.data(), w.b.size(), MSG_DONTWAIT, (const sockaddr*)&c.udpAddr, c.udpAddrLen);
+		if(!c.udpAddrLen)
+			return;
+		iovec iov{w.b.data(), w.b.size()};
+		msghdr msg{};
+		msg.msg_name = (void*)&c.udpAddr;
+		msg.msg_namelen = c.udpAddrLen;
+		msg.msg_iov = &iov;
+		msg.msg_iovlen = 1;
+		alignas(cmsghdr) uint8_t ctl[CMSG_SPACE(sizeof(Pktinfo6))]{};
+		if(c.udpHasLocal)
+		{
+			// out the way it came in, from the address it was sent to
+			msg.msg_control = ctl;
+			auto cm = (cmsghdr*)ctl;
+			if(udpV6)
+			{
+				msg.msg_controllen = CMSG_SPACE(sizeof(Pktinfo6));
+				cm->cmsg_level = IPPROTO_IPV6;
+				cm->cmsg_type = IPV6_PKTINFO;
+				cm->cmsg_len = CMSG_LEN(sizeof(Pktinfo6));
+				Pktinfo6 pi{c.udpLocal6, unsigned(c.udpIfindex)};
+				std::memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+			}
+			else
+			{
+				msg.msg_controllen = CMSG_SPACE(sizeof(Pktinfo4));
+				cm->cmsg_level = IPPROTO_IP;
+				cm->cmsg_type = IP_PKTINFO;
+				cm->cmsg_len = CMSG_LEN(sizeof(Pktinfo4));
+				Pktinfo4 pi{c.udpIfindex, c.udpLocal4, {}};
+				std::memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+			}
+		}
+		if(::sendmsg(udpFd, &msg, MSG_DONTWAIT) < 0 && c.udpHasLocal)
+		{
+			// the way it came in is gone: let the system choose
+			msg.msg_control = nullptr;
+			msg.msg_controllen = 0;
+			::sendmsg(udpFd, &msg, MSG_DONTWAIT);
+		}
 	}
 	else
 	{
@@ -1453,6 +1584,8 @@ void Core::pingUdp(Clock::time_point now)
 	lastUdpPing = now;
 	Writer w;
 	w.u64(nowMicros());
+	// a client says whether it's been hearing the host, which the host can't know otherwise
+	w.u8(role_ == Role::client && now - udpHeard_ < udpFresh ? 1 : 0);
 	if(role_ == Role::host)
 	{
 		for(auto &[h, c] : conns)
@@ -1473,10 +1606,42 @@ void Core::handleUdp()
 	while(true)
 	{
 		sockaddr_storage src{};
-		socklen_t srcLen = sizeof(src);
-		auto n = ::recvfrom(udpFd, buf, sizeof(buf), MSG_DONTWAIT, (sockaddr*)&src, &srcLen);
+		iovec iov{buf, sizeof(buf)};
+		alignas(cmsghdr) uint8_t ctl[256];
+		msghdr msg{};
+		msg.msg_name = &src;
+		msg.msg_namelen = sizeof(src);
+		msg.msg_iov = &iov;
+		msg.msg_iovlen = 1;
+		msg.msg_control = ctl;
+		msg.msg_controllen = sizeof(ctl);
+		auto n = ::recvmsg(udpFd, &msg, MSG_DONTWAIT);
 		if(n <= 0)
 			return;
+		socklen_t srcLen = msg.msg_namelen;
+		bool hasLocal{};
+		int ifindex{};
+		in6_addr local6{};
+		in_addr local4{};
+		for(auto cm = CMSG_FIRSTHDR(&msg); cm; cm = nextCmsg(msg, cm))
+		{
+			if(cm->cmsg_level == IPPROTO_IPV6 && cm->cmsg_type == IPV6_PKTINFO && cm->cmsg_len >= CMSG_LEN(sizeof(Pktinfo6)))
+			{
+				Pktinfo6 pi;
+				std::memcpy(&pi, CMSG_DATA(cm), sizeof(pi));
+				local6 = pi.addr;
+				ifindex = int(pi.ifindex);
+				hasLocal = true;
+			}
+			else if(cm->cmsg_level == IPPROTO_IP && cm->cmsg_type == IP_PKTINFO && cm->cmsg_len >= CMSG_LEN(sizeof(Pktinfo4)))
+			{
+				Pktinfo4 pi;
+				std::memcpy(&pi, CMSG_DATA(cm), sizeof(pi));
+				local4 = pi.addr;
+				ifindex = pi.ifindex;
+				hasLocal = true;
+			}
+		}
 		Reader r{{buf, size_t(n)}};
 		int kind = r.u8();
 		auto token = r.u32();
@@ -1494,6 +1659,10 @@ void Core::handleUdp()
 			c->udpAddr = src;
 			c->udpAddrLen = srcLen;
 			c->udpHeard = now;
+			c->udpHasLocal = hasLocal;
+			c->udpIfindex = ifindex;
+			c->udpLocal6 = local6;
+			c->udpLocal4 = local4;
 		}
 		else
 		{
@@ -1504,6 +1673,8 @@ void Core::handleUdp()
 		switch(kind)
 		{
 			case uPing:
+				if(role_ == Role::host && body.size() >= 9 && (body[8] & 1))
+					c->udpConfirmed = now;
 				sendUdp(*c, uPong, role_ == Role::host ? 0 : selfId_, body);
 				break;
 			case uPong:
@@ -1828,9 +1999,10 @@ bool Core::connectTo(const std::string &host, uint16_t port, int kind, std::stri
 	return connectToAddrs(std::move(addrs), kind, host, err);
 }
 
-bool Core::connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err)
+bool Core::connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err, bool reverse)
 {
 	auto c = addConn(-1, kind);
+	c->reverse = reverse;
 	c->connecting = true;
 	c->addrs = std::move(addrs);
 	c->addrIdx = size_t(-1);
@@ -1929,8 +2101,119 @@ void Core::acceptClient(int listenFd)
 			return;
 		setNonBlocking(fd);
 		setTcpOptions(fd);
-		addConn(fd, kPeer);
+		auto c = addConn(fd, kPeer);
+		if(role_ == Role::client)
+		{
+			// the host connecting to this side: it's the one connection, say hello like
+			// a joiner does
+			if(hostConn() != c)
+			{
+				closeConn(*c, "");
+				continue;
+			}
+			sendHello(*c);
+			post(EventType::notice, "房主连过来了");
+		}
 	}
+}
+
+void Core::sendHello(Conn &c)
+{
+	Writer w;
+	w.u16(protocolVersion);
+	w.str(config.app);
+	w.str(config.nickname);
+	queueSend(c, mHello, w.b);
+}
+
+bool Core::startClientListen(uint16_t port, std::string &err)
+{
+	if(!startCommon(Role::client, err))
+		return false;
+	int fd = socket(AF_INET6, SOCK_STREAM, 0);
+	bool bound = false;
+	int one = 1, zero = 0;
+	if(fd >= 0)
+	{
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+		sockaddr_in6 a{};
+		a.sin6_family = AF_INET6;
+		a.sin6_addr = in6addr_any;
+		a.sin6_port = htons(port);
+		bound = bind(fd, (sockaddr*)&a, sizeof(a)) == 0 && listen(fd, 2) == 0;
+		if(!bound)
+			::close(fd);
+	}
+	if(!bound)
+	{
+		fd = socket(AF_INET, SOCK_STREAM, 0);
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_ANY);
+		a.sin_port = htons(port);
+		if(fd < 0 || bind(fd, (sockaddr*)&a, sizeof(a)) != 0 || listen(fd, 2) != 0)
+		{
+			if(fd >= 0)
+				::close(fd);
+			err = std::format("端口 {} 已被占用，请换一个端口", port);
+			stop();
+			return false;
+		}
+	}
+	setNonBlocking(fd);
+	{
+		std::scoped_lock l{m};
+		listenFds.push_back(fd);
+		listening_ = true;
+		listenStart = Clock::now();
+		port_ = port;
+	}
+	running = true;
+	netThread = std::thread{[this]{ netLoop(); }};
+	return true;
+}
+
+bool Core::waitingForHost() const
+{
+	std::scoped_lock l{m};
+	return listening_ && !hostConn();
+}
+
+bool Core::connectToJoiner(const std::vector<std::string> &addrs, std::string &err)
+{
+	std::vector<sockaddr_storage> list;
+	std::string name;
+	for(auto &addr : addrs)
+	{
+		std::string host;
+		uint16_t port;
+		if(!parseHostPort(addr, defaultPort, host, port))
+			continue;
+		std::string resolveErr;
+		auto r = resolve(host, port, SOCK_STREAM, resolveErr);
+		list.insert(list.end(), r.begin(), r.end());
+		if(name.empty())
+			name = host;
+	}
+	if(list.empty())
+	{
+		err = "好友的消息里没有地址";
+		return false;
+	}
+	{
+		std::scoped_lock l{m};
+		if(role_ != Role::host || phase_ != Phase::open)
+		{
+			err = "先创建房间";
+			return false;
+		}
+		if(!connectToAddrs(std::move(list), kPeer, name, err, true))
+			return false;
+	}
+	wake();
+	return true;
 }
 
 void Core::handleWritable(Conn &c)
@@ -2309,6 +2592,7 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 		w.u8(c.peerId);
 		w.u8(uint8_t(int8_t(c.slot)));
 		w.u32(udpFd >= 0 ? c.udpToken : 0); // 0: no UDP at this host
+		w.u16(port_);                        // where its UDP is (a joiner it connected to can't tell)
 		queueSend(c, mWelcome, w.b);
 		sendPeerList();
 		sendGameInfo(&c);
@@ -2696,6 +2980,9 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			udpToken_ = r.u32();
 			if(!r.ok)
 				udpToken_ = 0;
+			hostUdpPort_ = r.u16();
+			if(!r.ok)
+				hostUdpPort_ = 0;
 			if(udpToken_)
 				openClientUdp(c);
 			phase_ = Phase::open;
@@ -3089,6 +3376,11 @@ void Core::periodic(Clock::time_point now)
 	}
 	pingUdp(now);
 	updateDelay(now);
+	if(role_ == Role::client && listening_ && !hostConn() && phase_ == Phase::connecting && now - listenStart > 10min)
+	{
+		phase_ = Phase::failed;
+		post(EventType::error, "等了 10 分钟，房主没有连过来");
+	}
 	if(role_ == Role::host && now - lastPeerList > 2s)
 		sendPeerList();
 	if(now - lastRelayPing > 20s)
@@ -3139,6 +3431,11 @@ void Core::onConnClosed(Conn &c, const std::string &reason)
 			phase_ = Phase::failed;
 			return;
 		}
+		if(c.kind == kPeer && c.reverse && !c.hello)
+		{
+			post(EventType::notice, std::format("连不上好友：{}", reason.empty() ? std::string{"对方没有在等"} : reason));
+			return;
+		}
 		if(c.kind != kPeer || !c.hello)
 			return;
 		post(EventType::notice, std::format("{} 离开了房间", c.name));
@@ -3177,7 +3474,12 @@ void Core::netLoop()
 		relayPort = relayPort_;
 		relayClient = !roomCode_.empty();
 	}
-	if(r == Role::client || (r == Role::host && !relayHost.empty()))
+	bool listening{};
+	{
+		std::scoped_lock l{m};
+		listening = listening_;
+	}
+	if((r == Role::client && !listening) || (r == Role::host && !relayHost.empty()))
 	{
 		bool ok;
 		// every address of every target, in the order given
@@ -3323,11 +3625,35 @@ void Core::netLoop()
 						{
 							case kPeer:
 							{
-								Writer w;
-								w.u16(protocolVersion);
-								w.str(config.app);
-								w.str(config.nickname);
-								queueSend(c, mHello, w.b);
+								if(!c.reverse)
+								{
+									sendHello(c);
+									break;
+								}
+								// connected out to a joiner: it says hello; the host's UDP goes to it
+								// first (same port), opening the way back through the host's network
+								sockaddr_storage peer{};
+								socklen_t len = sizeof(peer);
+								if(getpeername(c.fd, (sockaddr*)&peer, &len) == 0)
+								{
+									if(peer.ss_family == AF_INET && udpV6)
+									{
+										auto &v4 = (sockaddr_in&)peer;
+										sockaddr_in6 m6{};
+										m6.sin6_family = AF_INET6;
+										m6.sin6_port = v4.sin_port;
+										m6.sin6_addr.s6_addr[10] = m6.sin6_addr.s6_addr[11] = 0xFF;
+										std::memcpy(&m6.sin6_addr.s6_addr[12], &v4.sin_addr, 4);
+										std::memcpy(&c.udpAddr, &m6, sizeof(m6));
+										c.udpAddrLen = sizeof(m6);
+									}
+									else
+									{
+										c.udpAddr = peer;
+										c.udpAddrLen = len;
+									}
+								}
+								post(EventType::notice, "已连上好友，等他进来…");
 								break;
 							}
 							case kRelayControl:

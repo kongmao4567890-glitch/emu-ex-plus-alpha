@@ -608,6 +608,7 @@ struct BadNetwork
 {
 	uint16_t port{}, hostPort{};
 	double tcpStallChance{.02}, udpLoss{.02};
+	double udpLossToClient{-1}; // the host's way to the client alone (-1: as udpLoss)
 	int tcpListen{-1}, udpFd{-1}, udpHost{-1};
 	sockaddr_in udpClient{};
 	bool haveClient{};
@@ -703,7 +704,7 @@ struct BadNetwork
 			if(pfds[2].revents & POLLIN)
 			{
 				auto n = recv(udpHost, buf, sizeof(buf), 0);
-				if(n > 0 && (rng() % 1000) >= udpLoss * 1000)
+				if(n > 0 && (rng() % 1000) >= (udpLossToClient >= 0 ? udpLossToClient : udpLoss) * 1000)
 					pending.emplace(lateBy(now), Pending{udpFd, {buf, buf + n}, true});
 			}
 			for(size_t i = 0; i < pairs.size(); i++)
@@ -767,6 +768,114 @@ static void testBadNetwork()
 	double tcp = trial(false, port);
 	double udp = trial(true, port + 1);
 	CHECK(udp < tcp / 2, "UDP doesn't help: %.1f%% vs %.1f%%", udp * 100, tcp * 100);
+}
+
+// The host's UDP answering from another address than the client sent to (a phone's
+// IPv6 has several) or out another network (Wi-Fi and mobile data both up): it has to
+// answer from where it was reached. And when its UDP still doesn't reach the client,
+// its voice goes by TCP: never heard one way only.
+static void testUdpWays()
+{
+	std::printf("== UDP answered from where it came in, one way only falls back to TCP\n");
+	uint16_t port = 49860 + getpid() % 30;
+	{
+		Node host{"房主", 101}, a{"另一个地址", 102};
+		std::string err;
+		host.core.setGame(game);
+		a.core.setGame(game);
+		CHECK(host.core.startHost(port, err), "%s", err.c_str());
+		host.start();
+		a.start();
+		// the host's other loopback address: the system would answer from 127.0.0.1
+		CHECK(a.core.startClient("127.0.0.2:" + std::to_string(port), err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 5s), "didn't sync");
+		CHECK(waitFor([&]{ return a.core.stats().udp && host.core.stats().udp; }, 4s), "UDP not up both ways: client %d host %d",
+			a.core.stats().udp, host.core.stats().udp);
+		sendVoice(host, 10);
+		CHECK(waitFor([&]{ return a.voiceHeard >= 10; }, 2s), "host's voice: %d", a.voiceHeard.load());
+		CHECK(a.core.stats().udpVoice >= 10, "host's voice not by UDP: %d", a.core.stats().udpVoice);
+		host.run = a.run = false;
+		host.stop();
+		a.stop();
+	}
+	{
+		BadNetwork net{uint16_t(port + 1)};
+		net.tcpStallChance = 0;
+		net.udpLoss = 0;
+		net.udpLossToClient = 1; // the client's UDP gets to the host, nothing comes back
+		Node host{"房主", 103}, a{"单向", 104};
+		std::string err;
+		host.core.setGame(game);
+		a.core.setGame(game);
+		CHECK(host.core.startHost(port + 1, err), "%s", err.c_str());
+		host.start();
+		a.start();
+		CHECK(a.core.startClient("127.0.0.1:" + std::to_string(net.port), err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 8s), "didn't sync");
+		std::this_thread::sleep_for(2s);
+		CHECK(!host.core.stats().udp && !a.core.stats().udp, "UDP taken as working one way: host %d client %d",
+			host.core.stats().udp, a.core.stats().udp);
+		sendVoice(host, 10);
+		CHECK(waitFor([&]{ return a.voiceHeard >= 10; }, 3s), "host's voice lost one way: %d", a.voiceHeard.load());
+		sendVoice(a, 10);
+		CHECK(waitFor([&]{ return host.voiceHeard >= 10; }, 3s), "client's voice: %d", host.voiceHeard.load());
+		std::printf("   one way only: both voices heard (by TCP)\n");
+		host.run = a.run = false;
+		host.stop();
+		a.stop();
+	}
+}
+
+// The host's network lets nobody in (some phone networks): the joiner waits, the
+// host connects to it from the joiner's message
+static void testCallBack()
+{
+	std::printf("== the host connects to the joiner instead\n");
+	{
+		std::vector<JoinAddress> mine{{.kind = AddressKind::internet6, .text = "240e:573:830:d152:2072:52ff:fe42:cf8b", .iface = "rmnet0"},
+			{.kind = AddressKind::lan, .text = "192.168.1.69:50000", .iface = "wlan0"}};
+		auto msg = makeCallBack("NES.emu", "玩家377", mine);
+		auto inv = parseInvitation(msg);
+		CHECK(inv.callBack && inv.host == "玩家377" && inv.app == "NES.emu", "call back not read back: %d '%s'", inv.callBack, inv.host.c_str());
+		CHECK(inv.addrs.size() == 2 && inv.addrs[0] == mine[0].text && inv.addrs[1] == mine[1].text, "call back addresses: %zu", inv.addrs.size());
+		CHECK(!parseInvitation("【NES.emu 联机邀请】x 邀请你一起玩\n不同网络：240e::1\n").callBack, "an invitation taken as a call back");
+	}
+	uint16_t port = 49820 + getpid() % 30;
+	Node host{"移动流量房主", 111}, a{"电信流量", 112};
+	std::string err;
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	CHECK(a.core.startClientListen(port + 1, err), "%s", err.c_str());
+	host.start();
+	a.start();
+	std::this_thread::sleep_for(300ms);
+	CHECK(a.core.waitingForHost(), "joiner not waiting");
+	CHECK(host.core.connectToJoiner({"127.0.0.1:" + std::to_string(port + 1)}, err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 6s), "didn't sync: host %d joiner %d", host.core.inSync(), a.core.inSync());
+	CHECK(a.core.localSlot() == 1, "joiner slot %d", a.core.localSlot());
+	CHECK(waitFor([&]{ return a.core.stats().udp && host.core.stats().udp; }, 4s), "UDP not up: joiner %d host %d", a.core.stats().udp, host.core.stats().udp);
+	sendVoice(host, 10);
+	sendVoice(a, 10);
+	CHECK(waitFor([&]{ return a.voiceHeard >= 10 && host.voiceHeard >= 10; }, 3s), "voice: joiner heard %d, host heard %d", a.voiceHeard.load(), host.voiceHeard.load());
+	std::this_thread::sleep_for(3s);
+	host.typing = a.typing = false;
+	std::this_thread::sleep_for(300ms);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	auto n = compareHistories(host, a);
+	std::printf("   %zu frames compared, UDP up both ways\n", n);
+	CHECK(n > 100, "too few frames compared");
+	host.core.stop();
+	a.core.stop();
+	// nobody waiting: the host's room carries on, it's told
+	Node h2{"房主2", 113};
+	h2.core.setGame(game);
+	CHECK(h2.core.startHost(port + 2, err), "%s", err.c_str());
+	CHECK(h2.core.connectToJoiner({"127.0.0.1:" + std::to_string(port + 3)}, err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return h2.sawNotice("连不上好友"); }, 12s), "not told the friend couldn't be reached");
+	CHECK(h2.core.phase() == Phase::open, "room closed after a failed call back");
 }
 
 // UDP not getting through (or a side without it): everything over TCP as before
@@ -1220,6 +1329,8 @@ int main(int argc, char **argv)
 	testFallback();
 	testAltNetwork();
 	testNoUdp();
+	testUdpWays();
+	testCallBack();
 	testBadNetwork();
 	testPortMapping();
 	testFileTransfer();

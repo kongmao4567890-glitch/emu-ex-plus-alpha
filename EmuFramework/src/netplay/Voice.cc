@@ -68,48 +68,66 @@ class AAudioMic
 public:
 	~AAudioMic() { stop(); }
 
+	// opens the microphone on its own thread: while the phone changes its sound over (its
+	// call mode) opening can wait seconds, the app's main thread mustn't
 	bool start(MicFramer &framer)
 	{
 		stop();
 		if(!load())
 			return false;
-		AAudioStreamBuilder *builder{};
-		if(createStreamBuilder(&builder) != AAUDIO_OK || !builder)
-			return false;
-		setDirection(builder, AAUDIO_DIRECTION_INPUT);
-		setChannelCount(builder, 1);
-		setFormat(builder, AAUDIO_FORMAT_PCM_I16);
-		setSampleRate(builder, Dsp::voiceRate);
-		if(setInputPreset) // Android 9+
-			setInputPreset(builder, AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION);
-		AAudioStream *s{};
-		auto res = openStream(builder, &s);
-		builderDelete(builder);
-		if(res != AAUDIO_OK || !s)
-			return false;
-		if(getChannelCount(s) != 1 || getFormat(s) != AAUDIO_FORMAT_PCM_I16 || requestStart(s) != AAUDIO_OK)
-		{
-			streamClose(s);
-			return false;
-		}
-		stream = s;
-		framer.reset(getSampleRate(s));
-		log.info("recording with AAudio at {}Hz", getSampleRate(s));
 		running = true;
 		thread = std::thread{[this, &framer]
 		{
+			for(int tries = 0; tries < 10 && running.load(std::memory_order_relaxed) && !stream.load(); tries++)
+			{
+				if(tries)
+					std::this_thread::sleep_for(std::chrono::milliseconds(300));
+				if(auto s = openInput())
+				{
+					framer.reset(getSampleRate(s));
+					stream = s;
+					log.info("recording with AAudio at {}Hz", getSampleRate(s));
+				}
+			}
+			if(!stream.load())
+			{
+				log.error("can't open the microphone with AAudio");
+				running = false;
+				return;
+			}
 			std::vector<int16_t> buf(4096);
-			int rate = std::max(8000, getSampleRate(stream));
-			auto chunk = std::min<int32_t>(buf.size(), rate / 50);
 			while(running.load(std::memory_order_relaxed))
 			{
-				auto n = streamRead(stream, buf.data(), chunk, 100'000'000);
-				if(n < 0)
+				auto s = stream.load();
+				int rate = std::max(8000, getSampleRate(s));
+				auto chunk = std::min<int32_t>(buf.size(), rate / 50);
+				auto n = streamRead(s, buf.data(), chunk, 100'000'000);
+				if(n >= 0)
 				{
-					log.error("AAudio read error:{}", n);
+					framer.add({buf.data(), size_t(n)});
+					continue;
+				}
+				// cut off: the sound's way changed (the phone's call mode, earphones in or
+				// out): open it again here, not on the app's main thread
+				log.warn("AAudio read error:{}, opening the microphone again", n);
+				requestStop(s);
+				streamClose(s);
+				stream = nullptr;
+				for(int tries = 0; tries < 5 && running.load(std::memory_order_relaxed) && !stream.load(); tries++)
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(200));
+					if(auto again = openInput())
+					{
+						stream = again;
+						framer.reset(getSampleRate(again));
+					}
+				}
+				if(!stream.load())
+				{
+					log.error("can't open the microphone again");
+					running = false;
 					break;
 				}
-				framer.add({buf.data(), size_t(n)});
 			}
 		}};
 		return true;
@@ -120,18 +138,43 @@ public:
 		running = false;
 		if(thread.joinable())
 			thread.join();
-		if(stream)
+		if(auto s = stream.exchange(nullptr))
 		{
-			requestStop(stream);
-			streamClose(stream);
-			stream = {};
+			requestStop(s);
+			streamClose(s);
 		}
 	}
 
-	bool isRunning() const { return stream; }
+	bool isRunning() const { return stream.load(); }
+	bool isStarted() const { return running.load(); } // opening or open
 
 private:
-	AAudioStream *stream{};
+	std::atomic<AAudioStream*> stream{};
+
+	// started, 16-bit mono, for talking (the phone's own voice processing where it has it)
+	static AAudioStream *openInput()
+	{
+		AAudioStreamBuilder *builder{};
+		if(createStreamBuilder(&builder) != AAUDIO_OK || !builder)
+			return {};
+		setDirection(builder, AAUDIO_DIRECTION_INPUT);
+		setChannelCount(builder, 1);
+		setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+		setSampleRate(builder, Dsp::voiceRate);
+		if(setInputPreset) // Android 9+
+			setInputPreset(builder, AAUDIO_INPUT_PRESET_VOICE_COMMUNICATION);
+		AAudioStream *s{};
+		auto res = openStream(builder, &s);
+		builderDelete(builder);
+		if(res != AAUDIO_OK || !s)
+			return {};
+		if(getChannelCount(s) != 1 || getFormat(s) != AAUDIO_FORMAT_PCM_I16 || requestStart(s) != AAUDIO_OK)
+		{
+			streamClose(s);
+			return {};
+		}
+		return s;
+	}
 	std::thread thread;
 	std::atomic_bool running{};
 
@@ -328,6 +371,7 @@ public:
 	}
 
 	bool running() const { return aaudio.isRunning() || sl.isRunning(); }
+	bool started() const { return aaudio.isStarted() || sl.isRunning(); } // opening (on its thread) or open
 
 private:
 	MicFramer framer;
@@ -342,6 +386,7 @@ public:
 	bool start(Delegate, std::string &err) { err = "这个平台还不支持录音"; return false; }
 	void stop() {}
 	bool running() const { return false; }
+	bool started() const { return false; }
 };
 #endif
 
@@ -475,8 +520,10 @@ bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool w
 		d.running = true;
 		log.info("voice output at {}Hz{}", d.outRate, voiceCall ? " as a call" : "");
 	}
-	d.onPacket = std::move(onPacket);
-	if(withMic && !d.mic.running())
+	// the microphone's thread calls it: only set while that isn't going
+	if(!d.mic.started())
+		d.onPacket = std::move(onPacket);
+	if(withMic && !d.mic.started())
 	{
 		d.micRate = 0; // fresh echo canceller and noise estimate
 		if(!d.mic.start([&d](std::span<const int16_t> s, int rate){ d.onMic(s, rate); }, err))

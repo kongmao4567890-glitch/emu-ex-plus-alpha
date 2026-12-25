@@ -186,6 +186,9 @@ struct NetplayManager::Impl
 	bool mobileAsked{};
 	std::atomic<uint64_t> mobileNet{};
 	bool callModeOn{}; // the phone's call mode, for its echo cancelling
+	int pendingShare{}; // 1: the invitation, 2: a call back, once mobile data's address is there
+	SteadyClockTimePoint shareDeadline{};
+	bool joining{};     // a join that hasn't got in yet
 };
 
 // sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
@@ -387,6 +390,7 @@ bool NetplayManager::joinRoom(const std::string &addr, std::string &err)
 	settings.lastAddr = addr;
 	chat.clear();
 	unreadChat = 0;
+	impl->joining = true;
 	addSystemLine(std::format("正在连接 {}…", addr));
 	setActive(true);
 	return true;
@@ -415,6 +419,7 @@ bool NetplayManager::joinRoom(std::vector<std::string> addrs, std::string &err)
 	settings.lastAddr = addrs.front();
 	chat.clear();
 	unreadChat = 0;
+	impl->joining = true;
 	addSystemLine(std::format("正在连接 {}…", addrs.front()));
 	setActive(true);
 	return true;
@@ -431,12 +436,56 @@ std::string NetplayManager::invitationText() const
 
 void NetplayManager::shareInvitation()
 {
-	auto text = invitationText();
+	shareWhenReady(false);
+}
+
+// mobile data comes up a moment after it's asked for, its address belongs in the message
+void NetplayManager::shareWhenReady(bool callBack)
+{
+	if(impl->mobileAsked && !impl->mobileNet.load())
+	{
+		impl->pendingShare = callBack ? 2 : 1;
+		impl->shareDeadline = SteadyClock::now() + Seconds{4};
+		app.postMessage(3, false, "正在准备手机流量的地址…");
+		return;
+	}
+	shareNow(callBack ? callBackText() : invitationText());
+}
+
+void NetplayManager::shareNow(const std::string &text)
+{
 	auto ctx = app.appContext();
 	if(ctx.shareText(text))
 		return;
 	ctx.setClipboardText(text);
-	app.postMessage(4, false, "邀请已复制，粘贴发给好友即可");
+	app.postMessage(4, false, "已复制，粘贴发给好友即可");
+}
+
+std::string NetplayManager::callBackText() const
+{
+	return Netplay::makeCallBack(ApplicationMeta::name, nickname(), Netplay::joinAddressList(networkAddresses(), roomPort()));
+}
+
+bool NetplayManager::waitForHost(std::string &err)
+{
+	auto &c = impl->core;
+	c.stop();
+	prepareCore(*this, c, app);
+	useMobileNetwork(true);
+	c.setGame(gameInfo(app));
+	if(!c.startClientListen(settings.port, err))
+	{
+		useMobileNetwork(false);
+		return false;
+	}
+	chat.clear();
+	unreadChat = 0;
+	lastJoinFailed = false;
+	impl->joining = false;
+	addSystemLine("等房主连过来…");
+	setActive(true);
+	shareWhenReady(true);
+	return true;
 }
 
 bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string &err)
@@ -445,6 +494,26 @@ bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string 
 	{
 		err = std::format("这是 {} 的联机邀请，请用 {} 打开", inv.app, inv.app);
 		return false;
+	}
+	if(inv.callBack)
+	{
+		// a friend who couldn't get into this side's room: connect to them (a room opens if needed)
+		if(isActive() && !isHost())
+		{
+			err = "你现在在别人的房间里，先退出联机再连好友";
+			return false;
+		}
+		if(isActive() && !impl->core.roomCode().empty())
+		{
+			err = "中转服务器的房间不用这样连，好友直接加入就行";
+			return false;
+		}
+		if(!isActive() && !hostRoom(err))
+			return false;
+		if(!impl->core.connectToJoiner(inv.addrs, err))
+			return false;
+		addSystemLine(std::format("正在连 {}…", inv.host.empty() ? std::string{"好友"} : inv.host));
+		return true;
 	}
 	if(!inv.roomCode.empty())
 	{
@@ -654,6 +723,8 @@ std::string NetplayManager::statusText() const
 			return "正在请房主发送游戏…";
 		return std::format("正在接收游戏 {}%（{:.1f}/{:.1f} MB）", pct, fp.done / 1048576., fp.total / 1048576.);
 	}
+	if(c.waitingForHost())
+		return std::format("等房主连过来（端口 {}）：把消息发给房主", c.port());
 	switch(c.phase())
 	{
 		case Netplay::Phase::idle: return "未联机";
@@ -670,8 +741,9 @@ std::string NetplayManager::statusText() const
 		if(players <= 1)
 			return std::format("房间已开（{}），等待玩家加入", where);
 		int watching = std::ranges::count_if(peers, [](auto &p){ return p.slot < 0; });
+		bool someoneNotIn = std::ranges::any_of(peers, [](auto &p){ return !p.isHost && !p.ready; });
 		return std::format("房主（{}）· {} 人{}{}", where, players, watching ? std::format("（{} 人观战）", watching) : std::string{},
-			c.inSync() ? " · 对战中" : "");
+			c.inSync() ? " · 对战中" : someoneNotIn ? " · 等对方打开同一个游戏" : "");
 	}
 	auto clientStatus = [&]() -> std::string
 	{
@@ -848,16 +920,31 @@ void NetplayManager::processEvents()
 				changed = true;
 				break;
 			case Netplay::EventType::notice:
+				if(e.text.starts_with("已加入房间"))
+				{
+					impl->joining = false;
+					lastJoinFailed = false;
+				}
 				log.info("notice: {}", e.text);
 				addSystemLine(e.text);
 				app.postMessage(3, false, e.text);
 				break;
 			case Netplay::EventType::error:
+			{
 				log.warn("error: {}", e.text);
-				addSystemLine(e.text);
-				app.postErrorMessage(5, e.text);
+				auto text = e.text;
+				if(impl->joining)
+				{
+					// never got in: likely the host's network letting nobody in
+					impl->joining = false;
+					lastJoinFailed = true;
+					text += "。对方的网络可能不让别人连进去（部分地区的手机流量就是这样）：点「请房主连我」把消息发给房主，或者换你来开房间";
+				}
+				addSystemLine(text);
+				app.postErrorMessage(8, text);
 				changed = true;
 				break;
+			}
 			case Netplay::EventType::fileRequest:
 				sendGameFile();
 				break;
@@ -940,6 +1027,12 @@ void NetplayManager::tick()
 		auto net = app.appContext().mobileNetwork();
 		if(net != impl->mobileNet.exchange(net))
 			log.info("mobile data alongside Wi-Fi: {}", net ? "up" : "down");
+	}
+	if(impl->pendingShare && (impl->mobileNet.load() || SteadyClock::now() > impl->shareDeadline))
+	{
+		bool callBack = impl->pendingShare == 2;
+		impl->pendingShare = 0;
+		shareNow(callBack ? callBackText() : invitationText());
 	}
 	if(auto pm = c.portMapStatus(); pm.state != impl->lastPortMap)
 	{

@@ -96,6 +96,11 @@ public:
 	void shareInvitation();
 	bool joinInvitation(const Netplay::Invitation &, std::string &err);
 	bool joinRelayRoom(const std::string &code, std::string &err);
+	// the host's room can't be got into (its network lets nobody in, some phone networks):
+	// wait here for the host to connect, sending it the message to do so
+	bool waitForHost(std::string &err);
+	std::string callBackText() const;
+	bool lastJoinFailed{}; // a join that never got in: offer the above
 	// a friend without the host's game gets it sent over
 	void requestGameFile();
 	void leave();
@@ -153,6 +158,8 @@ private:
 	void tick();
 	void updateMulticastLock();
 	void useMobileNetwork(bool on);
+	void shareWhenReady(bool callBack);
+	void shareNow(const std::string &text);
 };
 
 }
