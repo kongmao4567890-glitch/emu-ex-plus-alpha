@@ -268,6 +268,9 @@ public:
 	// (for android_setsocknetwork()) once it's up, 0 before
 	bool setMobileNetwork(bool on) const;
 	uint64_t mobileNetwork() const;
+	// voice chat through the phone's speaker: its call mode, with the phone's own echo
+	// cancelling (Android, not with earphones); true when it's on
+	bool setVoiceCallMode(bool on) const;
 	void setClipboardText(std::string_view text) const;
 	// the clipboard's text, empty if none (main thread, when the app is in front)
 	std::string clipboardText() const;

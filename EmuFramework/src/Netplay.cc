@@ -56,7 +56,7 @@ std::string NetplaySettings::serialize() const
 	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
 		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay))
-		+ std::format("seats={}\nmobile={}\n", playerSeats, int(mobileFallback));
+		+ std::format("seats={}\nmobile={}\ncall={}\n", playerSeats, int(mobileFallback), int(callMode));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -93,6 +93,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "chatov") chatOverlay = num(v, 0, 1, 1);
 		else if(k == "seats") playerSeats = num(v, 1, 8, 2);
 		else if(k == "mobile") mobileFallback = num(v, 0, 1, 1);
+		else if(k == "call") callMode = num(v, 0, 1, 1);
 	}
 }
 
@@ -184,6 +185,7 @@ struct NetplayManager::Impl
 	// mobile data alongside Wi-Fi: asked for while in a session, its handle once it's up
 	bool mobileAsked{};
 	std::atomic<uint64_t> mobileNet{};
+	bool callModeOn{}; // the phone's call mode, for its echo cancelling
 };
 
 // sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
@@ -232,6 +234,8 @@ NetplayManager::~NetplayManager()
 {
 	impl->tickTimer.cancel();
 	impl->voice.stop();
+	if(impl->callModeOn)
+		app.appContext().setVoiceCallMode(false);
 	impl->core.onWake = {};
 	impl->core.stop();
 }
@@ -270,6 +274,8 @@ void NetplayManager::setActive(bool on)
 	{
 		impl->tickTimer.cancel();
 		impl->voice.stop();
+		if(impl->callModeOn)
+			impl->callModeOn = app.appContext().setVoiceCallMode(false); // back to how the phone was
 		useMobileNetwork(false);
 		app.audio.setDuckLevel(1.f);
 		app.viewController().inputView.chatOverlay().clear();
@@ -718,21 +724,28 @@ void NetplayManager::applyVoiceSettings()
 	auto &v = impl->voice;
 	v.setPushToTalk(settings.pushToTalk);
 	v.setVolumes(settings.voiceVolume / 100.f, settings.micVolume / 100.f);
+	auto ctx = app.appContext();
 	if(!isActive() || !settings.voice)
 	{
 		v.stop();
 		impl->core.setTalking(false);
+		if(impl->callModeOn)
+			impl->callModeOn = ctx.setVoiceCallMode(false);
 		return;
 	}
-	auto ctx = app.appContext();
 	bool micAllowed = !ctx.usesPermission(Permission::RECORD_AUDIO) || ctx.hasPermission(Permission::RECORD_AUDIO);
 	if(!micAllowed && !impl->micPermissionAsked)
 	{
 		impl->micPermissionAsked = true;
 		micAllowed = ctx.requestPermission(Permission::RECORD_AUDIO);
 	}
+	// talking over the speaker: the phone's call mode, as other games' voice chat does, so the
+	// phone's own echo cancelling takes what the speaker plays (the game too) out of the microphone
+	bool wantCall = settings.callMode && micAllowed;
+	if(wantCall != impl->callModeOn)
+		impl->callModeOn = ctx.setVoiceCallMode(wantCall);
 	std::string err;
-	if(!v.start(app.audio.manager, [this](std::span<const uint8_t> pkt){ impl->core.sendVoice(pkt); }, micAllowed, err))
+	if(!v.start(app.audio.manager, [this](std::span<const uint8_t> pkt){ impl->core.sendVoice(pkt); }, micAllowed, impl->callModeOn, err))
 	{
 		if(!err.empty())
 		{
@@ -936,8 +949,8 @@ void NetplayManager::tick()
 	if(++impl->ticks % 5 == 0)
 	{
 		auto st = c.stats();
-		log.info("{} frame:{} epoch:{} synced:{} delay:{} hash ok:{} bad:{} syncs:{}", c.isHost() ? "host" : "client",
-			st.frame, st.epoch, st.synced, st.delay, st.hashMatches, st.hashMismatches, st.syncs);
+		log.info("{} frame:{} epoch:{} synced:{} delay:{} hash ok:{} bad:{} syncs:{} udp:{} udp keys:{} udp voice:{}", c.isHost() ? "host" : "client",
+			st.frame, st.epoch, st.synced, st.delay, st.hashMatches, st.hashMismatches, st.syncs, st.udp, st.udpInputs, st.udpVoice);
 	}
 	bool talking = impl->voice.isTalking();
 	if(talking != impl->lastTalking)

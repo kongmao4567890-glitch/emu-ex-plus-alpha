@@ -147,7 +147,10 @@ static constexpr std::string_view helpText =
 	"\n"
 	"【语音通话】默认自由说话（检测到声音就发送），也可改成按住说话，在按键设置里给「联机：按住说话」设置按键或屏幕按键。"
 	"第一次使用会请求麦克风权限。有人说话时游戏声音会自动调低（可在「说话时游戏音量」里改）；对方声音从喇叭放出时不会被麦克风再发回去，避免啸叫。"
-	"用耳机效果最好。\n"
+	"外放（没插耳机）时，和其他手游的语音一样会切到手机的通话模式，用手机自带的回声消除把喇叭里的声音（包括游戏声）从麦克风里去掉，"
+	"这时手机音量键调的是通话音量；不想要可以关掉「外放时用通话模式」。"
+	"网络允许时，语音和按键走 UDP（丢一两个包不影响，也不会卡住画面），不行时自动走 TCP。"
+	"按键延迟会跟着网络自动调整：网络抖动时稍微加大，稳定后慢慢减小。用耳机效果最好。\n"
 	"\n"
 	"【不同步】画面不一致时会自动以房主为准重新同步；有的游戏在不同设备上存档略有差别，会自动关闭这项检查，必要时可手动点「重新同步」。";
 
@@ -634,6 +637,15 @@ public:
 				refresh();
 			}
 		},
+		callMode
+		{
+			"外放时用通话模式（手机自带回声消除）", attach, app().netplay.settings.callMode,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.callMode = item.flipBoolValue(*this);
+				app().netplay.applyVoiceSettings();
+			}
+		},
 		chatOverlay
 		{
 			"聊天消息显示在游戏画面上", attach, app().netplay.settings.chatOverlay,
@@ -760,7 +772,7 @@ private:
 	TextHeadingMenuItem voiceHeading;
 	BoolMenuItem voice;
 	DualTextMenuItem talkMode, voiceVolume, micVolume, duckVolume;
-	BoolMenuItem chatOverlay;
+	BoolMenuItem callMode, chatOverlay;
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem playerSeats, inputDelay;
 	std::vector<Netplay::PeerInfo> peerInfo;
@@ -1088,6 +1100,7 @@ private:
 			items.push_back(&voiceVolume);
 			items.push_back(&micVolume);
 			items.push_back(&duckVolume);
+			items.push_back(&callMode);
 		}
 		items.push_back(&chatOverlay);
 		if(!active || c.isHost())

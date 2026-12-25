@@ -45,7 +45,7 @@ private:
 	CustomEvent disconnectEvent;
 	bool isPlaying_{};
 
-	void setBuilderData(AAudioStreamBuilder *builder, Format format, bool lowLatencyMode);
+	void setBuilderData(AAudioStreamBuilder *builder, Format format, bool lowLatencyMode, bool voiceCall);
 };
 
 }

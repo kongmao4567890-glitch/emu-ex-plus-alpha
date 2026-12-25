@@ -12,11 +12,13 @@
 #include <format>
 #include <cstring>
 #include <random>
+#include <map>
 #include <set>
 #include <csignal>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <poll.h>
 #include <mutex>
@@ -108,6 +110,7 @@ struct Node
 	std::thread emuThread, inputThread;
 	std::atomic_bool run{true}, paused{false}, typing{true};
 	std::atomic_int voiceHeard{};
+	std::atomic_int ticks{}, stalls{}; // emulation ticks, and the ones spent waiting for someone's keys
 	std::mutex evMutex;
 	std::vector<Event> events;
 	uint32_t seed;
@@ -148,6 +151,10 @@ struct Node
 					continue;
 				int wanted = (rng() % 8 == 0) ? 2 : 1;
 				int k = core.prepareFrames(emu, wanted);
+				if(k >= 0)
+					ticks++;
+				if(k == 0)
+					stalls++;
 				if(k < 0)
 					emu.freeFrame();
 				else if(k > 0)
@@ -274,6 +281,14 @@ static void testDirect()
 	CHECK(waitFor([&]{ return host.sawChat("你好！") && a.sawChat("开始吧"); }, 2s), "chat not delivered");
 	sendVoice(a, 20);
 	CHECK(waitFor([&]{ return host.voiceHeard >= 20; }, 2s), "voice a->host: %d", host.voiceHeard.load());
+	{
+		auto sa = a.core.stats(), sh = host.core.stats();
+		std::printf("   UDP %s; keys that came by UDP first: a %d, host %d; voice by UDP at the host: %d; delay %d/%d\n",
+			sa.udp && sh.udp ? "up" : "down", sa.udpInputs, sh.udpInputs, sh.udpVoice, sh.delay, sa.delay);
+		CHECK(sa.udp && sh.udp, "UDP not up");
+		CHECK(sa.udpInputs > 0 && sh.udpInputs > 0, "no keys by UDP");
+		CHECK(sh.udpVoice >= 20, "voice not by UDP: %d", sh.udpVoice);
+	}
 
 	std::printf("-- third player joins\n");
 	b.core.setGame(game);
@@ -283,6 +298,7 @@ static void testDirect()
 	std::this_thread::sleep_for(3s);
 	sendVoice(b, 10);
 	CHECK(waitFor([&]{ return a.voiceHeard >= 10; }, 2s), "voice b->a through host: %d", a.voiceHeard.load());
+	CHECK(a.core.stats().udpVoice >= 10, "b's voice not by UDP to a: %d", a.core.stats().udpVoice);
 	b.core.sendChat("我来了");
 	CHECK(waitFor([&]{ return a.sawChat("我来了"); }, 2s), "chat b->a");
 	auto peers = a.core.peers();
@@ -585,6 +601,206 @@ static void testFallback()
 	close(bh);
 }
 
+// A mobile network between a client and the host: now and then TCP stops for a
+// retransmission (everything behind a lost packet waits), UDP loses some packets,
+// and both arrive unevenly
+struct BadNetwork
+{
+	uint16_t port{}, hostPort{};
+	double tcpStallChance{.02}, udpLoss{.02};
+	int tcpListen{-1}, udpFd{-1}, udpHost{-1};
+	sockaddr_in udpClient{};
+	bool haveClient{};
+	struct Pair { int c{-1}, h{-1}; Clock::time_point dueToHost{}, dueToClient{}; };
+	std::vector<Pair> pairs;
+	struct Pending { int fd; std::vector<uint8_t> data; bool toClientUdp{}; };
+	std::multimap<Clock::time_point, Pending> pending;
+	std::mt19937 rng{99};
+	std::atomic_bool run{true};
+	std::thread th;
+
+	BadNetwork(uint16_t hostPort_): hostPort{hostPort_}
+	{
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		tcpListen = socket(AF_INET, SOCK_STREAM, 0);
+		bind(tcpListen, (sockaddr*)&a, sizeof(a));
+		listen(tcpListen, 4);
+		socklen_t len = sizeof(a);
+		getsockname(tcpListen, (sockaddr*)&a, &len);
+		port = ntohs(a.sin_port);
+		udpFd = socket(AF_INET, SOCK_DGRAM, 0);
+		bind(udpFd, (sockaddr*)&a, sizeof(a)); // the same port, as the client expects
+		udpHost = socket(AF_INET, SOCK_DGRAM, 0);
+		sockaddr_in h = a;
+		h.sin_port = htons(hostPort);
+		connect(udpHost, (sockaddr*)&h, sizeof(h));
+		th = std::thread{[this]{ loop(); }};
+	}
+
+	~BadNetwork()
+	{
+		run = false;
+		th.join();
+		for(auto &p : pairs) { close(p.c); close(p.h); }
+		close(tcpListen); close(udpFd); close(udpHost);
+	}
+
+	Clock::time_point lateBy(Clock::time_point now)
+	{
+		return now + std::chrono::milliseconds(30 + rng() % 40); // 30-70ms each way
+	}
+
+	void loop()
+	{
+		uint8_t buf[8192];
+		while(run)
+		{
+			auto now = Clock::now();
+			while(!pending.empty() && pending.begin()->first <= now)
+			{
+				auto &pd = pending.begin()->second;
+				if(pd.toClientUdp)
+					sendto(pd.fd, pd.data.data(), pd.data.size(), 0, (sockaddr*)&udpClient, sizeof(udpClient));
+				else
+					send(pd.fd, pd.data.data(), pd.data.size(), MSG_NOSIGNAL);
+				pending.erase(pending.begin());
+			}
+			std::vector<pollfd> pfds{{tcpListen, POLLIN, 0}, {udpFd, POLLIN, 0}, {udpHost, POLLIN, 0}};
+			for(auto &p : pairs)
+			{
+				pfds.push_back({p.c, POLLIN, 0});
+				pfds.push_back({p.h, POLLIN, 0});
+			}
+			int timeout = pending.empty() ? 5 : std::clamp(int(std::chrono::duration_cast<std::chrono::milliseconds>(pending.begin()->first - now).count()), 0, 5);
+			if(poll(pfds.data(), pfds.size(), timeout) <= 0)
+				continue;
+			now = Clock::now();
+			if(pfds[0].revents & POLLIN)
+			{
+				Pair p;
+				p.c = accept(tcpListen, nullptr, nullptr);
+				p.h = socket(AF_INET, SOCK_STREAM, 0);
+				sockaddr_in h{};
+				h.sin_family = AF_INET;
+				h.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+				h.sin_port = htons(hostPort);
+				connect(p.h, (sockaddr*)&h, sizeof(h));
+				int one = 1;
+				setsockopt(p.c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+				setsockopt(p.h, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+				pairs.push_back(p);
+				continue;
+			}
+			if(pfds[1].revents & POLLIN)
+			{
+				socklen_t len = sizeof(udpClient);
+				auto n = recvfrom(udpFd, buf, sizeof(buf), 0, (sockaddr*)&udpClient, &len);
+				if(n > 0 && (rng() % 1000) >= udpLoss * 1000)
+					pending.emplace(lateBy(now), Pending{udpHost, {buf, buf + n}});
+			}
+			if(pfds[2].revents & POLLIN)
+			{
+				auto n = recv(udpHost, buf, sizeof(buf), 0);
+				if(n > 0 && (rng() % 1000) >= udpLoss * 1000)
+					pending.emplace(lateBy(now), Pending{udpFd, {buf, buf + n}, true});
+			}
+			for(size_t i = 0; i < pairs.size(); i++)
+			{
+				for(int dir = 0; dir < 2; dir++)
+				{
+					auto &pf = pfds[3 + i * 2 + dir];
+					if(!(pf.revents & (POLLIN | POLLHUP)))
+						continue;
+					auto n = recv(pf.fd, buf, sizeof(buf), 0);
+					if(n <= 0)
+						continue;
+					auto &due = dir == 0 ? pairs[i].dueToHost : pairs[i].dueToClient;
+					// in order, and sometimes held up by a retransmission
+					auto t = std::max(due, lateBy(now));
+					if((rng() % 1000) < tcpStallChance * 1000)
+						t += 250ms;
+					due = t;
+					pending.emplace(t, Pending{dir == 0 ? pairs[i].h : pairs[i].c, {buf, buf + n}});
+				}
+			}
+		}
+	}
+};
+
+static void testBadNetwork()
+{
+	std::printf("== a bad mobile network (late and lost packets)\n");
+	uint16_t port = 49890 + getpid() % 30;
+	auto trial = [&](bool udp, uint16_t hostPort)
+	{
+		BadNetwork net{hostPort};
+		Node host{"房主", 91}, a{"手机", 92};
+		host.core.config.useUdp = a.core.config.useUdp = udp;
+		std::string err;
+		host.core.setGame(game);
+		a.core.setGame(game);
+		CHECK(host.core.startHost(hostPort, err), "%s", err.c_str());
+		host.start();
+		a.start();
+		CHECK(a.core.startClient("127.0.0.1:" + std::to_string(net.port), err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 8s), "didn't sync");
+		std::this_thread::sleep_for(4s); // the delay settles
+		host.ticks = host.stalls = a.ticks = a.stalls = 0;
+		std::this_thread::sleep_for(15s);
+		double rate = double(host.stalls + a.stalls) / std::max(1, host.ticks + a.ticks);
+		auto sh = host.core.stats(), sa = a.core.stats();
+		std::printf("   %s: waited for keys %.1f%% of the time, delay %d/%d frames, UDP %s\n", udp ? "UDP + TCP" : "TCP only",
+			rate * 100, sh.delay, sa.delay, sh.udp && sa.udp ? "up" : "off");
+		host.typing = a.typing = false;
+		std::this_thread::sleep_for(300ms);
+		host.run = a.run = false;
+		host.emuThread.join(); a.emuThread.join();
+		host.inputThread.join(); a.inputThread.join();
+		auto n = compareHistories(host, a);
+		CHECK(n > 500, "%s: only %zu frames compared", udp ? "UDP" : "TCP", n);
+		host.core.stop();
+		a.core.stop();
+		return rate;
+	};
+	double tcp = trial(false, port);
+	double udp = trial(true, port + 1);
+	CHECK(udp < tcp / 2, "UDP doesn't help: %.1f%% vs %.1f%%", udp * 100, tcp * 100);
+}
+
+// UDP not getting through (or a side without it): everything over TCP as before
+static void testNoUdp()
+{
+	std::printf("== no UDP: all over TCP\n");
+	uint16_t port = 49930 + getpid() % 30;
+	Node host{"房主", 81}, a{"没UDP", 82};
+	a.core.config.useUdp = false;
+	std::string err;
+	host.core.setGame(game);
+	a.core.setGame(game);
+	CHECK(host.core.startHost(port, err), "%s", err.c_str());
+	host.start();
+	a.start();
+	CHECK(a.core.startClient("127.0.0.1:" + std::to_string(port), err), "%s", err.c_str());
+	CHECK(waitFor([&]{ return a.core.inSync() && host.core.inSync(); }, 5s), "didn't sync");
+	std::this_thread::sleep_for(3s);
+	sendVoice(a, 10);
+	CHECK(waitFor([&]{ return host.voiceHeard >= 10; }, 2s), "voice over TCP: %d", host.voiceHeard.load());
+	auto sa = a.core.stats(), sh = host.core.stats();
+	CHECK(!sa.udp && !sh.udp && sa.udpInputs == 0 && sh.udpInputs == 0, "UDP used anyway");
+	host.typing = a.typing = false;
+	std::this_thread::sleep_for(300ms);
+	host.run = a.run = false;
+	host.emuThread.join(); a.emuThread.join();
+	host.inputThread.join(); a.inputThread.join();
+	auto n = compareHistories(host, a);
+	std::printf("   %zu frames compared\n", n);
+	CHECK(n > 100, "too few frames compared");
+	host.core.stop();
+	a.core.stop();
+}
+
 // Wi-Fi on, but it can't reach the host: the addresses again through mobile data
 static void testAltNetwork()
 {
@@ -842,8 +1058,12 @@ static void testPortMapping()
 				router.lastAdd.find("<NewInternalClient>127.0.0.1<") != std::string::npos &&
 				router.lastAdd.find("<NewLeaseDuration>0<") != std::string::npos, "AddPortMapping request");
 		}
+		{
+			std::scoped_lock l{router.mtx};
+			CHECK(router.lastAdd.find("<NewProtocol>UDP<") != std::string::npos, "UDP not forwarded too");
+		}
 		host.core.stop();
-		CHECK(router.deletes == 1, "forward not removed on close: %d", router.deletes.load());
+		CHECK(router.deletes == 2, "forwards not removed on close: %d", router.deletes.load());
 	}
 	{
 		// the router itself behind the provider's NAT
@@ -999,6 +1219,8 @@ int main(int argc, char **argv)
 	testRejects();
 	testFallback();
 	testAltNetwork();
+	testNoUdp();
+	testBadNetwork();
 	testPortMapping();
 	testFileTransfer();
 	testSpectators();

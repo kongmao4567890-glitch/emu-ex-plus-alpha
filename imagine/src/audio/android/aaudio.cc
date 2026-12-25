@@ -33,6 +33,7 @@ static void (*AAudioStreamBuilder_setPerformanceMode)(AAudioStreamBuilder* build
 static void (*AAudioStreamBuilder_setSampleRate)(AAudioStreamBuilder* builder, int32_t sampleRate){};
 static void (*AAudioStreamBuilder_setSharingMode)(AAudioStreamBuilder* builder, aaudio_sharing_mode_t sharingMode){};
 static void (*AAudioStreamBuilder_setUsage)(AAudioStreamBuilder* builder, aaudio_usage_t usage){};
+static void (*AAudioStreamBuilder_setContentType)(AAudioStreamBuilder* builder, aaudio_content_type_t contentType){};
 static void (*AAudioStreamBuilder_setDataCallback)(AAudioStreamBuilder* builder, AAudioStream_dataCallback callback, void *userData){};
 static void (*AAudioStreamBuilder_setErrorCallback)(AAudioStreamBuilder* builder, AAudioStream_errorCallback callback, void *userData){};
 static aaudio_result_t (*AAudioStreamBuilder_delete)(AAudioStreamBuilder* builder){};
@@ -81,6 +82,7 @@ static void loadAAudioLib(const Manager &manager)
 	if(manager.hasStreamUsage())
 	{
 		loadSymbol(AAudioStreamBuilder_setUsage, lib, "AAudioStreamBuilder_setUsage");
+		loadSymbol(AAudioStreamBuilder_setContentType, lib, "AAudioStreamBuilder_setContentType");
 	}
 }
 
@@ -174,7 +176,7 @@ StreamError AAudioOutputStream::open(OutputStreamConfig config)
 	}
 	log.info("creating stream {}Hz, {} channels, low-latency:{}", format.rate, format.channels, lowLatencyMode);
 	onSamplesNeeded = config.onSamplesNeeded;
-	setBuilderData(builder, format, lowLatencyMode);
+	setBuilderData(builder, format, lowLatencyMode, config.voiceCall);
 	if(auto res = AAudioStreamBuilder_openStream(builder, &stream);
 		res != AAUDIO_OK)
 	{
@@ -260,7 +262,7 @@ AAudioOutputStream::operator bool() const
 	return loadedAAudioLib();
 }
 
-void AAudioOutputStream::setBuilderData(AAudioStreamBuilder *builder, Format format, bool lowLatencyMode)
+void AAudioOutputStream::setBuilderData(AAudioStreamBuilder *builder, Format format, bool lowLatencyMode, bool voiceCall)
 {
 	AAudioStreamBuilder_setChannelCount(builder, format.channels);
 	AAudioStreamBuilder_setFormat(builder, format.sample.isFloat() ? AAUDIO_FORMAT_PCM_FLOAT : AAUDIO_FORMAT_PCM_I16);
@@ -271,7 +273,9 @@ void AAudioOutputStream::setBuilderData(AAudioStreamBuilder *builder, Format for
 		AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_EXCLUSIVE);
 	}
 	if(AAudioStreamBuilder_setUsage) // present in API level 28+
-		AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
+		AAudioStreamBuilder_setUsage(builder, voiceCall ? AAUDIO_USAGE_VOICE_COMMUNICATION : AAUDIO_USAGE_GAME);
+	if(AAudioStreamBuilder_setContentType)
+		AAudioStreamBuilder_setContentType(builder, voiceCall ? AAUDIO_CONTENT_TYPE_SPEECH : AAUDIO_CONTENT_TYPE_MUSIC);
 	AAudioStreamBuilder_setDataCallback(builder,
 		[](AAudioStream*, void* userData, void* audioData, int32_t numFrames) -> aaudio_data_callback_result_t
 		{

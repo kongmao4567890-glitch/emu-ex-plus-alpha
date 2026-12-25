@@ -43,7 +43,8 @@ public:
 	~VoiceEngine();
 	// plays what's heard, and with a microphone sends what's said to onPacket
 	// (called on the recording thread)
-	bool start(IG::Audio::Manager &, PacketDelegate onPacket, bool withMic, std::string &err);
+	// voiceCall: the phone is in its call mode, the other side's voice goes out as a call
+	bool start(IG::Audio::Manager &, PacketDelegate onPacket, bool withMic, bool voiceCall, std::string &err);
 	void stop();
 	bool isRunning() const;
 	bool micRunning() const;

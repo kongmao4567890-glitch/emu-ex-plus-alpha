@@ -432,6 +432,8 @@ FS::PathString ApplicationContext::shareDirectory() const { return FS::pathStrin
 
 [[gnu::weak]] uint64_t ApplicationContext::mobileNetwork() const { return 0; }
 
+[[gnu::weak]] bool ApplicationContext::setVoiceCallMode(bool) const { return false; }
+
 [[gnu::weak]] bool ApplicationContext::hasPermission(Permission) const { return true; }
 
 [[gnu::weak]] void ApplicationContext::setClipboardText(std::string_view) const {}

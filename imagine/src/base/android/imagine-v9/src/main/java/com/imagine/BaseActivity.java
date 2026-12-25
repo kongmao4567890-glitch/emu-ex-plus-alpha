@@ -983,6 +983,69 @@ public final class BaseActivity extends NativeActivity implements AudioManager.O
 		return mobileHandle;
 	}
 
+	// 「联机对战」 voice chat over the phone's own speaker: the phone's call mode, whose echo
+	// cancelling takes the speaker's sound (the game's too) out of the microphone, as other
+	// games' voice chat does. Not with earphones (no echo, and it would move Bluetooth audio
+	// to the low quality call link). True when it's on.
+	private int savedAudioMode = -1;
+	private boolean savedSpeakerphone;
+
+	boolean setVoiceCallMode(boolean on)
+	{
+		try
+		{
+			AudioManager am = (AudioManager)getSystemService(Context.AUDIO_SERVICE);
+			if(am == null)
+				return false;
+			if(!on)
+			{
+				if(savedAudioMode != -1)
+				{
+					am.setSpeakerphoneOn(savedSpeakerphone);
+					am.setMode(savedAudioMode);
+					savedAudioMode = -1;
+				}
+				return false;
+			}
+			if(savedAudioMode != -1)
+				return true;
+			if(earphonesConnected(am))
+				return false;
+			savedAudioMode = am.getMode();
+			savedSpeakerphone = am.isSpeakerphoneOn();
+			am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+			am.setSpeakerphoneOn(true); // the loudspeaker, not the earpiece
+			return true;
+		}
+		catch(Throwable e)
+		{
+			Log.w("BaseActivity", "voice call mode: " + e);
+			return false;
+		}
+	}
+
+	private static boolean earphonesConnected(AudioManager am)
+	{
+		if(Build.VERSION.SDK_INT >= 23)
+		{
+			for(android.media.AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
+			{
+				switch(d.getType())
+				{
+					case android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET:
+					case android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+					case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+					case android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+					case android.media.AudioDeviceInfo.TYPE_USB_HEADSET:
+					case android.media.AudioDeviceInfo.TYPE_USB_DEVICE:
+						return true;
+				}
+			}
+			return false;
+		}
+		return am.isWiredHeadsetOn() || am.isBluetoothA2dpOn();
+	}
+
 	String clipboardText()
 	{
 		try

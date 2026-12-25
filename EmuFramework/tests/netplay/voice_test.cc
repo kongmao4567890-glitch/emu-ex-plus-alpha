@@ -62,10 +62,10 @@ static std::vector<int16_t> loadWav(const char *path)
 }
 
 // syllables: a voice whose pitch glides, through a moving formant-like filter, with breath
-static std::vector<int16_t> syntheticSpeech()
+static std::vector<int16_t> syntheticSpeech(uint32_t voice = 3)
 {
 	std::vector<int16_t> s;
-	std::mt19937 rng{3};
+	std::mt19937 rng{voice};
 	std::normal_distribution<double> breath{0, 1};
 	for(int w = 0; w < 30; w++)
 	{
@@ -126,6 +126,10 @@ static double envCorrelation(const std::vector<float> &a, const std::vector<floa
 	}
 	return best;
 }
+
+// this side's talker in the echo tests: someone else than the other side (with a
+// recording, the same voice later in it)
+static std::vector<int16_t> nearVoice;
 
 struct Run
 {
@@ -248,29 +252,31 @@ static void testCodecAndGate(const std::vector<int16_t> &speech)
 
 // a phone: its speaker's sound back in its microphone 60ms later (the audio paths'
 // delay), mostly directly, with the room's reflections dying away over about 150ms
-static std::vector<int16_t> echoOf(const std::vector<int16_t> &far, float gain, float reverb = .03f)
+static std::vector<int16_t> echoOf(const std::vector<int16_t> &far, float gain, float reverb = .03f, size_t delay = 960)
 {
-	std::vector<float> h(16000 * 15 / 100, 0.f);
+	std::vector<float> h(delay + 16000 * 9 / 100, 0.f);
 	std::mt19937 rng{5};
 	std::normal_distribution<float> n{0, 1};
-	h[960] = 1;
-	for(size_t i = 961; i < h.size(); i++)
-		h[i] = n(rng) * reverb * std::exp(-(i - 960.f) / 400.f);
+	h[delay] = 1;
+	for(size_t i = delay + 1; i < h.size(); i++)
+		h[i] = n(rng) * reverb * std::exp(-(i - float(delay)) / 400.f);
 	std::vector<int16_t> out(far.size());
 	for(size_t i = 0; i < far.size(); i++)
 	{
 		double acc = 0;
-		for(size_t k = 960; k < h.size() && k <= i; k++)
+		for(size_t k = delay; k < h.size() && k <= i; k++)
 			acc += h[k] * far[i - k];
 		out[i] = int16_t(std::clamp(acc * gain, -32768.0, 32767.0));
 	}
 	return out;
 }
 
-// harsh: a loud speaker in a room with hard walls, the echo louder than what's played
-static void testEcho(const std::vector<int16_t> &speech, bool harsh = false)
+// harsh: a loud speaker in a room with hard walls, the echo louder than what's played;
+// late: the phone's sound comes back 500ms later, more than the canceller covers
+static void testEcho(const std::vector<int16_t> &speech, bool harsh = false, bool late = false)
 {
-	std::printf(harsh ? "== echo cancelling, loud speaker in an echoing room\n" : "== echo cancelling\n");
+	std::printf(late ? "== echo too late for the canceller (500ms)\n" :
+		harsh ? "== echo cancelling, loud speaker in an echoing room\n" : "== echo cancelling\n");
 	std::mt19937 rng{9};
 	std::normal_distribution<float> noise{0, 30};
 	// the other side's voice, looped for a while so the canceller can learn the room
@@ -278,7 +284,7 @@ static void testEcho(const std::vector<int16_t> &speech, bool harsh = false)
 	while(far.size() < size_t(voiceRate * 24))
 		far.insert(far.end(), speech.begin(), speech.end());
 	far.resize(voiceRate * 24);
-	auto echo = harsh ? echoOf(far, .5f, .25f) : echoOf(far, .5f);
+	auto echo = late ? echoOf(far, .5f, .03f, 8000) : harsh ? echoOf(far, .5f, .25f) : echoOf(far, .5f);
 	std::vector<int16_t> mic(far.size());
 	for(size_t i = 0; i < far.size(); i++)
 		mic[i] = int16_t(std::clamp(echo[i] + noise(rng), -32768.f, 32767.f));
@@ -297,14 +303,14 @@ static void testEcho(const std::vector<int16_t> &speech, bool harsh = false)
 	}
 	double erle = db(std::sqrt(eMic / std::max(eOut, 1.0)));
 	std::printf("   echo removed: %.1fdB; frames of only echo sent: %d of %d\n", erle, sentEcho, farFrames);
-	CHECK(harsh || erle > 15, "echo only %.1fdB down", erle);
-	CHECK(sentEcho <= farFrames / (harsh ? 20 : 50), "echo sent %d/%d", sentEcho, farFrames);
+	CHECK(harsh || late || erle > 15, "echo only %.1fdB down", erle);
+	CHECK(sentEcho <= farFrames / (harsh || late ? 20 : 50), "echo sent %d/%d", sentEcho, farFrames);
 
 	// both talking: this side's voice (shifted) over the echo
 	std::vector<int16_t> near(far.size(), 0);
 	size_t shift = voiceRate * 13 / 10;
 	for(size_t i = shift; i < far.size(); i++)
-		near[i] = speech[(i - shift) % speech.size()];
+		near[i] = nearVoice[(i - shift) % nearVoice.size()];
 	std::vector<int16_t> both(far.size());
 	for(size_t i = 0; i < far.size(); i++)
 		both[i] = int16_t(std::clamp(int(mic[i]) + near[i], -32768, 32767));
@@ -320,7 +326,7 @@ static void testEcho(const std::vector<int16_t> &speech, bool harsh = false)
 	}
 	std::printf("   both talking at once: %.0f%% of this side's speech sent\n", 100.0 * nearSent / std::max(nearFrames, 1));
 	// there, keeping the echo out comes first
-	CHECK(harsh || nearSent >= nearFrames * 85 / 100, "double talk %d/%d", nearSent, nearFrames);
+	CHECK(harsh || late || nearSent >= nearFrames * 85 / 100, "double talk %d/%d", nearSent, nearFrames);
 }
 
 // earphones: the other side talks on and on, none of it reaches the microphone
@@ -336,13 +342,13 @@ static void testEarphones(const std::vector<int16_t> &speech)
 	std::vector<int16_t> mic(far.size());
 	size_t shift = voiceRate * 7 / 10;
 	for(size_t i = 0; i < far.size(); i++)
-		mic[i] = int16_t(std::clamp((i >= shift ? speech[(i - shift) % speech.size()] : 0) + noise(rng), -32768.f, 32767.f));
+		mic[i] = int16_t(std::clamp((i >= shift ? nearVoice[(i - shift) % nearVoice.size()] : 0) + noise(rng), -32768.f, 32767.f));
 	auto sent = sentFrames(sendThrough(mic, &far));
 	int nearFrames = 0, nearSent = 0;
 	for(size_t f = 150; f < sent.size(); f++) // after 3s
 	{
 		size_t at = f * frameSamples;
-		if(at < shift || rms({speech.data() + (at - shift) % speech.size(), std::min<size_t>(frameSamples, speech.size() - (at - shift) % speech.size())}) < 300)
+		if(at < shift || rms({nearVoice.data() + (at - shift) % nearVoice.size(), std::min<size_t>(frameSamples, nearVoice.size() - (at - shift) % nearVoice.size())}) < 300)
 			continue;
 		nearFrames++;
 		nearSent += sent[f];
@@ -351,9 +357,10 @@ static void testEarphones(const std::vector<int16_t> &speech)
 	CHECK(nearSent >= nearFrames * 95 / 100, "earphones %d/%d", nearSent, nearFrames);
 }
 
-static void testNetwork(const std::vector<int16_t> &speech)
+// TCP: late but in order; UDP: 5% lost, the rest in any order
+static void testNetwork(const std::vector<int16_t> &speech, bool udp = false)
 {
-	std::printf("== playing through an uneven network\n");
+	std::printf(udp ? "== playing through UDP (5%% lost, out of order)\n" : "== playing through an uneven network\n");
 	// a steady tone so silences show
 	std::vector<int16_t> tone(voiceRate * 20);
 	for(size_t i = 0; i < tone.size(); i++)
@@ -361,20 +368,39 @@ static void testNetwork(const std::vector<int16_t> &speech)
 	(void)speech;
 	OpusEncoder *enc = opus_encoder_create(voiceRate, 1, OPUS_APPLICATION_VOIP, nullptr);
 	opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrate));
+	opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
+	opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
 	std::mt19937 rng{11};
 	struct Pkt { double at; std::vector<uint8_t> data; };
 	std::vector<Pkt> pkts;
+	uint16_t seq = 0;
+	int dropped = 0;
 	for(size_t f = 0; f + frameSamples <= tone.size(); f += frameSamples)
 	{
 		uint8_t b[maxPacketBytes];
+		seq++;
+		b[0] = seq;
+		b[1] = seq >> 8;
 		int n = opus_encode(enc, tone.data() + f, frameSamples, b + 2, maxPacketBytes - 2);
 		double sentAt = f / double(voiceRate);
 		double delay = .02 + (rng() % 100) / 1000.0 * ((rng() % 4) == 0 ? 1 : .3);
+		if(udp && rng() % 100 < 5)
+		{
+			dropped++;
+			continue;
+		}
 		pkts.push_back({sentAt + delay, std::vector<uint8_t>(b, b + n + 2)});
 	}
 	opus_encoder_destroy(enc);
-	for(size_t i = 1; i < pkts.size(); i++) // TCP keeps them in order
-		pkts[i].at = std::max(pkts[i].at, pkts[i - 1].at);
+	if(udp)
+	{
+		std::ranges::stable_sort(pkts, {}, &Pkt::at); // arrive when they arrive
+	}
+	else
+	{
+		for(size_t i = 1; i < pkts.size(); i++) // TCP keeps them in order
+			pkts[i].at = std::max(pkts[i].at, pkts[i - 1].at);
+	}
 	VoicePlayer pl;
 	pl.setOutputRate(44100);
 	size_t next = 0;
@@ -391,8 +417,13 @@ static void testNetwork(const std::vector<int16_t> &speech)
 			silent += lvl < 100;
 		}
 	}
-	std::printf("   44.1kHz output: underruns %d, buffer %dms, after settling %.1f%% of the time silent\n", pl.underrunCount(), pl.primeMs(),
+	std::printf("   44.1kHz output: underruns %d, buffer %dms, after settling %.1f%% of the time silent", pl.underrunCount(), pl.primeMs(),
 		100.0 * silent / blocks);
+	if(udp)
+		std::printf("; %d lost, %d made up for", dropped, pl.lostCount());
+	std::printf("\n");
+	if(udp)
+		CHECK(pl.lostCount() >= dropped * 8 / 10, "lost packets not made up for: %d of %d", pl.lostCount(), dropped);
 	CHECK(silent * 100 < blocks, "silent %ld/%ld", silent, blocks);
 }
 
@@ -402,13 +433,22 @@ int main(int argc, char **argv)
 	if(argc > 1)
 		speech = loadWav(argv[1]);
 	if(speech.empty())
+	{
 		speech = syntheticSpeech();
+		nearVoice = syntheticSpeech(4);
+	}
+	else
+	{
+		nearVoice = speech;
+	}
 	std::printf("speech: %.1fs%s\n", speech.size() / double(voiceRate), argc > 1 ? " from the recording" : " (synthetic)");
 	testCodecAndGate(speech);
 	testEcho(speech);
 	testEcho(speech, true);
+	testEcho(speech, false, true);
 	testEarphones(speech);
 	testNetwork(speech);
+	testNetwork(speech, true);
 	std::printf(failures ? "\n%d FAILED\n" : "\nALL PASSED\n", failures);
 	return failures ? 1 : 0;
 }

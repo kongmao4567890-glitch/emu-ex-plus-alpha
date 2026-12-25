@@ -46,6 +46,8 @@ public:
 	OnSamplesNeededDelegate onSamplesNeeded{};
 	Microseconds wantedLatencyHint{20000};
 	bool startPlaying = true;
+	// a voice chat's other side (Android: voice call usage, for the phone's call mode echo cancelling)
+	bool voiceCall{};
 
 	constexpr OutputStreamConfig() = default;
 	constexpr OutputStreamConfig(Format format, OnSamplesNeededDelegate onSamplesNeeded = nullptr):

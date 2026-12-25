@@ -168,6 +168,9 @@ public:
 		};
 		AltNetwork altNetwork;
 		std::function<bool(int fd)> bindDefault; // tests: false makes the default way fail
+		// voice, and keys sent again in every packet, over UDP next to TCP (which keeps
+		// carrying everything, and alone when UDP doesn't get through)
+		bool useUdp{true};
 	};
 
 	using WakeDelegate = std::function<void()>;
@@ -256,6 +259,8 @@ public:
 		uint32_t frame{}, epoch{};
 		int hashMatches{}, hashMismatches{}, syncs{}, delay{};
 		bool synced{};
+		bool udp{};                // the UDP way works (to the host, or to a client)
+		int udpInputs{}, udpVoice{}; // frames of keys and voice packets that came by UDP first
 	};
 	Stats stats() const;
 
@@ -342,6 +347,15 @@ private:
 	Clock::time_point talkingSent{};
 	bool talking_{};
 	bool viaAlt_{};
+	// UDP next to the TCP connections, on the room's port at the host
+	int udpFd{-1};
+	uint32_t udpToken_{};                         // client: given by the host
+	Clock::time_point udpHeard_{}, lastUdpPing{}; // client: last heard from the host
+	int udpInputsIn{}, udpVoiceIn{};
+	std::deque<FrameInput> sentInputs;            // this side's last frames of keys, sent again each time
+	// input delay following the network: wanted (network thread), in use (emulation thread)
+	int wantDelay_{2}, syncDelay_{2};
+	Clock::time_point lastDelayUp{}, lastDelayDown{}, lastDelayCheck{};
 
 	// lockstep, shared with the emulation thread under m
 	bool synced{};
@@ -429,6 +443,17 @@ private:
 	void periodic(Clock::time_point now);
 	int assignSlot() const;
 	int computeDelay() const;
+	int targetDelay() const;
+	void updateDelay(Clock::time_point now);
+	void openHostUdp(uint16_t port);
+	void openClientUdp(Conn &host);
+	void handleUdp();
+	bool udpUp(const Conn &) const;
+	void sendUdp(const Conn &, uint8_t kind, int from, std::span<const uint8_t> body);
+	void broadcastVoice(int fromId, std::span<const uint8_t> data, int exceptId);
+	void sendInputBatch();
+	int storeInputBatch(std::span<const uint8_t> body, int mustBeSlot);
+	void pingUdp(Clock::time_point now);
 	std::string peerName(int peerId) const;
 	void onDesync();
 	void storeInput(int slot, uint32_t frameNum, std::vector<InputEvent>);

@@ -32,6 +32,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -160,10 +161,13 @@ public:
 		out.clear();
 		float level = rms(f);
 		lastRms = level;
-		// what's playing reaches the microphone up to a few hundred ms later
+		// what's playing reaches the microphone up to 600ms later
 		farHistory[farPos] = io.farLevel;
 		farPos = (farPos + 1) % farHistory.size();
 		float farRef = *std::max_element(farHistory.begin(), farHistory.end());
+		envHistory[envPos] = {io.farLevel, level};
+		envPos = (envPos + 1) % envHistory.size();
+		envCount = std::min(envCount + 1, envHistory.size());
 		bool farActive = farRef > 150;
 		// the room's noise: followed down quickly, up slowly, never from the speaker's sound
 		if(!farActive)
@@ -181,6 +185,15 @@ public:
 			float echo = echoRatio * farRef;
 			float kept = io.micLevel > 1 ? io.cancelledLevel / io.micLevel : 1.f;
 			bool own = kept > .35f && level > std::max(threshold, (hold > 0 ? 1.4f : 2.2f) * echo);
+			// should the canceller miss the echo altogether (the phone's sound delayed
+			// beyond what it covers): the microphone rising and falling with what played
+			// a moment before is that sound, not this side talking over it
+			float followed = echoFollowing();
+			bool echoByShape = followed > 0 && level < (hold > 0 ? 1.8f : 2.5f) * followed;
+			#ifdef VOICE_DSP_DEBUG
+			std::printf("GATE level %6.0f far %6.0f farRef %6.0f ratio %.3f thr %5.0f kept %.2f followed %6.0f r %.2f lag %zu own %d shape %d\n", level, io.farLevel, farRef, echoRatio, threshold, kept, followed, dbgR, dbgLag, int(own), int(echoByShape));
+			#endif
+			own = own && !echoByShape;
 			// learned only from frames surely not this side talking: ones the canceller
 			// found were echo, or with nothing above the room's noise (with earphones
 			// there's no echo at all, and this lets the bar come down)
@@ -246,8 +259,94 @@ public:
 private:
 	std::vector<Frame> out;
 	std::deque<Frame> preroll;
-	std::array<float, 20> farHistory{}; // 400ms of the speaker's level
+	std::array<float, 32> farHistory{}; // 640ms of the speaker's level (a phone's sound can come back that late)
 	size_t farPos{};
+	#ifdef VOICE_DSP_DEBUG
+	float dbgR{};
+	size_t dbgLag{};
+	#endif
+	static constexpr size_t maxLag = 30; // 600ms
+	std::array<uint8_t, 50> lagHistory{}; // the delays the microphone followed the speaker at
+	size_t lagPos{}, lagCount{};
+	int echoKnown{};       // frames to keep using the echo found last
+	size_t knownLag{};
+	float knownRatio{};
+	struct Env { float far, mic; };
+	std::array<Env, 112> envHistory{}; // ~2.2s of the speaker's and the microphone's levels
+	size_t envPos{}, envCount{};
+
+	// When the microphone's loudness over the last 1.5s follows the speaker's (at
+	// some delay up to 600ms), the level that much echo would have now; 0 when it
+	// doesn't follow. An echo comes back with the same delay every time (the phone's
+	// own), two people talking only line up now and then, at a different delay each
+	// time: the delay has to have been the usual one most of the recent times.
+	float echoFollowing()
+	{
+		constexpr size_t window = 75;
+		if(envCount < window + maxLag)
+			return 0;
+		auto at = [&](size_t back) -> const Env& { return envHistory[(envPos + envHistory.size() - 1 - back) % envHistory.size()]; };
+		float bestR = 0, bestRatio = 0;
+		size_t bestLag = 0;
+		for(size_t lag = 0; lag <= maxLag; lag++)
+		{
+			double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+			int n = 0;
+			std::array<float, window> ratios;
+			for(size_t i = 0; i < window; i++)
+			{
+				float far = at(i + lag).far;
+				if(far < 150)
+					continue;
+				double x = std::log(far), y = std::log(at(i).mic + 1.f);
+				sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+				ratios[n++] = at(i).mic / far;
+			}
+			if(n < 30)
+				continue;
+			double cov = sxy - sx * sy / n, vx = sxx - sx * sx / n, vy = syy - sy * sy / n;
+			if(vx < 1e-3 || vy < 1e-3)
+				continue;
+			float r = float(cov / std::sqrt(vx * vy));
+			if(r > bestR)
+			{
+				std::nth_element(ratios.begin(), ratios.begin() + n / 2, ratios.begin() + n);
+				bestR = r;
+				bestRatio = ratios[n / 2];
+				bestLag = lag;
+			}
+		}
+		#ifdef VOICE_DSP_DEBUG
+		dbgR = bestR; dbgLag = bestLag;
+		#endif
+		// once found, the echo's delay and strength are kept a while: after a pause the
+		// window is mostly silence and doesn't show it, but it comes back the same way
+		auto remembered = [&]() -> float
+		{
+			if(!echoKnown)
+				return 0;
+			echoKnown--;
+			return knownRatio * at(knownLag).far;
+		};
+		if(bestR < .85f)
+			return remembered();
+		lagHistory[lagPos] = uint8_t(bestLag);
+		lagPos = (lagPos + 1) % lagHistory.size();
+		lagCount = std::min(lagCount + 1, lagHistory.size());
+		if(lagCount < 20)
+			return remembered();
+		std::array<int, maxLag + 1> votes{};
+		for(size_t i = 0; i < lagCount; i++)
+			votes[lagHistory[i]]++;
+		auto usual = size_t(std::ranges::max_element(votes) - votes.begin());
+		int near = votes[usual] + (usual > 0 ? votes[usual - 1] : 0) + (usual < maxLag ? votes[usual + 1] : 0);
+		if(near * 10 < int(lagCount) * 6 || (bestLag + 1 < usual || bestLag > usual + 1))
+			return remembered();
+		echoKnown = 750; // 15s: it stays the same while the phone does (earphones going in change it)
+		knownLag = bestLag;
+		knownRatio = bestRatio;
+		return bestRatio * at(bestLag).far;
+	}
 	float noiseFloor{150.f};
 	float echoRatio{.5f};
 	float lastRms{};
@@ -284,6 +383,9 @@ public:
 		}
 		opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrate));
 		opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5));
+		// over UDP some packets get lost: each one carries a rough copy of the one before
+		opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
+		opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(10));
 		opus_encoder_ctl(enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
 		opus_encoder_ctl(enc, OPUS_SET_BANDWIDTH(OPUS_BANDWIDTH_WIDEBAND));
 		echo = speex_echo_state_init(frameSamples, voiceRate * 3 / 10); // a 300ms tail
@@ -292,8 +394,9 @@ public:
 		pre = speex_preprocess_state_init(frameSamples, voiceRate);
 		int on = 1, off = 0;
 		int noiseSuppress = -30, echoSuppress = -40, echoSuppressActive = -15;
-		float agcLevel = 9000;
-		int agcMaxGain = 18, agcIncrement = 12, agcDecrement = -40;
+		// quiet microphones (a phone's call mode, held away) brought up to a clear level
+		float agcLevel = 12000;
+		int agcMaxGain = 30, agcIncrement = 12, agcDecrement = -40;
 		speex_preprocess_ctl(pre, SPEEX_PREPROCESS_SET_DENOISE, &on);
 		speex_preprocess_ctl(pre, SPEEX_PREPROCESS_SET_NOISE_SUPPRESS, &noiseSuppress);
 		speex_preprocess_ctl(pre, SPEEX_PREPROCESS_SET_AGC, &on);
@@ -455,11 +558,20 @@ public:
 		}
 		if(!s.dec)
 			return;
-		pcm.resize(size_t(decodeRate / 50) * 3);
-		int n = opus_decode(s.dec, pkt.data() + 2, opus_int32(pkt.size() - 2), pcm.data(), int(pcm.size()), 0);
-		if(n <= 0)
-			return;
-		s.rs.process({pcm.data(), size_t(n)}, s.samples);
+		uint16_t seq = pkt[0] | (pkt[1] << 8);
+		int16_t ahead = int16_t(seq - s.nextSeq);
+		if(!s.haveSeq || ahead > 50 || ahead < -50)
+		{
+			// the first, or someone starting over
+			s.pending.clear();
+			s.nextSeq = seq;
+			s.haveSeq = true;
+			ahead = 0;
+		}
+		if(ahead < 0 || std::ranges::any_of(s.pending, [&](auto &p){ return p.first == seq; }))
+			return; // late or repeated: its moment has passed
+		s.pending.emplace_back(seq, std::vector<uint8_t>(pkt.begin() + 2, pkt.end()));
+		decodeInOrder(s);
 		s.lastHeard = nowSec;
 		// ran dry and more came right after: the network was late, not the end of talking
 		if(s.dryAt > 0)
@@ -530,15 +642,61 @@ public:
 		double energy = 0;
 		for(size_t i = 0; i < frames; i++)
 		{
-			float v = any ? limit(mix[i] * volume) : 0.f;
+			float v = any ? limit(mix[i] * volume * playbackGain) : 0.f;
 			outBuf[i] = int16_t(v);
 			energy += double(v) * v;
 		}
 		return frames ? float(std::sqrt(energy / frames)) : 0.f;
 	}
 
+	// UDP may bring them out of order or not at all: each in its turn, a missing one
+	// given up on once four after it are here, 80ms (the buffer before playing is longer),
+	// and made up for by the decoder, from the rough copy the next one carries if it's here
+	void decodeInOrder(auto &s)
+	{
+		const int frameLen = decodeRate / 50;
+		pcm.resize(size_t(frameLen) * 3);
+		auto take = [&](uint16_t seq) -> std::optional<std::vector<uint8_t>>
+		{
+			auto it = std::ranges::find_if(s.pending, [&](auto &p){ return p.first == seq; });
+			if(it == s.pending.end())
+				return {};
+			auto d = std::move(it->second);
+			s.pending.erase(it);
+			return d;
+		};
+		while(!s.pending.empty())
+		{
+			if(auto d = take(s.nextSeq))
+			{
+				int n = opus_decode(s.dec, d->data(), opus_int32(d->size()), pcm.data(), int(pcm.size()), 0);
+				if(n > 0)
+					s.rs.process({pcm.data(), size_t(n)}, s.samples);
+				s.nextSeq++;
+				continue;
+			}
+			int newest = 0;
+			for(auto &p : s.pending)
+				newest = std::max(newest, int(int16_t(p.first - s.nextSeq)));
+			if(newest < 4)
+				break;
+			lost++;
+			auto next = std::ranges::find_if(s.pending, [&](auto &p){ return p.first == uint16_t(s.nextSeq + 1); });
+			int n = next != s.pending.end() ?
+				opus_decode(s.dec, next->second.data(), opus_int32(next->second.size()), pcm.data(), frameLen, 1) :
+				opus_decode(s.dec, nullptr, 0, pcm.data(), frameLen, 0);
+			if(n > 0)
+				s.rs.process({pcm.data(), size_t(n)}, s.samples);
+			s.nextSeq++;
+		}
+	}
+
 	int primeMs() const { return primeSamples * 1000 / outRate; }
 	int underrunCount() const { return underruns; }
+	int lostCount() const { return lost; } // packets made up for
+
+	// voices come out this much louder than sent (at 100%), the limiter keeps it clean
+	static constexpr float playbackGain = 2.f;
 
 private:
 	struct Speaker
@@ -549,6 +707,9 @@ private:
 		double lastHeard{}, dryAt{};
 		float fade{};
 		bool primed{};
+		uint16_t nextSeq{};
+		bool haveSeq{};
+		std::vector<std::pair<uint16_t, std::vector<uint8_t>>> pending; // come before their turn
 	};
 	std::map<int, Speaker> speakers;
 	std::vector<opus_int16> pcm;
@@ -557,7 +718,7 @@ private:
 	int minPrime{4800}, maxPrime{14400}, maxBuffered{28800};
 	int primeSamples{4800};
 	double lastUnderrun{-100}, lastShrink{};
-	int underruns{};
+	int underruns{}, lost{};
 };
 
 }

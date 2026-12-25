@@ -60,6 +60,7 @@ struct NetplaySettings
 	bool chatOverlay{true}; // chat messages over the game
 	uint8_t playerSeats{2}; // host: how many play, everyone after them watches
 	bool mobileFallback{true}; // on Wi-Fi with mobile data on: use it when the Wi-Fi can't get through
+	bool callMode{true}; // talking over the phone's speaker: its call mode, whose echo cancelling takes out the game too
 
 	std::string serialize() const;
 	void parse(std::string_view);

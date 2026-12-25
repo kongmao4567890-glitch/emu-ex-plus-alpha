@@ -22,6 +22,7 @@
 #include <cstring>
 #include <format>
 #include <optional>
+#include <random>
 #include <string_view>
 #include <utility>
 #include <zlib.h>
@@ -74,6 +75,19 @@ enum Msg : uint8_t
 };
 
 enum ConnKind : int { kPeer, kRelayControl, kRelayAccept, kRelayJoin };
+
+// UDP datagrams next to the TCP connection: [kind][token u32][from peer id][body]
+enum UdpKind : uint8_t
+{
+	uPing = 1, // u64 time: keeps the way open (and lets the host learn the client's address)
+	uPong,     // the ping's time back
+	uVoice,    // a voice packet
+	uInputs,   // epoch u32, slot, first frame u32, count, then each frame's keys
+};
+constexpr auto udpFresh = 3s;        // heard from within this: the UDP way works
+constexpr auto udpPingInterval = 500ms;
+constexpr size_t udpResend = 8;      // frames of keys in every packet (a lost one is in the next)
+constexpr size_t maxDatagram = 1400;
 
 constexpr size_t maxMessageSize = 96 * 1024 * 1024;
 constexpr size_t maxNameBytes = 30;
@@ -704,6 +718,21 @@ struct Core::Conn
 	bool synced{};
 	int rttMs{-1};
 	Clock::time_point created{}, lastRecv{}, lastVoice{}, attemptStart{};
+	// host: the client's UDP address once heard from, with the token that proves it's them
+	uint32_t udpToken{};
+	sockaddr_storage udpAddr{};
+	socklen_t udpAddrLen{};
+	Clock::time_point udpHeard{};
+	// round trips, the last few (for the input delay)
+	std::array<int, 8> rtts{};
+	size_t rttCount{}, rttPos{};
+	void addRtt(int ms)
+	{
+		rttMs = ms;
+		rtts[rttPos] = ms;
+		rttPos = (rttPos + 1) % rtts.size();
+		rttCount = std::min(rttCount + 1, rtts.size());
+	}
 	std::shared_ptr<const std::vector<uint8_t>> fileData; // host: sending the game file
 	size_t fileOff{};
 	uint64_t expectedSyncHash{}; // host: the state it was sent, for checking its syncDone
@@ -753,6 +782,8 @@ bool Core::startCommon(Role r, std::string &err)
 		waiting = false;
 		nextPeerId = 1;
 		viaAlt_ = false;
+		udpInputsIn = udpVoiceIn = 0;
+		lastDelayUp = lastDelayDown = lastDelayCheck = {};
 	}
 	return true;
 }
@@ -809,6 +840,7 @@ bool Core::startHost(uint16_t port, std::string &err)
 		setNonBlocking(fd4);
 		listenFds.push_back(fd4);
 	}
+	openHostUdp(port);
 	// answers LAN room searches
 	discoveryFd = socket(AF_INET, SOCK_DGRAM, 0);
 	if(discoveryFd >= 0)
@@ -959,7 +991,7 @@ void Core::stop()
 	for(int fd : listenFds)
 		::close(fd);
 	listenFds.clear();
-	for(int *fd : {&discoveryFd, &scanFd, &wakePipe[0], &wakePipe[1]})
+	for(int *fd : {&discoveryFd, &scanFd, &udpFd, &wakePipe[0], &wakePipe[1]})
 	{
 		if(*fd >= 0)
 			::close(*fd);
@@ -990,6 +1022,9 @@ void Core::stop()
 	voiceOut.clear();
 	for(auto &q : queues)
 		q.clear();
+	udpToken_ = 0;
+	udpHeard_ = {};
+	sentInputs.clear();
 }
 
 bool Core::startDiscovery(std::vector<std::string> broadcastAddrs)
@@ -1085,8 +1120,14 @@ PortMapStatus Core::portMapStatus() const
 Core::Stats Core::stats() const
 {
 	std::scoped_lock l{m};
+	bool udp{};
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind == kPeer && !c->dead && udpUp(*c))
+			udp = true;
+	}
 	return {.frame = frame, .epoch = epoch, .hashMatches = hashMatches, .hashMismatches = hashMismatches,
-		.syncs = syncCount, .delay = delay_, .synced = synced};
+		.syncs = syncCount, .delay = delay_, .synced = synced, .udp = udp, .udpInputs = udpInputsIn, .udpVoice = udpVoiceIn};
 }
 
 std::vector<PeerInfo> Core::peers() const
@@ -1272,15 +1313,318 @@ void Core::sendVoice(std::span<const uint8_t> packet)
 		std::scoped_lock l{m};
 		if(phase_ != Phase::open)
 			return;
-		Writer w;
-		w.u8(selfId_ < 0 ? 0 : selfId_);
-		w.bytes(packet);
 		if(role_ == Role::host)
-			broadcast(mVoice, w.b);
+		{
+			broadcastVoice(0, packet, -1);
+		}
 		else if(auto c = hostConn())
+		{
+			if(udpUp(*c))
+			{
+				sendUdp(*c, uVoice, selfId_, packet);
+				return;
+			}
+			Writer w;
+			w.u8(selfId_ < 0 ? 0 : selfId_);
+			w.bytes(packet);
 			queueSend(*c, mVoice, w.b);
+		}
 	}
 	wake();
+}
+
+// to everyone but exceptId: by UDP to those it works with, TCP to the rest
+void Core::broadcastVoice(int fromId, std::span<const uint8_t> data, int exceptId)
+{
+	for(auto &[h, c] : conns)
+	{
+		if(c->kind != kPeer || !c->hello || c->dead || c->peerId == exceptId)
+			continue;
+		if(udpUp(*c))
+		{
+			sendUdp(*c, uVoice, fromId, data);
+			continue;
+		}
+		Writer w;
+		w.u8(fromId);
+		w.bytes(data);
+		queueSend(*c, mVoice, w.b);
+	}
+}
+
+// UDP
+
+void Core::openHostUdp(uint16_t port)
+{
+	if(!config.useUdp)
+		return;
+	int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+	if(fd >= 0)
+	{
+		int zero = 0;
+		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
+		sockaddr_in6 a{};
+		a.sin6_family = AF_INET6;
+		a.sin6_addr = in6addr_any;
+		a.sin6_port = htons(port);
+		if(bind(fd, (sockaddr*)&a, sizeof(a)) != 0)
+		{
+			::close(fd);
+			fd = -1;
+		}
+	}
+	if(fd < 0)
+	{
+		fd = socket(AF_INET, SOCK_DGRAM, 0);
+		if(fd < 0)
+			return;
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_ANY);
+		a.sin_port = htons(port);
+		if(bind(fd, (sockaddr*)&a, sizeof(a)) != 0)
+		{
+			::close(fd);
+			return;
+		}
+	}
+	setNonBlocking(fd);
+	udpFd = fd;
+}
+
+// to the host's address and port, the same way the TCP connection went
+void Core::openClientUdp(Conn &c)
+{
+	if(!config.useUdp || udpFd >= 0 || !roomCode_.empty() || c.fd < 0)
+		return;
+	sockaddr_storage peer{};
+	socklen_t len = sizeof(peer);
+	if(getpeername(c.fd, (sockaddr*)&peer, &len) != 0)
+		return;
+	int fd = socket(peer.ss_family, SOCK_DGRAM, 0);
+	if(fd < 0)
+		return;
+	setNonBlocking(fd);
+	if((c.altPass && config.altNetwork.bind && !config.altNetwork.bind(fd)) || ::connect(fd, (sockaddr*)&peer, len) != 0)
+	{
+		::close(fd);
+		return;
+	}
+	udpFd = fd;
+	udpHeard_ = {};
+	lastUdpPing = {};
+	pingUdp(Clock::now());
+}
+
+bool Core::udpUp(const Conn &c) const
+{
+	auto now = Clock::now();
+	if(role_ == Role::host)
+		return udpFd >= 0 && c.udpAddrLen && now - c.udpHeard < udpFresh;
+	return udpFd >= 0 && now - udpHeard_ < udpFresh;
+}
+
+void Core::sendUdp(const Conn &c, uint8_t kind, int from, std::span<const uint8_t> body)
+{
+	if(udpFd < 0)
+		return;
+	Writer w;
+	w.u8(kind);
+	w.u32(role_ == Role::host ? c.udpToken : udpToken_);
+	w.u8(from < 0 ? 0 : from);
+	w.bytes(body);
+	if(w.b.size() > maxDatagram)
+		return;
+	if(role_ == Role::host)
+	{
+		if(c.udpAddrLen)
+			::sendto(udpFd, w.b.data(), w.b.size(), MSG_DONTWAIT, (const sockaddr*)&c.udpAddr, c.udpAddrLen);
+	}
+	else
+	{
+		::send(udpFd, w.b.data(), w.b.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+	}
+}
+
+void Core::pingUdp(Clock::time_point now)
+{
+	if(udpFd < 0 || now - lastUdpPing < udpPingInterval)
+		return;
+	lastUdpPing = now;
+	Writer w;
+	w.u64(nowMicros());
+	if(role_ == Role::host)
+	{
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && !c->dead && c->udpAddrLen)
+				sendUdp(*c, uPing, 0, w.b);
+		}
+	}
+	else if(auto c = hostConn())
+	{
+		sendUdp(*c, uPing, selfId_, w.b);
+	}
+}
+
+void Core::handleUdp()
+{
+	uint8_t buf[2048];
+	while(true)
+	{
+		sockaddr_storage src{};
+		socklen_t srcLen = sizeof(src);
+		auto n = ::recvfrom(udpFd, buf, sizeof(buf), MSG_DONTWAIT, (sockaddr*)&src, &srcLen);
+		if(n <= 0)
+			return;
+		Reader r{{buf, size_t(n)}};
+		int kind = r.u8();
+		auto token = r.u32();
+		int from = r.u8();
+		if(!r.ok || !token)
+			continue;
+		auto body = r.rest();
+		auto now = Clock::now();
+		Conn *c{};
+		if(role_ == Role::host)
+		{
+			c = peerConn(from);
+			if(!c || c->udpToken != token)
+				continue;
+			c->udpAddr = src;
+			c->udpAddrLen = srcLen;
+			c->udpHeard = now;
+		}
+		else
+		{
+			if(token != udpToken_ || !(c = hostConn()))
+				continue;
+			udpHeard_ = now;
+		}
+		switch(kind)
+		{
+			case uPing:
+				sendUdp(*c, uPong, role_ == Role::host ? 0 : selfId_, body);
+				break;
+			case uPong:
+			{
+				Reader pr{body};
+				auto t = pr.u64();
+				auto us = nowMicros();
+				if(pr.ok && us >= t)
+					c->addRtt(int(std::min<uint64_t>((us - t) / 1000, 9999)));
+				break;
+			}
+			case uVoice:
+			{
+				if(body.empty())
+					break;
+				udpVoiceIn++;
+				if(role_ == Role::host)
+				{
+					c->lastVoice = now;
+					broadcastVoice(c->peerId, body, c->peerId);
+					voiceOut.emplace_back(c->peerId, std::vector<uint8_t>(body.begin(), body.end()));
+				}
+				else
+				{
+					if(from == 0)
+						c->lastVoice = now;
+					for(auto &p : peerList)
+					{
+						if(p.id == from && from)
+							p.talking = true;
+					}
+					voiceOut.emplace_back(from, std::vector<uint8_t>(body.begin(), body.end()));
+				}
+				break;
+			}
+			case uInputs:
+			{
+				if(role_ == Role::host)
+				{
+					if(!c->synced || !synced || storeInputBatch(body, c->slot) < 0)
+						break;
+					// on to the others the same way, TCP brings them its copy too
+					for(auto &[h, o] : conns)
+					{
+						if(o.get() != c && o->kind == kPeer && o->hello && o->synced && !o->dead && udpUp(*o))
+							sendUdp(*o, uInputs, c->peerId, body);
+					}
+				}
+				else
+				{
+					storeInputBatch(body, -2);
+				}
+				break;
+			}
+		}
+	}
+}
+
+// keys sent again with every UDP packet: the frames not had yet, in order (a gap waits for
+// the next packet or TCP's copy); mustBeSlot is the sender's own slot at the host, -2 at a client
+int Core::storeInputBatch(std::span<const uint8_t> body, int mustBeSlot)
+{
+	Reader r{body};
+	auto e = r.u32();
+	int slot = r.u8();
+	auto first = r.u32();
+	int count = r.u8();
+	if(!r.ok || e != epoch || slot >= maxSlots || !(activeMask & (1 << slot)))
+		return -1;
+	if(mustBeSlot == -2 ? (slot == localSlot_ || (!synced && !pendingSync)) : slot != mustBeSlot)
+		return -1;
+	for(int i = 0; i < count; i++)
+	{
+		int n = r.u8();
+		std::vector<InputEvent> evs;
+		evs.reserve(n);
+		for(int k = 0; k < n; k++)
+			evs.push_back(r.event());
+		if(!r.ok)
+			break;
+		uint32_t f = first + i;
+		if(f < queueNext[slot])
+			continue;
+		if(f > queueNext[slot])
+			break;
+		queues[slot].push_back({f, std::move(evs)});
+		queueNext[slot] = f + 1;
+		udpInputsIn++;
+	}
+	return slot;
+}
+
+// this side's last few frames of keys, to whoever the UDP way works with
+void Core::sendInputBatch()
+{
+	if(udpFd < 0 || sentInputs.empty() || localSlot_ < 0)
+		return;
+	Writer w;
+	w.u32(epoch);
+	w.u8(localSlot_);
+	w.u32(sentInputs.front().frame);
+	w.u8(sentInputs.size());
+	for(auto &fi : sentInputs)
+	{
+		auto n = std::min(fi.events.size(), size_t(255));
+		w.u8(n);
+		for(size_t k = 0; k < n; k++)
+			w.event(fi.events[k]);
+	}
+	if(role_ == Role::host)
+	{
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && c->synced && !c->dead && udpUp(*c))
+				sendUdp(*c, uInputs, 0, w.b);
+		}
+	}
+	else if(auto c = hostConn(); c && udpUp(*c))
+	{
+		sendUdp(*c, uInputs, selfId_, w.b);
+	}
 }
 
 void Core::setTalking(bool on)
@@ -1747,7 +2091,13 @@ void Core::handleMessage(Conn &c, uint8_t type, std::span<const uint8_t> payload
 		{
 			auto now = nowMicros();
 			if(now >= t)
-				c.rttMs = std::min<uint64_t>((now - t) / 1000, 9999);
+			{
+				int ms = std::min<uint64_t>((now - t) / 1000, 9999);
+				if(udpUp(c))
+					c.rttMs = ms; // UDP's pings measure the way the keys go
+				else
+					c.addRtt(ms);
+			}
 		}
 		return;
 	}
@@ -1778,23 +2128,87 @@ int Core::assignSlot() const
 	return -1;
 }
 
+// one way to a peer: half the slowest of the last few round trips (that already has
+// how much it varies in it), and a little on top for how uneven it's been
+static double oneWayMs(int rttMs, std::span<const int> recent)
+{
+	if(recent.empty())
+		return std::max(rttMs, 0) / 2.;
+	auto [lo, hi] = std::ranges::minmax(recent);
+	return hi / 2. + (hi - lo) / 4.;
+}
+
+static int framesFor(double ms, double frameMs)
+{
+	frameMs = frameMs > 1 ? frameMs : 1000. / 60.;
+	return std::clamp(1 + int(std::ceil((ms + 8.) / frameMs)), 2, 10);
+}
+
+// the delay everyone starts a sync with (the host decides)
 int Core::computeDelay() const
 {
 	if(config.inputDelay > 0)
 		return std::clamp(config.inputDelay, 1, 10);
-	std::vector<int> rtts;
+	std::vector<double> ways;
 	for(auto &[h, c] : conns)
 	{
 		if(c->kind == kPeer && c->hello && c->ready && !c->dead)
-			rtts.push_back(std::max(c->rttMs, 0));
+			ways.push_back(oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount}));
 	}
-	std::ranges::sort(rtts, std::greater{});
-	double worst = rtts.empty() ? 0 : rtts[0] / 2.;
-	if(rtts.size() > 1)
-		worst += rtts[1] / 2.; // two clients talk through the host
-	double frameMs = config.frameMs > 1 ? config.frameMs : 1000. / 60.;
-	int d = 1 + int(std::ceil((worst + 10.) / frameMs));
-	return std::clamp(d, 2, 8);
+	std::ranges::sort(ways, std::greater{});
+	double worst = ways.empty() ? 0 : ways[0];
+	if(ways.size() > 1)
+		worst += ways[1]; // two clients talk through the host
+	return framesFor(worst, config.frameMs);
+}
+
+// how far ahead this side's own keys should go out: each side decides for itself (the
+// frame number goes with every key, everyone applies it on that frame)
+int Core::targetDelay() const
+{
+	if(config.inputDelay > 0)
+		return std::clamp(config.inputDelay, 1, 10);
+	double worst = 0;
+	if(role_ == Role::host)
+	{
+		for(auto &[h, c] : conns)
+		{
+			if(c->kind == kPeer && c->hello && c->synced && !c->dead)
+				worst = std::max(worst, oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount}));
+		}
+	}
+	else if(auto c = hostConn())
+	{
+		worst = oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount});
+		// the other players get them through the host
+		int other = 0;
+		for(auto &p : peerList)
+		{
+			if(!p.isHost && p.id != selfId_ && p.slot >= 0)
+				other = std::max(other, int(p.rttMs));
+		}
+		worst += other / 2.;
+	}
+	return framesFor(worst, config.frameMs);
+}
+
+// up as soon as the network needs it, down a frame at a time once it's been calm
+void Core::updateDelay(Clock::time_point now)
+{
+	if(!synced || localSlot_ < 0 || now - lastDelayCheck < 1s)
+		return;
+	lastDelayCheck = now;
+	int t = targetDelay();
+	if(t > wantDelay_)
+	{
+		wantDelay_ = t;
+		lastDelayUp = now;
+	}
+	else if(t < wantDelay_ && now - lastDelayUp > 10s && now - lastDelayDown > 5s)
+	{
+		wantDelay_--;
+		lastDelayDown = now;
+	}
 }
 
 void Core::sendPeerList()
@@ -1887,9 +2301,14 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 		nextPeerId = nextPeerId >= 250 ? 1 : nextPeerId + 1;
 		c.name = nick;
 		c.slot = assignSlot();
+		{
+			static std::mt19937 rng{std::random_device{}()};
+			c.udpToken = rng() | 1;
+		}
 		Writer w;
 		w.u8(c.peerId);
 		w.u8(uint8_t(int8_t(c.slot)));
+		w.u32(udpFd >= 0 ? c.udpToken : 0); // 0: no UDP at this host
 		queueSend(c, mWelcome, w.b);
 		sendPeerList();
 		sendGameInfo(&c);
@@ -1921,10 +2340,7 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			if(data.empty())
 				return;
 			c.lastVoice = Clock::now();
-			Writer w;
-			w.u8(c.peerId);
-			w.bytes(data);
-			broadcast(mVoice, w.b, c.peerId);
+			broadcastVoice(c.peerId, data, c.peerId);
 			voiceOut.emplace_back(c.peerId, std::vector<uint8_t>(data.begin(), data.end()));
 			return;
 		}
@@ -2277,6 +2693,11 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			localSlot_ = int8_t(r.u8());
 			if(!r.ok)
 				return;
+			udpToken_ = r.u32();
+			if(!r.ok)
+				udpToken_ = 0;
+			if(udpToken_)
+				openClientUdp(c);
 			phase_ = Phase::open;
 			post(EventType::notice, localSlot_ >= 0 ? std::format("已加入房间，你是 {}P", localSlot_ + 1) :
 				std::string{"已加入房间（人数已满，观战中）"});
@@ -2424,7 +2845,8 @@ void Core::clientHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			sd.data.assign(data.begin(), data.end());
 			// everything after this message belongs to the new epoch
 			epoch = sd.epoch;
-			delay_ = sd.delay;
+			delay_ = wantDelay_ = syncDelay_ = sd.delay;
+			sentInputs.clear();
 			activeMask = sd.activeMask;
 			localSlot_ = sd.yourSlot;
 			hashInterval = std::max(sd.hashInterval, 30);
@@ -2665,6 +3087,8 @@ void Core::periodic(Clock::time_point now)
 				queueSend(*c, mPing, w.b);
 		}
 	}
+	pingUdp(now);
+	updateDelay(now);
 	if(role_ == Role::host && now - lastPeerList > 2s)
 		sendPeerList();
 	if(now - lastRelayPing > 20s)
@@ -2816,6 +3240,11 @@ void Core::netLoop()
 				pfds.push_back({scanFd, POLLIN, 0});
 				handles.push_back(-3);
 			}
+			if(udpFd >= 0)
+			{
+				pfds.push_back({udpFd, POLLIN, 0});
+				handles.push_back(-4);
+			}
 			for(auto &[h, c] : conns)
 			{
 				short ev = POLLIN;
@@ -2853,6 +3282,11 @@ void Core::netLoop()
 				{
 					if(scanFd >= 0)
 						handleScanReply();
+				}
+				else if(h == -4)
+				{
+					if(udpFd >= 0)
+						handleUdp();
 				}
 				else
 				{
@@ -3090,7 +3524,7 @@ void Core::sendJoinSync(EmuHooks &hooks)
 		auto joins = std::exchange(spectatorJoins, {});
 		Writer w;
 		w.u32(epoch);
-		w.u8(delay_);
+		w.u8(syncDelay_); // the frames before it have no keys
 		w.u8(activeMask);
 		w.u8(0xFF); // watching
 		w.u16(hashInterval);
@@ -3188,8 +3622,9 @@ void Core::broadcastState(EmuHooks &hooks)
 		epoch++;
 		syncCount++;
 		newEpoch = epoch;
-		delay_ = computeDelay();
+		delay_ = wantDelay_ = syncDelay_ = computeDelay();
 		delayFrames = delay_;
+		sentInputs.clear();
 		activeMask = mask;
 		hashInterval = raw.size() > 2 * 1024 * 1024 ? 900 : 180;
 		interval = hashInterval;
@@ -3407,6 +3842,20 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 				return;
 			if(localSlot_ >= 0 && (activeMask & (1 << localSlot_)))
 			{
+				// how far ahead this side's keys go out follows the network (see updateDelay()):
+				// more at once, less a frame at a time when no key is waiting (it would land
+				// in the same frame as the next one)
+				if(wantDelay_ > delay_)
+				{
+					delay_ = wantDelay_;
+				}
+				else if(wantDelay_ < delay_)
+				{
+					std::scoped_lock il{inputMutex};
+					if(localPending.empty())
+						delay_--;
+				}
+				bool committed{};
 				while(nextCommit <= frame + uint32_t(delay_))
 				{
 					std::vector<InputEvent> local;
@@ -3415,6 +3864,9 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 						local.swap(localPending);
 					}
 					auto payload = encodeInput(epoch, localSlot_, nextCommit, local);
+					sentInputs.push_back({nextCommit, local});
+					if(sentInputs.size() > udpResend)
+						sentInputs.pop_front();
 					queues[localSlot_].push_back({nextCommit, std::move(local)});
 					queueNext[localSlot_] = nextCommit + 1;
 					if(role_ == Role::host)
@@ -3422,7 +3874,10 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 					else if(auto c = hostConn())
 						queueSend(*c, mInput, payload);
 					nextCommit++;
+					committed = true;
 				}
+				if(committed)
+					sendInputBatch();
 			}
 			for(int s = 0; s < maxSlots; s++)
 			{
@@ -3436,7 +3891,7 @@ void Core::runFrames(EmuHooks &hooks, int frames)
 					frameEvents[s] = std::move(q.front().events);
 					q.pop_front();
 				}
-				else if(frame >= uint32_t(delay_))
+				else if(frame >= uint32_t(syncDelay_))
 				{
 					// prepareFrames() said it was here, the epoch must have changed
 					return;

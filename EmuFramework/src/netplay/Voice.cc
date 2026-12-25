@@ -362,6 +362,7 @@ struct VoiceEngine::Impl
 	std::function<void(bool)> onActivity;
 	std::atomic_bool pushToTalk{true}, talkKeyDown{}, talking{};
 	bool running{};
+	bool outVoiceCall{};
 	std::atomic<int64_t> lastPlayMs{-100000}, lastTalkMs{-100000};
 	std::atomic_bool activity{};
 
@@ -435,9 +436,16 @@ VoiceEngine::~VoiceEngine()
 	stop();
 }
 
-bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool withMic, std::string &err)
+bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool withMic, bool voiceCall, std::string &err)
 {
 	auto &d = *impl;
+	if(d.running && d.outVoiceCall != voiceCall)
+	{
+		// the call mode changed: the output again, as a call or not
+		d.out.close();
+		d.out.reset();
+		d.running = false;
+	}
 	if(!d.running)
 	{
 		// AAudio where it's reliable (see Manager::makeValidAPI()), it doesn't take
@@ -457,13 +465,15 @@ bool VoiceEngine::start(Audio::Manager &manager, PacketDelegate onPacket, bool w
 			Audio::Format{d.outRate, Audio::SampleFormats::i16, 1},
 			[&d](void *buff, size_t frames) { return d.fill(static_cast<int16_t*>(buff), frames); }
 		};
+		conf.voiceCall = voiceCall;
+		d.outVoiceCall = voiceCall;
 		if(d.out.open(conf) != Audio::StreamError::Ok)
 		{
 			err = "无法打开声音输出";
 			return false;
 		}
 		d.running = true;
-		log.info("voice output at {}Hz", d.outRate);
+		log.info("voice output at {}Hz{}", d.outRate, voiceCall ? " as a call" : "");
 	}
 	d.onPacket = std::move(onPacket);
 	if(withMic && !d.mic.running())

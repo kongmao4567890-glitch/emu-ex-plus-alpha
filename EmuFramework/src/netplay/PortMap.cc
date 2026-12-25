@@ -439,13 +439,13 @@ void PortMapper::run()
 		return;
 	}
 	uint16_t extPort = port;
-	auto add = [&](uint16_t ext, int lease)
+	auto add = [&](uint16_t ext, int lease, std::string_view proto = "TCP")
 	{
 		return soap(*gw, "AddPortMapping", std::format(
-			"<NewRemoteHost></NewRemoteHost><NewExternalPort>{}</NewExternalPort><NewProtocol>TCP</NewProtocol>"
+			"<NewRemoteHost></NewRemoteHost><NewExternalPort>{}</NewExternalPort><NewProtocol>{}</NewProtocol>"
 			"<NewInternalPort>{}</NewInternalPort><NewInternalClient>{}</NewInternalClient><NewEnabled>1</NewEnabled>"
 			"<NewPortMappingDescription>EmuEx netplay</NewPortMappingDescription><NewLeaseDuration>{}</NewLeaseDuration>",
-			ext, port, gw->localIp, lease));
+			ext, proto, port, gw->localIp, lease));
 	};
 	int lease = 7200;
 	SoapResult r;
@@ -474,11 +474,15 @@ void PortMapper::run()
 	}
 	auto ipResult = soap(*gw, "GetExternalIPAddress", "");
 	auto extIp = tagText(ipResult.body, "NewExternalIPAddress");
+	bool udpMapped{};
 	auto remove = [&]
 	{
 		// quickly: the room closing waits on it
 		soap(*gw, "DeletePortMapping", std::format(
 			"<NewRemoteHost></NewRemoteHost><NewExternalPort>{}</NewExternalPort><NewProtocol>TCP</NewProtocol>", extPort), 1500);
+		if(udpMapped)
+			soap(*gw, "DeletePortMapping", std::format(
+				"<NewRemoteHost></NewRemoteHost><NewExternalPort>{}</NewExternalPort><NewProtocol>UDP</NewProtocol>", extPort), 1500);
 	};
 	if(!isPublicV4(extIp))
 	{
@@ -487,11 +491,15 @@ void PortMapper::run()
 		set({.state = State::noPublicIp, .externalIp = extIp, .externalPort = extPort, .detail = "router's address isn't public"});
 		return;
 	}
+	// the same port for UDP (voice, and keys sent ahead), without it they go over TCP
+	udpMapped = add(extPort, lease, "UDP").ok;
 	set({.state = State::mapped, .externalIp = extIp, .externalPort = extPort});
 	// renew before the lease runs out, until the room closes
 	while(waitFor(lease ? lease * 1000 / 2 : 3600 * 1000))
 	{
 		add(extPort, lease);
+		if(udpMapped)
+			add(extPort, lease, "UDP");
 	}
 	remove();
 }

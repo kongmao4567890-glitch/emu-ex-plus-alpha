@@ -669,6 +669,26 @@ bool ApplicationContext::setMobileNetwork(bool on) const
 	return asked;
 }
 
+bool ApplicationContext::setVoiceCallMode(bool on) const
+{
+	auto env = mainThreadJniEnv();
+	auto baseActivity = baseActivityObject();
+	JNI::InstMethod<jboolean(jboolean)> jSetVoiceCallMode{env, baseActivity, "setVoiceCallMode", "(Z)Z"};
+	// a Java method the APK doesn't have (stripped, older build): the feature is just off
+	if(!jSetVoiceCallMode)
+	{
+		env->ExceptionClear();
+		return false;
+	}
+	bool isOn = jSetVoiceCallMode(env, baseActivity, on);
+	if(env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return false;
+	}
+	return isOn;
+}
+
 uint64_t ApplicationContext::mobileNetwork() const
 {
 	auto env = mainThreadJniEnv();
