@@ -103,6 +103,41 @@ constexpr size_t maxDatagram = 1400;
 struct Pktinfo6 { in6_addr addr; unsigned ifindex; };       // struct in6_pktinfo
 struct Pktinfo4 { int ifindex; in_addr specDst, addr; };     // struct in_pktinfo
 
+// a port shared by the room's listener and the connections started from it (hole punching)
+void reusePort(int fd)
+{
+	int one = 1;
+	setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#ifdef SO_REUSEPORT
+	setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+#endif
+}
+
+bool sameHost(const sockaddr_storage &a, const sockaddr_storage &b)
+{
+	auto v4 = [](const sockaddr_storage &s, in_addr &out)
+	{
+		if(s.ss_family == AF_INET)
+		{
+			out = ((const sockaddr_in&)s).sin_addr;
+			return true;
+		}
+		auto &a6 = ((const sockaddr_in6&)s).sin6_addr;
+		if(s.ss_family == AF_INET6 && IN6_IS_ADDR_V4MAPPED(&a6))
+		{
+			std::memcpy(&out, &a6.s6_addr[12], 4);
+			return true;
+		}
+		return false;
+	};
+	in_addr x{}, y{};
+	bool ax = v4(a, x), by = v4(b, y);
+	if(ax || by)
+		return ax && by && x.s_addr == y.s_addr;
+	return a.ss_family == AF_INET6 && b.ss_family == AF_INET6 &&
+		!std::memcmp(&((const sockaddr_in6&)a).sin6_addr, &((const sockaddr_in6&)b).sin6_addr, sizeof(in6_addr));
+}
+
 // CMSG_NXTHDR(), whose function armv7's old sysroot lacks
 cmsghdr *nextCmsg(msghdr &msg, cmsghdr *cm)
 {
@@ -762,6 +797,9 @@ struct Core::Conn
 	std::vector<sockaddr_storage> addrs;
 	size_t addrIdx{};
 	bool reverse{};    // host: connected out to a joiner waiting for it, who says hello
+	bool knock{};      // client: knocking at the host while waiting for it (quietly retried)
+	size_t knockIdx{};
+	uint16_t localPort{}; // connecting from this port (the room's, for hole punching)
 	bool altPass{};    // trying the addresses through config.altNetwork
 	bool waitingAlt{}; // for config.altNetwork to come up, with no socket meanwhile
 	Clock::time_point altWaitStart{};
@@ -863,8 +901,8 @@ bool Core::startHost(uint16_t port, std::string &err)
 	bool bound = false;
 	if(fd6 >= 0)
 	{
-		int one = 1, zero = 0;
-		setsockopt(fd6, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		int zero = 0;
+		reusePort(fd6);
 		setsockopt(fd6, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
 		sockaddr_in6 a{};
 		a.sin6_family = AF_INET6;
@@ -886,8 +924,7 @@ bool Core::startHost(uint16_t port, std::string &err)
 		int fd4 = socket(AF_INET, SOCK_STREAM, 0);
 		if(fd4 < 0)
 			return fail("无法创建网络连接");
-		int one = 1;
-		setsockopt(fd4, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		reusePort(fd4);
 		sockaddr_in a{};
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -1086,6 +1123,8 @@ void Core::stop()
 	udpHeard_ = {};
 	hostUdpPort_ = 0;
 	listening_ = false;
+	knockTargets.clear();
+	knockNext.clear();
 	sentInputs.clear();
 }
 
@@ -2003,6 +2042,8 @@ bool Core::connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const s
 {
 	auto c = addConn(-1, kind);
 	c->reverse = reverse;
+	if(reverse)
+		c->localPort = port_;
 	c->connecting = true;
 	c->addrs = std::move(addrs);
 	c->addrIdx = size_t(-1);
@@ -2019,13 +2060,37 @@ bool Core::hasAltNetwork() const
 }
 
 // a non-blocking connect started, the default way or through config.altNetwork; -1 if it can't
-int Core::openSocketTo(const sockaddr_storage &a, bool alt)
+int Core::openSocketTo(const sockaddr_storage &a, bool alt, uint16_t localPort)
 {
 	int fd = socket(a.ss_family, SOCK_STREAM, 0);
 	if(fd < 0)
 		return -1;
 	setNonBlocking(fd);
 	setTcpOptions(fd);
+	if(localPort)
+	{
+		// from the room's own port: the other side's knocking is to it
+		reusePort(fd);
+		sockaddr_storage local{};
+		socklen_t len;
+		if(a.ss_family == AF_INET6)
+		{
+			auto &l6 = (sockaddr_in6&)local;
+			l6.sin6_family = AF_INET6;
+			l6.sin6_addr = in6addr_any;
+			l6.sin6_port = htons(localPort);
+			len = sizeof(sockaddr_in6);
+		}
+		else
+		{
+			auto &l4 = (sockaddr_in&)local;
+			l4.sin_family = AF_INET;
+			l4.sin_addr.s_addr = htonl(INADDR_ANY);
+			l4.sin_port = htons(localPort);
+			len = sizeof(sockaddr_in);
+		}
+		bind(fd, (sockaddr*)&local, len); // if not, from any port
+	}
 	auto &bind = alt ? config.altNetwork.bind : config.bindDefault;
 	if((bind && !bind(fd)) || (::connect(fd, (sockaddr*)&a, addrLen(a)) != 0 && errno != EINPROGRESS))
 	{
@@ -2043,7 +2108,7 @@ bool Core::tryNextAddress(Conn &c)
 	{
 		while(++c.addrIdx < c.addrs.size())
 		{
-			int fd = openSocketTo(c.addrs[c.addrIdx], c.altPass);
+			int fd = openSocketTo(c.addrs[c.addrIdx], c.altPass, c.localPort);
 			if(fd < 0)
 				continue;
 			if(c.fd >= 0)
@@ -2112,6 +2177,12 @@ void Core::acceptClient(int listenFd)
 				continue;
 			}
 			sendHello(*c);
+			knockTargets.clear();
+			for(auto &[oh, o] : conns)
+			{
+				if(o.get() != c && o->knock)
+					closeConn(*o, "");
+			}
 			post(EventType::notice, "房主连过来了");
 		}
 	}
@@ -2126,16 +2197,27 @@ void Core::sendHello(Conn &c)
 	queueSend(c, mHello, w.b);
 }
 
-bool Core::startClientListen(uint16_t port, std::string &err)
+bool Core::startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock)
 {
+	std::vector<sockaddr_storage> targets;
+	for(auto &addr : knock)
+	{
+		std::string host;
+		uint16_t hostPort;
+		if(!parseHostPort(addr, defaultPort, host, hostPort))
+			continue;
+		std::string resolveErr;
+		auto r = resolve(host, hostPort, SOCK_STREAM, resolveErr);
+		targets.insert(targets.end(), r.begin(), r.end());
+	}
 	if(!startCommon(Role::client, err))
 		return false;
 	int fd = socket(AF_INET6, SOCK_STREAM, 0);
 	bool bound = false;
-	int one = 1, zero = 0;
+	int zero = 0;
 	if(fd >= 0)
 	{
-		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		reusePort(fd);
 		setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof(zero));
 		sockaddr_in6 a{};
 		a.sin6_family = AF_INET6;
@@ -2148,7 +2230,8 @@ bool Core::startClientListen(uint16_t port, std::string &err)
 	if(!bound)
 	{
 		fd = socket(AF_INET, SOCK_STREAM, 0);
-		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+		if(fd >= 0)
+			reusePort(fd);
 		sockaddr_in a{};
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_ANY);
@@ -2169,6 +2252,8 @@ bool Core::startClientListen(uint16_t port, std::string &err)
 		listening_ = true;
 		listenStart = Clock::now();
 		port_ = port;
+		knockNext.assign(targets.size(), Clock::now());
+		knockTargets = std::move(targets);
 	}
 	running = true;
 	netThread = std::thread{[this]{ netLoop(); }};
@@ -2209,11 +2294,79 @@ bool Core::connectToJoiner(const std::vector<std::string> &addrs, std::string &e
 			err = "先创建房间";
 			return false;
 		}
+		// its knocking got in already
+		for(auto &[h, c] : conns)
+		{
+			sockaddr_storage peer{};
+			socklen_t len = sizeof(peer);
+			if(c->kind == kPeer && c->hello && !c->dead && c->fd >= 0 && getpeername(c->fd, (sockaddr*)&peer, &len) == 0 &&
+				std::ranges::any_of(list, [&](auto &a){ return sameHost(a, peer); }))
+			{
+				post(EventType::notice, std::format("{} 已经进来了", c->name));
+				return true;
+			}
+		}
 		if(!connectToAddrs(std::move(list), kPeer, name, err, true))
 			return false;
 	}
 	wake();
 	return true;
+}
+
+// the client's address for the host's first UDP: it sends from the port it connected from
+// when it connected from the room's (a joiner knocking), else its UDP's own soon replaces it
+void Core::prefillUdp(Conn &c)
+{
+	sockaddr_storage peer{};
+	socklen_t len = sizeof(peer);
+	if(c.udpAddrLen || c.fd < 0 || getpeername(c.fd, (sockaddr*)&peer, &len) != 0)
+		return;
+	if(peer.ss_family == AF_INET && udpV6)
+	{
+		auto &v4 = (sockaddr_in&)peer;
+		sockaddr_in6 m6{};
+		m6.sin6_family = AF_INET6;
+		m6.sin6_port = v4.sin_port;
+		m6.sin6_addr.s6_addr[10] = m6.sin6_addr.s6_addr[11] = 0xFF;
+		std::memcpy(&m6.sin6_addr.s6_addr[12], &v4.sin_addr, 4);
+		std::memcpy(&c.udpAddr, &m6, sizeof(m6));
+		c.udpAddrLen = sizeof(m6);
+	}
+	else
+	{
+		c.udpAddr = peer;
+		c.udpAddrLen = len;
+	}
+}
+
+// waiting for the host to connect: knock at its addresses from the listening port, each
+// again a moment after it fails
+void Core::knockHost(Clock::time_point now)
+{
+	if(role_ != Role::client || !listening_ || knockTargets.empty())
+		return;
+	if(hostConn())
+	{
+		knockTargets.clear();
+		return;
+	}
+	for(size_t i = 0; i < knockTargets.size(); i++)
+	{
+		if(now < knockNext[i] || std::ranges::any_of(conns, [&](auto &e){ return e.second->knock && e.second->knockIdx == i && !e.second->dead; }))
+			continue;
+		knockNext[i] = now + 1s;
+		int fd = openSocketTo(knockTargets[i], false, port_);
+		if(fd < 0)
+			continue;
+		auto c = addConn(fd, kPeer);
+		c->knock = true;
+		c->knockIdx = i;
+		c->connecting = true;
+		c->addrs = {knockTargets[i]};
+		c->addrIdx = 0;
+		c->localPort = port_;
+		c->attemptStart = now;
+	}
 }
 
 void Core::handleWritable(Conn &c)
@@ -2588,6 +2741,7 @@ void Core::hostHandle(Conn &c, uint8_t type, std::span<const uint8_t> payload)
 			static std::mt19937 rng{std::random_device{}()};
 			c.udpToken = rng() | 1;
 		}
+		prefillUdp(c);
 		Writer w;
 		w.u8(c.peerId);
 		w.u8(uint8_t(int8_t(c.slot)));
@@ -3376,6 +3530,7 @@ void Core::periodic(Clock::time_point now)
 	}
 	pingUdp(now);
 	updateDelay(now);
+	knockHost(now);
 	if(role_ == Role::client && listening_ && !hostConn() && phase_ == Phase::connecting && now - listenStart > 10min)
 	{
 		phase_ = Phase::failed;
@@ -3401,7 +3556,12 @@ void Core::periodic(Clock::time_point now)
 			continue;
 		// an address that doesn't answer gets a short wait when there are others to try
 		bool moreToTry = c->addrIdx + 1 < c->addrs.size() || (!c->altPass && hasAltNetwork());
-		if(c->connecting && c->waitingAlt)
+		if(c->knock)
+		{
+			if(c->connecting && now - c->attemptStart > 9s)
+				closeConn(*c, "");
+		}
+		else if(c->connecting && c->waitingAlt)
 		{
 			checkAltWait(*c, now);
 		}
@@ -3450,6 +3610,8 @@ void Core::onConnClosed(Conn &c, const std::string &reason)
 	}
 	else if(role_ == Role::client)
 	{
+		if(c.knock)
+			return; // knocking quietly, again later
 		if(phase_ == Phase::failed)
 			return;
 		phase_ = Phase::failed;
@@ -3605,6 +3767,11 @@ void Core::netLoop()
 						int soErr = 0;
 						socklen_t len = sizeof(soErr);
 						getsockopt(c.fd, SOL_SOCKET, SO_ERROR, &soErr, &len);
+						if(soErr && c.knock)
+						{
+							closeConn(c, "");
+							continue;
+						}
 						if(soErr)
 						{
 							// try the host's other addresses
@@ -3625,6 +3792,22 @@ void Core::netLoop()
 						{
 							case kPeer:
 							{
+								if(c.knock)
+								{
+									if(auto h = hostConn(); h && h != &c)
+									{
+										closeConn(c, ""); // the host connected here first
+										break;
+									}
+									c.knock = false;
+									knockTargets.clear();
+									for(auto &[oh, o] : conns)
+									{
+										if(o.get() != &c && o->knock)
+											closeConn(*o, "");
+									}
+									post(EventType::notice, "连上房主了");
+								}
 								if(!c.reverse)
 								{
 									sendHello(c);
@@ -3632,27 +3815,7 @@ void Core::netLoop()
 								}
 								// connected out to a joiner: it says hello; the host's UDP goes to it
 								// first (same port), opening the way back through the host's network
-								sockaddr_storage peer{};
-								socklen_t len = sizeof(peer);
-								if(getpeername(c.fd, (sockaddr*)&peer, &len) == 0)
-								{
-									if(peer.ss_family == AF_INET && udpV6)
-									{
-										auto &v4 = (sockaddr_in&)peer;
-										sockaddr_in6 m6{};
-										m6.sin6_family = AF_INET6;
-										m6.sin6_port = v4.sin_port;
-										m6.sin6_addr.s6_addr[10] = m6.sin6_addr.s6_addr[11] = 0xFF;
-										std::memcpy(&m6.sin6_addr.s6_addr[12], &v4.sin_addr, 4);
-										std::memcpy(&c.udpAddr, &m6, sizeof(m6));
-										c.udpAddrLen = sizeof(m6);
-									}
-									else
-									{
-										c.udpAddr = peer;
-										c.udpAddrLen = len;
-									}
-								}
+								prefillUdp(c);
 								post(EventType::notice, "已连上好友，等他进来…");
 								break;
 							}

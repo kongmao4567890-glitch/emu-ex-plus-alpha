@@ -198,7 +198,11 @@ public:
 	// When the host's network lets no connection in (some phone networks), the host
 	// connects to the joiner instead: the joiner listens on the port (and sends the host
 	// makeCallBack()'s message), the host calls connectToJoiner() with its addresses
-	bool startClientListen(uint16_t port, std::string &err);
+	// knock: the host's addresses (from its invitation): connections to them keep being
+	// started from the same port meanwhile, so when the host connects out at the same
+	// time both phone networks see their own side starting it and let it through, even
+	// when neither lets anything in ("hole punching")
+	bool startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock = {});
 	bool waitingForHost() const;
 	bool connectToJoiner(const std::vector<std::string> &addrs, std::string &err);
 	void stop();
@@ -358,6 +362,8 @@ private:
 	bool udpV6{};                                 // host: an IPv6 (dual stack) socket
 	bool listening_{};                            // client: waiting for the host to connect here
 	Clock::time_point listenStart{};
+	std::vector<sockaddr_storage> knockTargets;   // client: the host's addresses, knocked on meanwhile
+	std::vector<Clock::time_point> knockNext;
 	uint16_t hostUdpPort_{};                      // client: the host's room port, for UDP
 	uint32_t udpToken_{};                         // client: given by the host
 	Clock::time_point udpHeard_{}, lastUdpPing{}; // client: last heard from the host
@@ -442,7 +448,9 @@ private:
 	bool connectToAddrs(std::vector<sockaddr_storage> addrs, int kind, const std::string &name, std::string &err, bool reverse = false);
 	bool tryNextAddress(Conn &);
 	void sendHello(Conn &);
-	int openSocketTo(const sockaddr_storage &, bool alt);
+	int openSocketTo(const sockaddr_storage &, bool alt, uint16_t localPort = 0);
+	void prefillUdp(Conn &);
+	void knockHost(Clock::time_point now);
 	bool hasAltNetwork() const;
 	void checkAltWait(Conn &, Clock::time_point now);
 	void sendPeerList();

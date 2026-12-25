@@ -869,6 +869,29 @@ static void testCallBack()
 	CHECK(n > 100, "too few frames compared");
 	host.core.stop();
 	a.core.stop();
+	// the joiner knocks at the host while waiting: in when the host's room takes it,
+	// and once only when the host connects out at the same time
+	for(int both = 0; both < 2; both++)
+	{
+		Node h{"房主", uint32_t(120 + both)}, j{"敲门的", uint32_t(130 + both)};
+		h.core.setGame(game);
+		j.core.setGame(game);
+		uint16_t hp = port + 10 + both * 2;
+		CHECK(h.core.startHost(hp, err), "%s", err.c_str());
+		h.start();
+		j.start();
+		CHECK(j.core.startClientListen(hp + 1, err, {"127.0.0.1:" + std::to_string(hp)}), "%s", err.c_str());
+		if(both)
+			CHECK(h.core.connectToJoiner({"127.0.0.1:" + std::to_string(hp + 1)}, err), "%s", err.c_str());
+		CHECK(waitFor([&]{ return j.core.inSync() && h.core.inSync(); }, 6s), "knock%s: didn't sync", both ? " + call back" : "");
+		std::this_thread::sleep_for(2s);
+		CHECK(h.core.peers().size() == 2, "knock%s: host sees %zu", both ? " + call back" : "", h.core.peers().size());
+		CHECK(j.core.inSync() && h.core.inSync(), "knock%s: lost sync", both ? " + call back" : "");
+		std::printf("   knocking%s: in once, in sync\n", both ? " while the host connects out" : "");
+		h.run = j.run = false;
+		h.stop();
+		j.stop();
+	}
 	// nobody waiting: the host's room carries on, it's told
 	Node h2{"房主2", 113};
 	h2.core.setGame(game);

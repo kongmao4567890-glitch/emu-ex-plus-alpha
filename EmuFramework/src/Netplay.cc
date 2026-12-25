@@ -189,6 +189,7 @@ struct NetplayManager::Impl
 	int pendingShare{}; // 1: the invitation, 2: a call back, once mobile data's address is there
 	SteadyClockTimePoint shareDeadline{};
 	bool joining{};     // a join that hasn't got in yet
+	std::vector<std::string> lastJoinAddrs; // the host's, knocked at while waiting for it
 };
 
 // sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
@@ -388,6 +389,7 @@ bool NetplayManager::joinRoom(const std::string &addr, std::string &err)
 		return false;
 	}
 	settings.lastAddr = addr;
+	impl->lastJoinAddrs = {addr};
 	chat.clear();
 	unreadChat = 0;
 	impl->joining = true;
@@ -417,6 +419,7 @@ bool NetplayManager::joinRoom(std::vector<std::string> addrs, std::string &err)
 		return false;
 	}
 	settings.lastAddr = addrs.front();
+	impl->lastJoinAddrs = addrs;
 	chat.clear();
 	unreadChat = 0;
 	impl->joining = true;
@@ -473,7 +476,9 @@ bool NetplayManager::waitForHost(std::string &err)
 	prepareCore(*this, c, app);
 	useMobileNetwork(true);
 	c.setGame(gameInfo(app));
-	if(!c.startClientListen(settings.port, err))
+	// knocking at the host's addresses meanwhile: with the host connecting out at the same
+	// time, both networks let it through even when neither lets anything in
+	if(!c.startClientListen(settings.port, err, impl->lastJoinAddrs))
 	{
 		useMobileNetwork(false);
 		return false;
