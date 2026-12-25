@@ -613,8 +613,8 @@ bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string 
 		impl->lastJoinAddrs = inv.addrs;
 		if(!waitForHost(err, true))
 			return false;
-		app.postMessage(6, false, std::format("对方用的是{}的流量，一般连不进去：正在试着连，同时会弹出「请房主连我」的消息，"
-			"发给房主，他复制后回到模拟器就会连过来", carrier));
+		app.postMessage(6, false, std::format("正在打洞… 对方是{}的流量，要两边一起打才通：3 秒内没连上会弹出一条消息，"
+			"发给房主，他复制后回到模拟器就会一起打洞", carrier));
 		return true;
 	}
 	return joinRoom(inv.addrs, err);
@@ -1055,7 +1055,7 @@ void NetplayManager::processEvents()
 					auto carrier = carrierLettingNoneIn(impl->lastJoinAddrs);
 					text += carrier ? std::format("。对方用的是{}的流量，不让别人连进去（不是你的问题）", carrier) :
 						std::string{"。对方的网络可能不让别人连进去（移动、联通的手机流量常常这样）"};
-					text += impl->callBackPending ? "：把弹出的消息发给房主，他复制后回到模拟器就会连过来" :
+					text += impl->callBackPending ? "：要两边一起打洞，把弹出的消息发给房主，他复制后回到模拟器就会一起打" :
 						"：点「请房主连我」把消息发给房主，或者换你来开房间";
 				}
 				addSystemLine(text);
