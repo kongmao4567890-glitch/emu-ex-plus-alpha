@@ -821,8 +821,9 @@ struct Core::Conn
 	int udpIfindex{};
 	in6_addr udpLocal6{};
 	in_addr udpLocal4{};
-	// round trips, the last few (for the input delay)
-	std::array<int, 8> rtts{};
+	// round trips over the last ~20s (for the input delay: phone networks stall every
+	// so often, a short window misses it and the delay comes down too far)
+	std::array<int, 40> rtts{};
 	size_t rttCount{}, rttPos{};
 	void addRtt(int ms)
 	{
@@ -2610,12 +2611,13 @@ int Core::targetDelay() const
 		for(auto &[h, c] : conns)
 		{
 			if(c->kind == kPeer && c->hello && c->synced && !c->dead)
-				worst = std::max(worst, oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount}));
+				worst = std::max(worst, oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount}) +
+					(udpUp(*c) ? 0. : config.frameMs)); // TCP alone: a lost packet waits to be sent again
 		}
 	}
 	else if(auto c = hostConn())
 	{
-		worst = oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount});
+		worst = oneWayMs(c->rttMs, std::span{c->rtts.data(), c->rttCount}) + (udpUp(*c) ? 0. : config.frameMs);
 		// the other players get them through the host
 		int other = 0;
 		for(auto &p : peerList)
