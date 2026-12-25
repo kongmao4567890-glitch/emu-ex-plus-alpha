@@ -528,6 +528,7 @@ static void testAddresses()
 	CHECK(back.app == "NES.emu" && back.host == "小红" && back.game == "魂斗罗 (J)", "invite names: '%s' '%s' '%s'",
 		back.app.c_str(), back.host.c_str(), back.game.c_str());
 	CHECK(back.addrs.size() == list.size() && back.roomCode.empty(), "invite addrs %zu", back.addrs.size());
+	CHECK(!back.callBack, "an invitation (with its 「请房主连我」 line) taken as a call back");
 	auto relayInv = makeInvitation("MD.emu", "阿明", "", {}, "relay.example.com:6000", "123456");
 	auto rback = parseInvitation(relayInv);
 	CHECK(rback.app == "MD.emu" && rback.roomCode == "123456" && rback.relay == "relay.example.com:6000" && rback.addrs.empty(),

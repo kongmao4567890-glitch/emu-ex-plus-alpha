@@ -221,6 +221,8 @@ public:
 	std::string relayAddress() const;
 	// connected to the host through config.altNetwork
 	bool viaAltNetwork() const;
+	// joining: the host was reached (hello sent), whatever came of it after
+	bool reachedHost() const { return reachedHost_; }
 	std::vector<PeerInfo> peers() const;
 	int selfId() const;
 	GameInfo hostGame() const;
@@ -428,6 +430,7 @@ private:
 	std::vector<InputEvent> localPending;
 	std::vector<InputEvent> localHeld;
 	std::atomic_bool inputCleared{};
+	std::atomic_bool reachedHost_{};
 
 	bool startCommon(Role, std::string &err);
 	void netLoop();

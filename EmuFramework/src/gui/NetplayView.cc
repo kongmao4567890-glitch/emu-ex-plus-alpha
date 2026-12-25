@@ -131,8 +131,9 @@ static constexpr std::string_view helpText =
 	"WiFi 和手机流量都开着时（Android 6 以上），联机会同时备好手机流量：加入时 WiFi 连不上，就自动改走手机流量再试一遍，"
 	"连上后状态栏会显示「走手机流量」；开房时邀请里也会带上手机流量的地址，WiFi 不让外面连进来时，好友可以从这个地址连。"
 	"只有这条联机连接走流量，其他应用照常用 WiFi，流量用得很少（语音每分钟约 0.2 MB）。不需要时在「高级」里关掉「WiFi 连不上时自动用手机流量」。\n"
-	"进不了对方的房间时，是对方的网络不让别人连进去（部分地区的手机流量就是这样）："
-	"点「请房主连我」，把消息发给房主，房主复制后在联机页面点「发现好友的请求」（或房间里的「连好友」）就会连过来（房主没开房会自动开）。"
+	"进不了对方的房间时，是对方的网络不让别人连进去（移动、联通的手机流量常常这样，电信一般可以）。"
+	"这时会自动弹出「请房主连我」的消息（也可以自己点这个按钮），把它发给房主；房主在微信 / QQ 里复制整条消息，回到模拟器就会自动连过来"
+	"（没连的话点「发现好友的请求」或房间里的「连好友」，房主没开房会自动开）。也可以直接换网络能连进来的一方（比如电信）开房间。"
 	"等房主的时候你这边会一直去敲房主的门，房主连过来时两边同时发起，即使双方的网络都不让别人连进来，通常也能连上，不需要任何服务器。\n"
 	"双方都用 WiFi：同一个 WiFi 直接就能连；不同的 WiFi 要有 IPv6（路由器设置里可以打开），"
 	"没有 IPv6 时把手机流量也打开（WiFi 不用关），只有联机走流量，用得很少。\n"
@@ -198,8 +199,11 @@ static void askAddress(View &v, const Input::Event &e)
 				}
 				addrs.push_back(text);
 			}
+			// like a pasted invitation: a room on a phone network letting nobody in gets asked to connect here
+			Netplay::Invitation inv;
+			inv.addrs = std::move(addrs);
 			std::string err;
-			if(!app.netplay.joinRoom(addrs, err))
+			if(!app.netplay.joinInvitation(inv, err))
 				app.postErrorMessage(5, err);
 		}, e);
 }
@@ -746,6 +750,14 @@ public:
 					app().postMessage(3, false, "下次创建或加入房间时生效");
 			}
 		},
+		autoCallBack
+		{
+			"进不了房间时自动「请房主连我」", attach, app().netplay.settings.autoCallBack,
+			[this](BoolMenuItem &item)
+			{
+				app().netplay.settings.autoCallBack = item.flipBoolValue(*this);
+			}
+		},
 		autoResync
 		{
 			"不同步时自动纠正", attach, app().netplay.settings.autoResync,
@@ -834,7 +846,7 @@ private:
 	TextHeadingMenuItem advancedHeading;
 	DualTextMenuItem playerSeats, inputDelay;
 	std::vector<Netplay::PeerInfo> peerInfo;
-	BoolMenuItem portMapping, mobileFallback, autoResync;
+	BoolMenuItem portMapping, mobileFallback, autoCallBack, autoResync;
 	TextMenuItem help;
 	std::vector<MenuItem*> items;
 
@@ -1030,8 +1042,8 @@ private:
 					if(a.kind == Netplay::AddressKind::internet6 || a.kind == Netplay::AddressKind::internet4)
 					{
 						hasInternet = true;
-						// China Mobile's phone network (2409:8…) lets no connection in from outside
-						if(a.kind == Netplay::AddressKind::internet4 || !a.text.starts_with("2409:8"))
+						// China Mobile's and Unicom's phone networks (2409:8…, 2408:8…) let no connection in from outside
+						if(a.kind == Netplay::AddressKind::internet4 || !(a.text.starts_with("2409:8") || a.text.starts_with("2408:8")))
 							onlyChinaMobile = false;
 					}
 					auto where = a.hotspot ? "  热点" : a.cellular ? "  流量" : a.iface == "upnp" ? "  路由器已开端口" : "";
@@ -1047,8 +1059,8 @@ private:
 					note = "现在只有同一 WiFi 的人能进。不同网络的好友：请打开手机流量（WiFi 不用关，只有联机走流量），"
 						"或者在路由器设置里打开 IPv6";
 				else if(onlyChinaMobile)
-					note = "你用的是移动的网络，移动一般不让别人连进来。好友进不来时：让他点「请房主连我」把消息发给你，"
-						"你复制后点「连好友」；或者让好友开房间";
+					note = "你用的是移动或联通的流量，一般不让别人连进来。好友进不来时会把「请房主连我」的消息发给你，"
+						"在微信 / QQ 里复制整条消息后回到这里，就会自动连过去；或者让好友开房间";
 				for(auto &line : wrapText(note, 34))
 				{
 					if(!line.empty())
@@ -1186,6 +1198,7 @@ private:
 		items.push_back(&inputDelay);
 		items.push_back(&portMapping);
 		items.push_back(&mobileFallback);
+		items.push_back(&autoCallBack);
 		items.push_back(&autoResync);
 		items.push_back(&help);
 		if(active)

@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <optional>
+#include <span>
 #include <bit>
 #include <cctype>
 #include <charconv>
@@ -58,7 +60,8 @@ std::string NetplaySettings::serialize() const
 	return std::format("nick={}\nrelay={}\naddr={}\ncode={}\nport={}\ndelay={}\nvoice={}\nptt={}\nvvol={}\nmvol={}\nresync={}\nupnp={}\nduck={}\nchatov={}\n",
 		clean(nickname), clean(relayAddr), clean(lastAddr), clean(lastRoomCode), port, inputDelay,
 		int(voice), int(pushToTalk), voiceVolume, micVolume, int(autoResync), int(portMapping), duckVolume, int(chatOverlay))
-		+ std::format("seats={}\nmobile={}\ncall={}\nstat={}\n", playerSeats, int(mobileFallback), int(callMode), int(statusOverlay));
+		+ std::format("seats={}\nmobile={}\ncall={}\nstat={}\nautocb={}\n", playerSeats, int(mobileFallback), int(callMode),
+			int(statusOverlay), int(autoCallBack));
 }
 
 void NetplaySettings::parse(std::string_view str)
@@ -97,6 +100,7 @@ void NetplaySettings::parse(std::string_view str)
 		else if(k == "mobile") mobileFallback = num(v, 0, 1, 1);
 		else if(k == "call") callMode = num(v, 0, 1, 1);
 		else if(k == "stat") statusOverlay = num(v, 0, 1, 1);
+		else if(k == "autocb") autoCallBack = num(v, 0, 1, 1);
 	}
 }
 
@@ -160,6 +164,37 @@ private:
 	EmuApp &app;
 };
 
+// China Mobile's and China Unicom's phone networks let no connection in from outside (China
+// Telecom's do): the carrier of a room whose internet IPv6 addresses are all on those
+static const char *carrierLettingNoneIn(std::span<const std::string> addrs)
+{
+	const char *carrier{};
+	for(std::string_view a : addrs)
+	{
+		if(a.starts_with('['))
+			a.remove_prefix(1);
+		if(!(a.starts_with('2') || a.starts_with('3')) || !a.contains(':'))
+			continue; // not an internet IPv6 address
+		const char *c = a.starts_with("2409:8") ? "移动" : a.starts_with("2408:8") ? "联通" : nullptr;
+		if(!c)
+			return nullptr;
+		if(carrier && std::string_view{carrier} != c)
+			carrier = "移动 / 联通";
+		else if(!carrier)
+			carrier = c;
+	}
+	return carrier;
+}
+
+// a friend's 「请房主连我」, told apart from the next one by where it asks to be connected
+static std::string callBackKey(const Netplay::Invitation &inv)
+{
+	std::string key;
+	for(auto &a : inv.addrs)
+		key += a + ' ';
+	return key;
+}
+
 struct NetplayManager::Impl
 {
 	Impl(EmuApp &app, NetplayManager &mgr):
@@ -168,11 +203,19 @@ struct NetplayManager::Impl
 		{
 			mgr.tick();
 			return true;
+		}},
+		resumeTimer{{.debugLabel = "NetplayManager::resumeTimer"}, [&mgr]
+		{
+			mgr.onResumed();
+			return false;
 		}} {}
 	Netplay::Core core;
 	AppHooks hooks;
 	Netplay::VoiceEngine voice;
 	Timer tickTimer;
+	// a moment after the app comes back to the front (the clipboard can be read once the
+	// window has the focus)
+	Timer resumeTimer;
 	std::atomic_bool eventsPosted{};
 	std::atomic_bool active{};
 	std::map<const void*, std::function<void()>> listeners;
@@ -206,6 +249,9 @@ struct NetplayManager::Impl
 	std::atomic<uint32_t> drawn{}; // frames run that went to the screen (the emulation's thread)
 	uint32_t lastDrawn{};
 	bool resumeWatched{};
+	bool callBackPending{};       // a join that never reached the host: wait for it and ask it to connect
+	std::optional<SteadyClockTimePoint> callBackShareAt; // when to ask it, unless in by then
+	std::string handledCallBack;  // the friend's request last connected to (its addresses)
 };
 
 // sends a socket through the network with that handle (Android 6+'s android_setsocknetwork)
@@ -365,6 +411,7 @@ bool NetplayManager::hostRoom(std::string &err)
 	unreadChat = 0;
 	addSystemLine(std::format("房间已创建，端口 {}", settings.port));
 	setActive(true);
+	watchResume();
 	return true;
 }
 
@@ -485,7 +532,7 @@ std::string NetplayManager::callBackText() const
 	return Netplay::makeCallBack(ApplicationMeta::name, nickname(), Netplay::joinAddressList(networkAddresses(), roomPort()));
 }
 
-bool NetplayManager::waitForHost(std::string &err)
+bool NetplayManager::waitForHost(std::string &err, bool shareLater)
 {
 	auto &c = impl->core;
 	c.stop();
@@ -505,7 +552,11 @@ bool NetplayManager::waitForHost(std::string &err)
 	impl->joining = false;
 	addSystemLine("等房主连过来…");
 	setActive(true);
-	shareWhenReady(true);
+	impl->callBackShareAt.reset();
+	if(shareLater)
+		impl->callBackShareAt = SteadyClock::now() + Seconds{3};
+	else
+		shareWhenReady(true);
 	return true;
 }
 
@@ -533,6 +584,7 @@ bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string 
 			return false;
 		if(!impl->core.connectToJoiner(inv.addrs, err))
 			return false;
+		impl->handledCallBack = callBackKey(inv);
 		addSystemLine(std::format("正在连 {}…", inv.host.empty() ? std::string{"好友"} : inv.host));
 		return true;
 	}
@@ -541,6 +593,17 @@ bool NetplayManager::joinInvitation(const Netplay::Invitation &inv, std::string 
 		if(!inv.relay.empty())
 			settings.relayAddr = inv.relay;
 		return joinRelayRoom(inv.roomCode, err);
+	}
+	// a room on a phone network letting nobody in: knock at it (gets in if it does let this
+	// side in) and meanwhile have the host connect here, asked by a message in a few seconds
+	if(auto carrier = carrierLettingNoneIn(inv.addrs); carrier && settings.autoCallBack)
+	{
+		impl->lastJoinAddrs = inv.addrs;
+		if(!waitForHost(err, true))
+			return false;
+		app.postMessage(6, false, std::format("对方用的是{}的流量，一般连不进去：正在试着连，同时会弹出「请房主连我」的消息，"
+			"发给房主，他复制后回到模拟器就会连过来", carrier));
+		return true;
 	}
 	return joinRoom(inv.addrs, err);
 }
@@ -959,22 +1022,13 @@ void NetplayManager::processEvents()
 					// never got in: likely the host's network letting nobody in
 					impl->joining = false;
 					lastJoinFailed = true;
-					// China Mobile's phone network (2409:8…) lets no connection in from outside
-					// (its internet IPv6 addresses, the ones starting 2 or 3, are all that)
-					int mobile{}, otherGlobal{};
-					for(std::string_view a : impl->lastJoinAddrs)
-					{
-						if(a.starts_with('['))
-							a.remove_prefix(1);
-						if(a.starts_with("2409:8"))
-							mobile++;
-						else if((a.starts_with('2') || a.starts_with('3')) && a.contains(':'))
-							otherGlobal++;
-					}
-					bool mobileHost = mobile && !otherGlobal;
-					text += mobileHost ?
-						"。对方用的是移动的网络，移动不让别人连进去（不是你的问题）：点「请房主连我」把消息发给房主，或者换你来开房间" :
-						"。对方的网络可能不让别人连进去（部分地区的手机流量就是这样）：点「请房主连我」把消息发给房主，或者换你来开房间";
+					// the host never answered: wait for it to connect here instead, and share the message asking it to
+					impl->callBackPending = settings.autoCallBack && !c.reachedHost();
+					auto carrier = carrierLettingNoneIn(impl->lastJoinAddrs);
+					text += carrier ? std::format("。对方用的是{}的流量，不让别人连进去（不是你的问题）", carrier) :
+						std::string{"。对方的网络可能不让别人连进去（移动、联通的手机流量常常这样）"};
+					text += impl->callBackPending ? "：把弹出的消息发给房主，他复制后回到模拟器就会连过来" :
+						"：点「请房主连我」把消息发给房主，或者换你来开房间";
 				}
 				addSystemLine(text);
 				app.postErrorMessage(8, text);
@@ -1025,6 +1079,13 @@ void NetplayManager::processEvents()
 		}
 		changed = true;
 	}
+	if(std::exchange(impl->callBackPending, false))
+	{
+		std::string err;
+		if(!waitForHost(err))
+			app.postErrorMessage(5, err);
+		changed = true;
+	}
 	if(changed)
 		notify();
 }
@@ -1063,6 +1124,12 @@ void NetplayManager::tick()
 		auto net = app.appContext().mobileNetwork();
 		if(net != impl->mobileNet.exchange(net))
 			log.info("mobile data alongside Wi-Fi: {}", net ? "up" : "down");
+	}
+	if(impl->callBackShareAt && SteadyClock::now() >= *impl->callBackShareAt)
+	{
+		impl->callBackShareAt.reset();
+		if(!c.isHost() && !c.reachedHost())
+			shareWhenReady(true);
 	}
 	if(impl->pendingShare && (impl->mobileNet.load() || SteadyClock::now() > impl->shareDeadline))
 	{
@@ -1178,10 +1245,30 @@ void NetplayManager::watchResume()
 	impl->resumeWatched = true;
 	app.appContext().addOnResume([this](ApplicationContext, bool)
 	{
-		resumeCount++;
-		notify();
+		impl->resumeTimer.runIn(Milliseconds{600});
 		return true;
 	});
+}
+
+void NetplayManager::onResumed()
+{
+	resumeCount++;
+	// the host back from the chat app with a friend's 「请房主连我」 copied: connect to them
+	auto &c = impl->core;
+	if(settings.autoCallBack && isActive() && isHost() && c.phase() == Netplay::Phase::open && c.roomCode().empty())
+	{
+		auto inv = Netplay::parseInvitation(app.appContext().clipboardText());
+		if(inv.callBack && (inv.app.empty() || inv.app == std::string_view{ApplicationMeta::name}) &&
+			callBackKey(inv) != impl->handledCallBack)
+		{
+			std::string err;
+			if(joinInvitation(inv, err))
+				app.postMessage(4, false, std::format("发现{}的请求，正在连过去…", inv.host.empty() ? std::string{"好友"} : inv.host));
+			else
+				app.postErrorMessage(5, err);
+		}
+	}
+	notify();
 }
 
 bool NetplayManager::captureInput(const InputAction &a)

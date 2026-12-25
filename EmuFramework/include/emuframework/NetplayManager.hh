@@ -62,6 +62,9 @@ struct NetplaySettings
 	bool mobileFallback{true}; // on Wi-Fi with mobile data on: use it when the Wi-Fi can't get through
 	bool callMode{true}; // talking over the phone's speaker: its call mode, whose echo cancelling takes out the game too
 	bool statusOverlay{true}; // the connection's state (round trip, UDP or TCP, delay, waiting) over the game
+	// a join that can't reach the host waits for it to connect here and shares the message
+	// asking it to; a host with such a message copied connects to it when the app comes back
+	bool autoCallBack{true};
 
 	std::string serialize() const;
 	void parse(std::string_view);
@@ -99,12 +102,15 @@ public:
 	bool joinRelayRoom(const std::string &code, std::string &err);
 	// the host's room can't be got into (its network lets nobody in, some phone networks):
 	// wait here for the host to connect, sending it the message to do so
-	bool waitForHost(std::string &err);
+	// shareLater: the message asking the host to connect goes out after a few seconds, if
+	// knocking at the host hasn't got in by then
+	bool waitForHost(std::string &err, bool shareLater = false);
 	std::string callBackText() const;
 	bool lastJoinFailed{}; // a join that never got in: offer the above
 	// the app coming back to the front (a friend's message copied meanwhile): counts up
 	unsigned resumeCount{};
 	void watchResume();
+	void onResumed();
 	// a friend without the host's game gets it sent over
 	void requestGameFile();
 	void leave();

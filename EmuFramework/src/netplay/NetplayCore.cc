@@ -536,6 +536,7 @@ std::string makeInvitation(std::string_view app, std::string_view hostName, std:
 		return s;
 	}
 	s += std::format("复制这整条消息，打开 {} → 联机对战 → 点「加入好友的房间」\n", app);
+	s += "进不来的话，点「请房主连我」把弹出的消息发回给我\n";
 	std::string lan, net, vpn;
 	for(auto &a : addrs)
 	{
@@ -1015,6 +1016,7 @@ bool Core::startClient(const std::string &addr, std::string &err)
 
 bool Core::startClient(const std::vector<std::string> &addrs, std::string &err)
 {
+	reachedHost_ = false;
 	std::vector<std::pair<std::string, uint16_t>> targets;
 	for(auto &addr : addrs)
 	{
@@ -2192,6 +2194,7 @@ void Core::acceptClient(int listenFd)
 
 void Core::sendHello(Conn &c)
 {
+	reachedHost_ = true;
 	Writer w;
 	w.u16(protocolVersion);
 	w.str(config.app);
@@ -2201,6 +2204,7 @@ void Core::sendHello(Conn &c)
 
 bool Core::startClientListen(uint16_t port, std::string &err, const std::vector<std::string> &knock)
 {
+	reachedHost_ = false;
 	std::vector<sockaddr_storage> targets;
 	for(auto &addr : knock)
 	{
