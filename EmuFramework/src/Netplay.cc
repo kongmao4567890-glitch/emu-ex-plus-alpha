@@ -679,7 +679,14 @@ std::string NetplayManager::statusText() const
 			return std::format("已加入 · 请打开与房主相同的游戏：{}", host.contentName);
 		return std::format("已加入 · {} 人 · 正在同步…", players);
 	};
-	return c.viaAltNetwork() ? clientStatus() + " · 走手机流量" : clientStatus();
+	auto status = clientStatus();
+	if(c.viaAltNetwork())
+	{
+		// up front, the end of a long line gets cut off on a narrow screen
+		auto sep = status.find(" · ");
+		status.insert(sep == std::string::npos ? status.size() : sep, "（走手机流量）");
+	}
+	return status;
 }
 
 void NetplayManager::sendChat(std::string_view text)
