@@ -105,6 +105,10 @@ jobs:
         g++ -std=c++23 -O1 -pthread -Wall -Wextra -I../../src/netplay \
           netplay_test.cc ../../src/netplay/NetplayCore.cc ../../src/netplay/PortMap.cc -lz -o netplay_test
         ./netplay_test ../../../tools/netplay-relay/relay.py
+    - name: Mapper 666 audio test
+      run: |
+        g++ -std=c++23 -O2 -Wall -Wextra -Werror -INES.emu/src/fceu/boards NES.emu/tests/rc666_audio_test.cc -o rc666_audio_test
+        ./rc666_audio_test
     - name: Install CMake 4.3.4
       uses: lukka/get-cmake@latest
       with:
