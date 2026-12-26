@@ -21,3 +21,5 @@ void RC666_BgTile(uint32 refreshAddr, int col, int line, uint32 ptBase, uint8 *p
 void RC666_SpriteRemap(uint32 vadr, uint8 &p0, uint8 &p1);
 // The split window covers this whole line: the fine horizontal scroll doesn't apply
 bool RC666_LineIgnoresFineX(int line);
+// The shield button (an extra button read after the pad's 8, where a SNES pad's R is)
+void RC666_SetShield(bool pressed);

@@ -43,6 +43,7 @@ export enum class NesKey: KeyCode
 	A = 1,
 	B = 2,
 
+	shield = 254, // Castlevania: Symphony of the Night NES port (mapper 666)
 	toggleDiskSide = 255,
 };
 

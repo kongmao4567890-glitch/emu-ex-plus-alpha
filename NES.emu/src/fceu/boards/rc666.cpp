@@ -2338,6 +2338,50 @@ void watchRam()
 	SetWriteHandler(0, 0x1FFF, snoopRamWrite);
 }
 
+// --- The shield button ----------------------------------------------------------------
+// Port 1, like the reference: once the shield has been pressed, reads 9-16 after the
+// strobe go like a SNES pad's extra bits (0, except the 12th: the shield)
+
+bool shieldPressed, shieldSeen;
+uint8 joyCount, joyStrobe;
+readfunc joyReadOrig;
+writefunc joyWriteOrig;
+
+DECLFR(joyRead)
+{
+	uint8 v = joyReadOrig(A);
+	if(joyStrobe)
+		return v;
+	uint8 s = joyCount;
+	joyCount = joyCount + 1 >= 24 ? 0 : joyCount + 1;
+	if(shieldSeen && s >= 8 && s < 16)
+		v = (v & ~1) | ((s == 11 && shieldPressed) ? 1 : 0);
+	return v;
+}
+
+DECLFW(joyWrite)
+{
+	joyWriteOrig(A, V);
+	uint8 bit = V & 1;
+	if(joyStrobe && !bit)
+		joyCount = 0;
+	joyStrobe = bit;
+}
+
+void hookJoypad()
+{
+	if(GetReadHandler(0x4016) != joyRead)
+	{
+		joyReadOrig = GetReadHandler(0x4016);
+		SetReadHandler(0x4016, 0x4016, joyRead);
+	}
+	if(GetWriteHandler(0x4016) != joyWrite)
+	{
+		joyWriteOrig = GetWriteHandler(0x4016);
+		SetWriteHandler(0x4016, 0x4016, joyWrite);
+	}
+}
+
 // --- CPU side registers ----------------------------------------------------------------
 
 uint8 room(uint32 A)
@@ -2802,6 +2846,7 @@ SFORMAT StateRegs[] = {
 	{&mulA, 1, "MULA"}, {&mulB, 1, "MULB"}, {&mulSigned, 1, "MULS"}, {&macAcc, 2 | FCEUSTATE_RLSB, "MACA"},
 	{&divNum, 2 | FCEUSTATE_RLSB, "DIVN"}, {&divQ, 2 | FCEUSTATE_RLSB, "DIVQ"}, {&divDen, 1, "DIVD"}, {&divRem, 1, "DIVR"},
 	{&bitRevIn, 1, "BREV"}, {&lfsr, 2 | FCEUSTATE_RLSB, "LFSR"}, {&camPos, 2 | FCEUSTATE_RLSB, "CAMP"}, {&objPos, 2 | FCEUSTATE_RLSB, "OBJP"},
+	{&shieldSeen, 1, "SHSN"}, {&joyCount, 1, "JOYC"}, {&joyStrobe, 1, "JOYS"},
 	{0}};
 
 // The sound units, sequencer and coprocessor are plain structs: saved whole
@@ -2879,6 +2924,9 @@ void power()
 	SetWriteHandler(0x4020, 0x7FFF, writeLow);
 	SetReadHandler(0x8000, 0xFFFF, CartBR);
 	SetWriteHandler(0x8000, 0xFFFF, writeHigh);
+	shieldSeen = false;
+	joyCount = joyStrobe = 0;
+	hookJoypad();
 	FCEU_CheatAddRAM(WRAMSIZE >> 10, 0x6000, WRAM);
 	applyPrg();
 	applyChr();
@@ -2897,6 +2945,13 @@ void close()
 }
 
 } // namespace
+
+void RC666_SetShield(bool pressed)
+{
+	shieldPressed = pressed;
+	if(pressed)
+		shieldSeen = true;
+}
 
 void RC666_Init(CartInfo *info)
 {

@@ -17,6 +17,7 @@ module;
 #include <fceu/driver.h>
 #include <fceu/fceu.h>
 #include <fceu/fds.h>
+#include <fceu/boards/rc666.h>
 
 module system;
 
@@ -57,7 +58,11 @@ void NesSystem::handleInputAction(EmuApp *app, InputAction a)
 {
 	int player = a.flags.deviceId;
 	auto key = NesKey(a.code);
-	if(key == NesKey::toggleDiskSide)
+	if(key == NesKey::shield)
+	{
+		RC666_SetShield(a.isPushed());
+	}
+	else if(key == NesKey::toggleDiskSide)
 	{
 		if(!isFDS || !a.isPushed())
 			return;

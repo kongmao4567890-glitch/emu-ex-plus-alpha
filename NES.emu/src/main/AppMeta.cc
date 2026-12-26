@@ -64,7 +64,8 @@ constexpr std::array comboKeyInfo{KeyInfo{std::array{NesKey::A, NesKey::B}}};
 
 constexpr auto exKeyInfo = makeArray<KeyInfo>
 (
-	NesKey::toggleDiskSide
+	NesKey::toggleDiskSide,
+	NesKey::shield
 );
 
 constexpr auto gpKeyInfo = concatToArrayNow<dpadKeyInfo, centerKeyInfo, faceKeyInfo, turboFaceKeyInfo, comboKeyInfo>;
@@ -98,6 +99,7 @@ std::string_view AppMeta::systemKeyCodeToString(KeyCode c)
 		case NesKey::A: return "A";
 		case NesKey::B: return "B";
 		case NesKey::toggleDiskSide: return "弹出磁碟/换面";
+		case NesKey::shield: return "盾牌（月下夜想曲）";
 		default: return "";
 	}
 }
@@ -116,6 +118,7 @@ std::span<const KeyConfigDesc> AppMeta::defaultKeyConfigs()
 		KeyMapping{NesKey::Start, Keycode::ENTER},
 		KeyMapping{NesKey::B, Keycode::Z},
 		KeyMapping{NesKey::A, Keycode::X},
+		KeyMapping{NesKey::shield, Keycode::C},
 	};
 
 	static constexpr std::array genericGamepadMap
@@ -128,6 +131,7 @@ std::span<const KeyConfigDesc> AppMeta::defaultKeyConfigs()
 		KeyMapping{NesKey::Start, Keycode::GAME_START},
 		KeyMapping{NesKey::B, Keycode::GAME_X},
 		KeyMapping{NesKey::A, Keycode::GAME_A},
+		KeyMapping{NesKey::shield, Keycode::GAME_R1},
 	};
 
 	static constexpr std::array wiimoteMap
