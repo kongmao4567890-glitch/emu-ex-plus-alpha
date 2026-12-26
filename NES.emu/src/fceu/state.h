@@ -51,6 +51,7 @@ struct SFORMAT
 };
 
 void ResetExState(void (*PreSave)(void),void (*PostSave)(void));
+void FCEUSS_SetSaveHooks(void (*PreSave)(void), void (*PostSave)(void));
 void AddExState(void *v, uint32 s, int type, const char *desc);
 
 //indicates that the value is a multibyte integer that needs to be put in the correct byte order

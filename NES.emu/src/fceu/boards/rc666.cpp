@@ -2,9 +2,10 @@
  *
  * RC666, NES 2.0 mapper 666: Elrinth's "Mapper 666 Audio V3" board for the
  * Castlevania: Symphony of the Night NES port (sotn.thefirstboss.com).
- * There's no published specification; this follows the reference implementation
- * in the port's own web player (a JSNES build, "RC666 v2 MAX"), register for
- * register:
+ * There's no published specification. The board follows the reference implementation
+ * in the port's own web player (a JSNES build, "RC666 v2 MAX"), register for register;
+ * the sound and the music sequencer follow the author's native emulator (a Mesen2 build,
+ * Mapper666Audio.h and M666Sequencer.h), cycle for cycle:
  * - PRG in 32/16/8 KiB modes, a 4/8 KiB room window at $6000 (ROM, save RAM or
  *   FPGA RAM), FPGA RAM at $4800-$5FFF with an auto-increment port and fill
  * - CHR in 8/4/2/1 KiB modes plus MMC2-style latches
@@ -13,14 +14,14 @@
  * - scanline IRQ, multiplier/MAC, divider, bit reverse, LFSR, camera delta
  * - a metasprite-to-OAM coprocessor and a RAM-snooping bank switcher
  * - a hardware music sequencer playing register writes from PRG-ROM
- * - expansion audio: VRC6, FDS, VRC7, N163, Sunsoft 5B and the "V3" unit (two
- *   pulses, three 1-bit DMC sample channels, two wavetable voices with echo, and
- *   IMA ADPCM speech from the misc ROM)
+ * - expansion audio (rc666audio.h): VRC6, FDS, VRC7, N163, Sunsoft 5B and an MMC5 style
+ *   unit (two pulses, 8-bit PCM, three 1-bit sample channels, two wavetable voices with
+ *   echo, and IMA ADPCM speech from the misc ROM)
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version.
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version. (Mesen2 is GPL 3.)
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -40,10 +41,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#ifdef RC666_TRACE
-#include <cstdio>
-#include <cstdlib>
-#endif
 
 extern uint64 timestampbase;
 extern int iNESPrgRealSize, iNESChrRealSize;
@@ -472,132 +469,334 @@ namespace
 
 using namespace RC666Audio;
 
-Vrc6 vrc6;
-Fds fds;
-Vrc7 vrc7;
-N163 n163;
-S5b s5b;
-V3 v3;
+// --- Hardware music sequencer (M666Sequencer.h in the author's Mesen2 build) ---------------
+// Lanes of register writes in PRG-ROM from $400000, decoded at a $4180 write, delivered at
+// their CPU cycles. No pointers, so a save state can hold one half done.
 
-#ifdef RC666_TRACE
-double traceSum[6]; long traceN;
-#endif
-double clockAudio(int cycles)
+struct Sequencer
 {
-	if(cycles > 0)
+	struct Event { uint16 due, addr; uint8 value; };
+	static const unsigned Capacity = 1024;
+	Event events[Capacity];
+	uint32 pos[3], link[3];
+	uint16 written, cursor, count, elapsed, duration;
+	uint8 left[3], delay[3], shadow[10];
+	uint8 fresh, dirty, fault;
+
+	void reset() { memset(this, 0, sizeof(*this)); fresh = 1; }
+	uint8 status() const { return fault ? 0x40 : duration ? 0x80 : 0; }
+	void cpuWrite(uint32 a)
 	{
-		vrc6.clock(cycles);
-		fds.clock(cycles);
-		vrc7.clock(cycles);
-		n163.clock(cycles);
-		s5b.clock(cycles);
-		v3.clock(cycles);
+		if(!fresh && ((a >= 0x41a0 && a <= 0x41a8) || a == 0x4080))
+			dirty = 1;
 	}
-#ifdef RC666_TRACE
-	double l[6] = {vrc6.level(), fds.level(), vrc7.level(), n163.level(), s5b.level(), v3.level()};
-	for(int i = 0; i < 6; i++) traceSum[i] += std::fabs(l[i]);
-	traceN++;
-	return l[0] + l[1] + l[2] + l[3] + l[4] + l[5];
-#else
-	return vrc6.level() + fds.level() + vrc7.level() + n163.level() + s5b.level() + v3.level();
-#endif
+	static bool audioPort(int a) { return (a >= 0x4040 && a <= 0x408a) || (a >= 0x41a0 && a <= 0x41ec); }
+	template<class Writer> void advance(unsigned cycles, Writer write)
+	{
+		if(!duration)
+			return;
+		elapsed = uint16(elapsed + cycles);
+		while(cursor < count && cursor < Capacity && events[cursor].due <= elapsed)
+		{
+			const Event &e = events[cursor++];
+			if(audioPort(e.addr))
+				write(e.addr, e.value);
+		}
+		if(elapsed >= duration)
+			duration = 0;
+	}
+
+	// upper: the PRG-ROM from $400000 (3.75 MiB)
+	void tick(const uint8 *upper, uint8 bank)
+	{
+		if(status())
+			return;
+		if(!upper || (fresh && bank >= 240))
+		{
+			fault = 1;
+			return;
+		}
+		elapsed = cursor = count = 0;
+		// the reference model's 20 clock memory response
+		int t = -1;
+		uint32 pc = 0;
+		auto get = [&]()
+		{
+			t += 21;
+			if(pc >= 0x3c0000)
+			{
+				fault = 1;
+				return 0;
+			}
+			int b = upper[pc];
+			pc = (pc & 0x3fc000) | ((pc + 1) & 0x3fff);
+			return b;
+		};
+		auto emit = [&](int a, int v)
+		{
+			if(count >= Capacity || !audioPort(a))
+			{
+				fault = 1;
+				return;
+			}
+			t = ((t + 2) / 28 + 1) * 28 - 1;
+			Event &e = events[count++];
+			e.due = uint16((t + 1) / 28);
+			e.addr = uint16(a);
+			e.value = uint8(v);
+			if((a >= 0x41a0 && a <= 0x41a8) || a == 0x4080)
+			{
+				int i = a == 0x4080 ? 9 : a - 0x41a0;
+				shadow[i] = uint8(v);
+				written |= uint16(1 << i);
+			}
+		};
+		if(dirty)
+		{
+			for(int i = 0; i < 10; ++i)
+			{
+				if(written & (1 << i))
+					emit(i == 9 ? 0x4080 : 0x41a0 + i, shadow[i]);
+				else
+					++t;
+			}
+			dirty = 0;
+		}
+		static const uint8 n163[] = {0x78, 0x7a, 0x7c, 0x7f, 0x70, 0x72, 0x74, 0x77, 0x68, 0x6a, 0x6c, 0x6f, 0x60, 0x62, 0x64, 0x67};
+		static const uint8 shortAddr[] = {0x5f, 0x57, 0x4f, 0x47, 0x58, 0, 2, 4, 8, 9, 10, 0, 2, 3, 4, 6, 7};
+		for(int lane = 0; lane < 3; ++lane)
+		{
+			if(fresh)
+			{
+				int p = (bank << 14) + 0x15 - lane;
+				pc = upper[p] | ((upper[p + 8] & 63) << 8) | (upper[p + 16] << 14);
+				t += 63;
+			}
+			else if(delay[lane])
+			{
+				--delay[lane];
+				t += 2;
+				continue;
+			}
+			else
+				pc = pos[lane];
+			for(;;)
+			{
+				if(fault || t >= 65535)
+				{
+					fault = 1;
+					return;
+				}
+				++t;
+				int d = get(), c = d & 127;
+				if(d >= 0x40 && d <= 0x7a)
+				{
+					delay[lane] = uint8(d - 0x40);
+					++t;
+					break;
+				}
+				if(d >= 0xc0 || d == 0x7b || d == 0x7c || d == 0x7d || d == 0x7f)
+				{
+					int target, length;
+					if(d == 0x7b)
+					{
+						int id = get();
+						if(fault)
+							return;
+						int p = (pc & 0x3fc000) + 0x580 + id;
+						target = upper[p] | ((upper[p + 48] & 63) << 8) | (upper[p + 96] << 14);
+						length = upper[p + 144];
+						t += 85; // the next round counts its fetch
+					}
+					else
+					{
+						int lo = get();
+						int hi = get();
+						int b = d >= 0xe0 || d == 0x7d || d == 0x7f ? get() : int(pc >> 14);
+						target = lo | ((hi & 63) << 8) | (b << 14);
+						if(d == 0x7f)
+						{
+							pc = target;
+							++t;
+							continue;
+						}
+						length = d >= 0xc0 ? d & 31 : get();
+						t += 2;
+					}
+					link[lane] = pc;
+					left[lane] = uint8(length + 1);
+					pc = target;
+					continue;
+				}
+				if(c >= 0x26 && c <= 0x29)
+				{
+					++t;
+					for(int j = 0; j < 3; ++j)
+					{
+						emit(0x41b0, 0x79 - (c - 0x26) * 8 + j * 2);
+						emit(0x41b1, 0);
+					}
+				}
+				else
+				{
+					int dest, n = 1;
+					if(c < 8)
+						dest = 0x41a6 - 3 * lane + c;
+					else if(c == 8 || c == 0x1a || (c >= 0x0a && c <= 0x19) || (c >= 0x2f && c <= 0x33))
+					{
+						int i = c == 8 || c == 0x1a ? get() : c < 0x1a ? n163[c - 10] : shortAddr[c - 0x2f];
+						emit(0x41b0, c == 0x1a ? i | 128 : i);
+						dest = 0x41b1;
+					}
+					else if(c == 9 || c == 0x1b || (c >= 0x1c && c <= 0x25))
+						dest = 0x4040 + (c == 9 || c == 0x1b ? get() : c == 0x1c ? 0x40 : c + 0x25);
+					else if(c == 0x2a || (c >= 0x34 && c <= 0x39))
+					{
+						emit(0x41b3, c == 0x2a ? get() : shortAddr[c - 0x2f]);
+						dest = 0x41b4;
+					}
+					else if(c == 0x2b || (c >= 0x3a && c <= 0x3f))
+						dest = 0x41b8 + (c == 0x2b ? get() : shortAddr[c - 0x2f]);
+					else
+					{
+						fault = 1;
+						return;
+					}
+					if(c == 0x1b)
+						++t;
+					if(c == 0x1a || c == 0x1b)
+						n = get();
+					do
+					{
+						emit(dest, get());
+						if(c == 0x1b && dest != 0x4088)
+							--dest;
+						++t;
+					} while(--n > 0);
+					--t;
+				}
+				if(d & 128)
+				{
+					++t;
+					break;
+				}
+			}
+			pos[lane] = left[lane] == 1 ? link[lane] : pc;
+			if(left[lane])
+				--left[lane];
+			t += 2;
+		}
+		if(fault || t >= 65535)
+		{
+			fault = 1;
+			return;
+		}
+		fresh = 0;
+		duration = uint16((t + 29) / 28);
+	}
+};
+
+// --- Expansion audio -------------------------------------------------------------------------
+
+Unit *audio; // the units (with the VRC7, so allocated)
+Sequencer seq;
+uint8 opllSave[OpllSave::size]; // the VRC7, packed for save states
+
+// one CPU cycle, as Mapper666::ProcessCpuClock: the sequencer's writes now due, then the units
+inline void clockCycle()
+{
+	if(seq.duration)
+		seq.advance(1, [](uint16 a, uint8 v)
+		{
+			if(a < 0x4100)
+				audio->writeFdsRegister(a, v);
+			else
+				audio->writeMapperAudioRegister(a, v);
+		});
+	audio->clock();
 }
 
-// the reference mixes these with the 2A03 at about 1.0 = 32768 of FCEUX's units; a
-// little under that, the loudest music (the prologue) stays clear of clipping
-const double expansionGain = 0.8;
-#ifdef RC666_TRACE
-double traceGain = getenv("RC666_GAIN") ? atof(getenv("RC666_GAIN")) : expansionGain;
-inline int32 toUnits(double v) { return (int32)std::lround(std::clamp(v * traceGain, -3.0, 3.0) * 32768.0); }
-#else
-inline int32 toUnits(double v) { return (int32)std::lround(std::clamp(v * expansionGain, -3.0, 3.0) * 32768.0); }
-#endif
-
-int32 lastHQ;  // CPU cycle (SOUNDTS) rendered to
-int32 lastLQ;  // 1/16 sample rendered to
-uint64 lastSilent; // CPU cycle the units ran to with sound off
-
-// The high quality buffer carries the 2A03's channels as table indexes in the top 16
-// bits of each entry: expansion audio goes in the low 16, so it must stay within
-// 0-65535. It's offset by half that (the output's high-pass filter takes it out).
-int32 hqBias; // brought in slowly from power on: a step would thump
-#ifdef RC666_TRACE
-int32 traceMaxL, traceMinL; long traceClamps;
-#endif
-
-void renderHQ()
-{
-	int32 end = SOUNDTS;
-	while(lastHQ < end)
-	{
-		int n = std::min<int32>(16, end - lastHQ);
-		if(hqBias < 32768)
-			hqBias = std::min(32768, hqBias + 1);
-		int32 raw = toUnits(clockAudio(n));
-#ifdef RC666_TRACE
-		traceMaxL = std::max(traceMaxL, raw);
-		traceMinL = std::min(traceMinL, raw);
-		if(raw + hqBias < 0 || raw + hqBias > 65535)
-			traceClamps++;
-#endif
-		int32 L = std::clamp(raw + hqBias, 0, 65535);
-		for(int i = 0; i < n; i++)
-			WaveHi[lastHQ + i] += L;
-		lastHQ += n;
-	}
-}
-
-inline int32 tsOfSub(int32 v) { return (int32)(((uint64)(uint32)v * soundtsinc) >> 16); }
-
-void renderLQ()
-{
-	int32 end = (SOUNDTS << 16) / soundtsinc;
-	while(lastLQ < end)
-	{
-		int32 sampleEnd = (lastLQ | 15) + 1, vEnd = std::min(end, sampleEnd);
-		int32 cycles = tsOfSub(vEnd) - tsOfSub(lastLQ);
-		double lv = clockAudio(cycles);
-		Wave[lastLQ >> 4] += toUnits(lv * (vEnd - lastLQ) / 16.0);
-		lastLQ = vEnd;
-	}
-}
+// Mesen2's units to FCEUX's: its 2A03 mix (95.88 * 5000 for the pulses) is about 1/3.27
+// of the scale here (95.52 * 16384). Measured with the game in both, against the author's
+// Mesen2 build: the 2A03 here comes out 1.80 times as loud, so the units' mix (Unit::mixed,
+// Mesen2's weights) times 3.16 keeps them as loud as there against it.
+inline int32 toUnits(int32 m) { return m * 809 / 256; }
 
 uint64 cpuCycleNow() { return timestampbase + (uint64)timestamp; }
 
-void audioUpdate()
+// The units run to the CPU's cycle whenever it touches them (and at the end of each
+// frame), whatever the sound settings, so what the game reads back (speech playing, the
+// sequencer, lengths) is the same with sound off, low or high quality: netplay peers agree.
+// Each cycle's output goes to the sound buffer at its place there: SOUNDTS is where the
+// CPU's cycle falls, the cycles before it just before.
+uint64 unitCycle; // CPU cycle the units have run to
+
+// The high quality buffer carries the 2A03's channels as table indexes in the top 16
+// bits of each entry: expansion audio goes in the low 16, so it must stay within
+// 0-65535. It's offset by half that (the output's high-pass filter takes it out),
+// brought in slowly from power on: a step would thump.
+int32 hqRamp; // the offset, times 16
+
+void syncUnits()
 {
+	uint64 now = cpuCycleNow();
+	if(now <= unitCycle)
+	{
+		unitCycle = now;
+		return;
+	}
+	if(now - unitCycle > 4 * 1789773) // something reset the clock: nothing to catch up
+	{
+		unitCycle = now;
+		return;
+	}
+	int32 n = (int32)(now - unitCycle);
+	unitCycle = now;
+	int32 p = (int32)SOUNDTS - n; // where the first of these cycles falls in the buffer
 	if(!FSettings.SndRate)
 	{
-		// no output, but the game reads the units' status (speech playing, lengths):
-		// they run all the same
-		uint64 now = cpuCycleNow();
-		if(now < lastSilent || now - lastSilent > 2000000)
-			lastSilent = now;
-		while(lastSilent < now)
+		for(int32 i = 0; i < n; i++)
+			clockCycle();
+		return;
+	}
+	if(FSettings.soundq >= 1)
+	{
+		for(int32 i = 0; i < n; i++, p++)
 		{
-			int n = (int)std::min<uint64>(1024, now - lastSilent);
-			clockAudio(n);
-			lastSilent += n;
+			clockCycle();
+			if(hqRamp < 32768 * 16)
+				hqRamp++;
+			if(p >= 0 && p < 40000) // WaveHi[40000] (sound.cpp)
+				WaveHi[p] += std::clamp(toUnits(audio->mixed()) + (hqRamp >> 4), 0, 65535);
 		}
 		return;
 	}
-	lastSilent = cpuCycleNow();
-	if(FSettings.soundq >= 1)
-		renderHQ();
-	else
-		renderLQ();
+	// low quality: per sample of the buffer its cycles' average (the 2A03 there gives each
+	// of a sample's 16 parts a 16th of its level, so a sample holds the level once)
+	const int32 waveLen = 2048 + 512; // Wave[] (sound.cpp)
+	int32 i = 0;
+	while(i < n)
+	{
+		int32 sample = p < 0 ? -1 : (int32)((((uint64)p << 16) / soundtsinc) >> 4);
+		// the first cycle of the next sample
+		int32 next = p < 0 ? 0 : (int32)(((uint64)(sample + 1) * 16 * soundtsinc + 65535) >> 16);
+		int64 sum = 0;
+		for(; i < n && p < next; i++, p++)
+		{
+			clockCycle();
+			sum += toUnits(audio->mixed());
+		}
+		if(sample >= 0 && sample < waveLen)
+			Wave[sample] += (int32)(sum * 4096 / soundtsinc);
+	}
 }
 
-void soundFill(int count)
-{
-	renderLQ();
-	lastLQ = count;
-}
+// before the CPU touches the units or the sequencer
+void audioUpdate() { syncUnits(); }
 
-void soundFillHQ() { renderHQ(); }
-void soundSyncHQ(int32 ts) { lastHQ = ts; }
-
-void soundESI();
+void soundFill(int) { syncUnits(); }
+void soundFillHQ() { syncUnits(); }
+void soundSyncHQ(int32) {}
 
 void soundESI()
 {
@@ -605,258 +804,27 @@ void soundESI()
 	GameExpSound.Fill = soundFill;
 	GameExpSound.HiFill = soundFillHQ;
 	GameExpSound.HiSync = soundSyncHQ;
-	lastHQ = lastLQ = 0;
 }
 
 void resetAudio()
 {
-	vrc6.reset();
-	fds.reset();
-	vrc7.reset();
-	n163.reset();
-	s5b.reset();
-	v3.reset();
+	audio->reset();
+	audio->loadSpeech(rc666Pack, rc666PackLen);
+	seq.reset();
+	hqRamp = 0;
+	unitCycle = cpuCycleNow();
 }
 
-// --- Hardware music sequencer (plays register writes stored in PRG-ROM) -------------
-
-struct Sequencer
+void deliverFds(uint32 A, uint8 V)
 {
-	struct Lane { uint32 pos, link; int left, delay; };
-	uint16 events[3 * 1024];
-	Lane lanes[3];
-	int16 shadow[10];
-	bool fresh, fault, dirty;
-	uint32 duration, count, cursor;
-	uint64 start;
-	int32 t;
-	uint32 pc;
-
-	void reset()
-	{
-		memset(lanes, 0, sizeof(lanes));
-		for(auto &s : shadow)
-			s = -1;
-		fresh = true;
-		fault = dirty = false;
-		duration = count = cursor = 0;
-	}
-	uint8 advance(uint64 now);
-	uint8 byte(uint32 a)
-	{
-		uint32 bank = 256 + (a >> 14);
-		if(bank * 0x4000 >= (uint32)iNESPrgRealSize)
-		{
-			fault = true;
-			return 0;
-		}
-		return ROM[bank * 0x4000 + (a & 16383)];
-	}
-	uint8 get()
-	{
-		t += 21;
-		uint8 v = byte(pc);
-		pc = (pc & 0x3FC000) | ((pc + 1) & 16383);
-		return v;
-	}
-	void emit(uint32 a, uint8 v)
-	{
-		if(count == 3 * 1024 || !((a >= 0x4040 && a <= 0x408A) || (a >= 0x41A0 && a <= 0x41EC)))
-		{
-			fault = true;
-			return;
-		}
-		int32 i = (t + 2) / 28 + 1;
-		t = i * 28 - 1;
-		events[count++] = i;
-		events[count++] = a;
-		events[count++] = v;
-		if(a >= 0x41A0 && a <= 0x41A8)
-			shadow[a - 0x41A0] = v;
-		if(a == 0x4080)
-			shadow[9] = v;
-	}
-	uint32 target(uint32 a, uint32 e) { return byte(a) | ((byte(a + e) & 63) << 8) | (byte(a + 2 * e) << 14); }
-	void tick(uint8 bankLo, uint64 now);
-	void command(int t, int lane);
-};
-
-Sequencer seq;
-
-void writeReg(uint32 A, uint8 V, bool fromSeq);
-
-uint8 Sequencer::advance(uint64 now)
-{
-	if(fault)
-		return 64;
-	uint64 e = now - start;
-	while(cursor < count && events[cursor] <= e)
-	{
-		uint32 a = events[cursor + 1];
-		uint8 v = events[cursor + 2];
-		cursor += 3;
-		if(a < 0x4100)
-		{
-			audioUpdate();
-			fds.write(a, v);
-		}
-		else
-			writeReg(a, v, true);
-	}
-	if(e >= duration)
-		duration = 0;
-	return duration ? 128 : 0;
+	audioUpdate();
+	audio->writeFdsRegister(A, V);
 }
 
-void Sequencer::tick(uint8 bankLo, uint64 now)
+void deliverAudio(uint32 A, uint8 V)
 {
-	if(advance(now))
-		return;
-	start = now;
-	count = cursor = 0;
-	t = -1;
-	if(dirty)
-	{
-		for(int i = 0; i < 10; ++i)
-		{
-			if(shadow[i] >= 0)
-				emit(i == 9 ? 0x4080 : 0x41A0 + i, shadow[i]);
-			else
-				++t;
-		}
-		dirty = false;
-	}
-	for(int i = 0; i < 3; ++i)
-	{
-		Lane &s = lanes[i];
-		if(fresh)
-		{
-			pc = target((bankLo << 14) + 21 - i, 8);
-			t += 63;
-		}
-		else if(s.delay)
-		{
-			--s.delay;
-			t += 2;
-			continue;
-		}
-		else
-			pc = s.pos;
-		for(;;)
-		{
-			if(fault || t >= 65535)
-			{
-				fault = true;
-				return;
-			}
-			++t;
-			int r = get();
-			if(r >= 64 && r <= 122)
-			{
-				s.delay = r - 64;
-				++t;
-				break;
-			}
-			if(r >= 192 || r == 123 || r == 124 || r == 125 || r == 127)
-			{
-				uint32 h;
-				int n;
-				if(r == 123)
-				{
-					int c = get();
-					uint32 l = (pc & 0x3FC000) + 1408 + c;
-					h = target(l, 48);
-					n = byte(l + 144);
-					t += 85;
-				}
-				else
-				{
-					int c = get(), l = get();
-					uint32 p = (r >= 224 || r == 125 || r == 127) ? get() : pc >> 14;
-					h = c | ((l & 63) << 8) | (p << 14);
-					if(r == 127)
-					{
-						pc = h;
-						++t;
-						continue;
-					}
-					n = r >= 192 ? r & 31 : get();
-					t += 2;
-				}
-				s.link = pc;
-				s.left = (n + 1) & 255;
-				pc = h;
-				continue;
-			}
-			command(r & 127, i);
-			if(r & 128)
-			{
-				++t;
-				break;
-			}
-		}
-		s.pos = s.left == 1 ? s.link : pc;
-		if(s.left)
-			--s.left;
-		t += 2;
-	}
-	if(fault || t >= 65535)
-	{
-		fault = true;
-		return;
-	}
-	fresh = false;
-	duration = (t + 2 + 27) / 28;
-}
-
-void Sequencer::command(int c, int lane)
-{
-	static const uint8 S0[16] = {120, 122, 124, 127, 112, 114, 116, 119, 104, 106, 108, 111, 96, 98, 100, 103};
-	static const uint8 Vi[17] = {95, 87, 79, 71, 88, 0, 2, 4, 8, 9, 10, 0, 2, 3, 4, 6, 7};
-	uint32 i;
-	if(c < 8)
-		i = 0x41A6 - 3 * lane + c;
-	else if(c == 8 || c == 26 || (c >= 10 && c <= 25) || (c >= 47 && c <= 51))
-	{
-		int r = (c == 8 || c == 26) ? get() : c < 26 ? S0[c - 10] : Vi[c - 47];
-		emit(0x41B0, c == 26 ? r | 128 : r);
-		i = 0x41B1;
-	}
-	else if(c == 9 || c == 27 || (c >= 28 && c <= 37))
-		i = 0x4040 + ((c == 9 || c == 27) ? get() : c == 28 ? 64 : c + 37);
-	else if(c >= 38 && c <= 41)
-	{
-		++t;
-		for(int r = 0; r < 3; ++r)
-		{
-			emit(0x41B0, 121 - (c - 38) * 8 + r * 2);
-			emit(0x41B1, 0);
-		}
-		return;
-	}
-	else if(c == 42 || (c >= 52 && c <= 57))
-	{
-		emit(0x41B3, c == 42 ? get() : Vi[c - 47]);
-		i = 0x41B4;
-	}
-	else if(c == 43 || (c >= 58 && c <= 63))
-		i = 0x41B8 + (c == 43 ? get() : Vi[c - 47]);
-	else
-	{
-		fault = true;
-		return;
-	}
-	if(c == 27)
-		++t;
-	int s = (c == 26 || c == 27) ? get() : 1;
-	do
-	{
-		emit(i, get());
-		if(c == 27 && i != 0x4088)
-			--i;
-		++t;
-	} while(--s > 0);
-	--t;
+	audioUpdate();
+	audio->writeMapperAudioRegister(A, V);
 }
 
 // --- Metasprite-to-OAM coprocessor and RAM-snooping bank switcher -----------------------
@@ -1198,29 +1166,31 @@ uint8 readReg(uint32 i)
 		case 0x4177: return chrPxLo;
 		case 0x4178: return chrPxHi;
 		case 0x4180: return iNESPrgRealSize >= 496 * 0x4000 ? 0x5E : 0;
-		case 0x4181: return seq.advance(cpuCycle());
-		case 0x41A9: return vrc6.outEnable & 7;
-		case 0x41AA: return vrc6.vol;
-		case 0x41AB: return fds.read(0x41AB);
-		case 0x41AE: return vrc7.read(0x41AE);
-		case 0x41B0: case 0x41B1: case 0x41B2: case 0x41B6: return n163.read(i);
-		case 0x41B3: case 0x41B5: return s5b.read(i);
-		case 0x41C0: case 0x41C1: case 0x41C2: case 0x41C3: case 0x41C8: case 0x41FE: case 0x41CE: return v3.read(i);
+		case 0x4181: audioUpdate(); return seq.status();
+		case 0x41A9: case 0x41AA: case 0x41AB: case 0x41AE:
+		case 0x41B0: case 0x41B1: case 0x41B2: case 0x41B3: case 0x41B5: case 0x41B6:
+		case 0x41C0: case 0x41C1: case 0x41C2: case 0x41C3: case 0x41C8: case 0x41CE: case 0x41FE:
+			audioUpdate();
+			return audio->readRegister(i, X.DB);
 	}
 	return X.DB;
 }
 
-void writeReg(uint32 i, uint8 s, bool fromSeq)
+void writeReg(uint32 i, uint8 s)
 {
 	if(i == 0x4181)
 	{
+		audioUpdate();
 		seq.reset();
 		return;
 	}
 	if(i == 0x4180)
 	{
 		if(s == 0x5E && iNESPrgRealSize >= 496 * 0x4000)
-			seq.tick(prgLo[0], cpuCycle());
+		{
+			audioUpdate();
+			seq.tick(ROM + 0x400000, prgLo[0]);
+		}
 		return;
 	}
 	if(i >= 0x4190 && i <= 0x419B)
@@ -1230,12 +1200,10 @@ void writeReg(uint32 i, uint8 s, bool fromSeq)
 		sprites.write(i, s);
 		return;
 	}
-	if(!fromSeq && i >= 0x41A0 && i <= 0x41A8 && !seq.fresh)
-		seq.dirty = true;
-	if(i == 0x41FE || (i >= 0x41CD && i <= 0x41EC))
+	seq.cpuWrite(i);
+	if((i >= 0x41A0 && i <= 0x41EC) || i == 0x41FE)
 	{
-		audioUpdate();
-		v3.write(i, s);
+		deliverAudio(i, s);
 		return;
 	}
 	switch(i)
@@ -1367,22 +1335,6 @@ void writeReg(uint32 i, uint8 s, bool fromSeq)
 		case 0x4176: ppuSync(); chrPxCtrl = s; syncPpuState(); break;
 		case 0x4177: ppuSync(); chrPxLo = s; break;
 		case 0x4178: ppuSync(); chrPxHi = s; break;
-		case 0x41A0: case 0x41A1: case 0x41A2: case 0x41A3: case 0x41A4: case 0x41A5: case 0x41A6:
-		case 0x41A7: case 0x41A8: case 0x41A9: case 0x41AA:
-			audioUpdate();
-			vrc6.write(i, s);
-			break;
-		case 0x41AB: audioUpdate(); fds.write(i, s); break;
-		case 0x41AC: case 0x41AD: case 0x41AE: audioUpdate(); vrc7.write(i, s); break;
-		case 0x41B0: case 0x41B1: case 0x41B2: case 0x41B6: audioUpdate(); n163.write(i, s); break;
-		case 0x41B3: case 0x41B4: case 0x41B5: audioUpdate(); s5b.write(i, s); break;
-		default:
-			if(i >= 0x41B8 && i <= 0x41CC)
-			{
-				audioUpdate();
-				v3.write(i, s);
-			}
-			break;
 	}
 }
 
@@ -1391,10 +1343,8 @@ DECLFR(readLow)
 	if((A >= 0x4040 && A <= 0x407F) || (A >= 0x4090 && A <= 0x4097))
 	{
 		audioUpdate();
-		return fds.read(A);
+		return audio->readRegister(A, X.DB);
 	}
-	if(A == 0x41B1 || A == 0x41C1 || A == 0x41FE)
-		audioUpdate();
 	if(A >= 0x4100 && (A <= 0x41EC || A == 0x41FE))
 		return readReg(A);
 	if(A >= 0x4800 && A < 0x5000)
@@ -1408,12 +1358,10 @@ DECLFR(readLow)
 
 DECLFW(writeLow)
 {
-	if(A >= 0x4040 && A <= 0x408A)
+	if(A == 0x4023 || (A >= 0x4040 && A <= 0x408A))
 	{
-		if(A == 0x4080 && !seq.fresh)
-			seq.dirty = true;
-		audioUpdate();
-		fds.write(A, V);
+		seq.cpuWrite(A);
+		deliverFds(A, V);
 		return;
 	}
 	if(A >= 0x4800 && A < 0x5000)
@@ -1439,30 +1387,27 @@ DECLFW(writeLow)
 		return;
 	}
 	if(A >= 0x4100 && (A <= 0x41EC || A == 0x41FE))
-		writeReg(A, V, false);
+		writeReg(A, V);
 }
 
 DECLFW(writeHigh)
 {
-	if(A == 0xF800)
+	if(A == 0xF800 || A == 0xC000 || A == 0xE000)
+		deliverAudio(A, V);
+	else if(A == 0x9010)
 	{
 		audioUpdate();
-		n163.write(A, V);
+		audio->writeVrc7RegSelect(V);
 	}
-	else if(A == 0xC000 || A == 0xE000)
+	else if(A == 0x9030)
 	{
 		audioUpdate();
-		s5b.write(A, V);
-	}
-	else if(A == 0x9010 || A == 0x9030)
-	{
-		audioUpdate();
-		vrc7.write(A, V);
+		audio->writeVrc7RegData(V);
 	}
 	else if(A >= 0x9000 && A <= 0xB002 && !(A & 0x0FFC) && (A & 3) <= 2)
 	{
 		audioUpdate();
-		vrc6.write(A, V);
+		audio->writeVrc6Mirror(A, V);
 	}
 }
 
@@ -1481,27 +1426,12 @@ void cpuHook(int a)
 			updateIrq();
 		}
 	}
-	if(seq.duration)
-		seq.advance(cpuCycle());
 }
 
 // once per rendered line, around dot 260: the IRQ for this line or the next one, at
 // dot slOffset * 2 - 1 of the line slLatch
 void hblankHook()
 {
-#ifdef RC666_TRACE
-	static int frames;
-	if(scanline == 0 && ++frames % 60 == 0 && traceN)
-	{
-		fprintf(stderr, "RC666 audio snd:%d q:%d vrc6 %.4f fds %.4f vrc7 %.4f n163 %.4f 5b %.4f v3 %.4f seq dur:%u fault:%d L %d..%d clamps %ld\n", FSettings.SndRate, FSettings.soundq,
-			traceSum[0] / traceN, traceSum[1] / traceN, traceSum[2] / traceN, traceSum[3] / traceN, traceSum[4] / traceN, traceSum[5] / traceN, seq.duration, seq.fault,
-			traceMinL, traceMaxL, traceClamps);
-		memset(traceSum, 0, sizeof(traceSum));
-		traceN = 0;
-		traceMaxL = traceMinL = 0;
-		traceClamps = 0;
-	}
-#endif
 	if(!FSettings.SndRate && scanline == 0)
 		audioUpdate();
 	if(mmc2Ctrl & 0x10)
@@ -1543,19 +1473,22 @@ SFORMAT StateRegs[] = {
 	{&shieldSeen, 1, "SHSN"}, {&joyCount, 1, "JOYC"}, {&joyStrobe, 1, "JOYS"},
 	{0}};
 
-// The sound units, sequencer and coprocessor are plain structs: saved whole
+// The sequencer and coprocessor are plain structs: saved whole. So are the sound units
+// but the VRC7 (emu2413 has pointers), which is packed when the state is saved.
 SFORMAT StateUnits[] = {
-	{&vrc6, sizeof(vrc6), "AVR6"}, {&fds, sizeof(fds), "AFDS"}, {&vrc7, sizeof(vrc7), "AVR7"}, {&n163, sizeof(n163), "AN16"},
-	{&s5b, sizeof(s5b), "AS5B"}, {&seq, sizeof(seq), "SEQU"}, {&sprites, sizeof(sprites), "SPRC"},
+	{&seq, sizeof(seq), "SEQ2"}, {&sprites, sizeof(sprites), "SPRC"}, {opllSave, sizeof(opllSave), "OPLL"},
+	{&hqRamp, 4 | FCEUSTATE_RLSB, "HQRP"},
 	{0}};
 
-SFORMAT StateV3[] = {{&v3, sizeof(v3), "AV3U"}, {0}};
+void statePreSave()
+{
+	OpllSave::pack(audio->opll, opllSave);
+}
 
 void stateRestore(int)
 {
-	// pointers aren't state: the speech pack stays where it is
-	v3.pack = rc666Pack;
-	v3.packLen = rc666PackLen;
+	OpllSave::unpack(audio->opll, opllSave);
+	unitCycle = cpuCycleNow();
 	applyPrg();
 	applyChr();
 	syncPpuState();
@@ -1608,11 +1541,8 @@ void power()
 	memset(FPGA, 0, sizeof(FPGA));
 	if(!battery)
 		memset(WRAM, 0, WRAMSIZE);
-	seq.reset();
 	sprites.reset();
 	resetAudio();
-	v3.pack = rc666Pack;
-	v3.packLen = rc666PackLen;
 	snooping = false;
 	SetReadHandler(0x4020, 0x7FFF, readLow);
 	SetWriteHandler(0x4020, 0x7FFF, writeLow);
@@ -1636,6 +1566,9 @@ void close()
 		FCEU_gfree(WRAM);
 	WRAM = nullptr;
 	WRAMSIZE = 0;
+	delete audio;
+	audio = nullptr;
+	FCEUSS_SetSaveHooks(nullptr, nullptr);
 }
 
 } // namespace
@@ -1680,12 +1613,12 @@ void RC666_Init(CartInfo *info)
 		rc666PackLen = MiscROM_size - packOfs;
 	}
 	RC666PPU = {};
-#ifdef RC666_TRACE
-	if(getenv("RC666_LQ"))
-		FCEUI_SetSoundQuality(0);
-#endif
+	delete audio;
+	audio = new Unit;
+	audio->loadSpeech(rc666Pack, rc666PackLen);
 	soundESI();
 	AddExState(StateRegs, ~0, 0, 0);
 	AddExState(StateUnits, ~0, 0, 0);
-	AddExState(StateV3, ~0, 0, 0);
+	AddExState(&audio->st, sizeof(audio->st), 0, "AUNI");
+	FCEUSS_SetSaveHooks(statePreSave, nullptr);
 }

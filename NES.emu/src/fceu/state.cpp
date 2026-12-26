@@ -892,6 +892,13 @@ void ResetExState(void (*PreSave)(void), void (*PostSave)(void))
 	SFEXINDEX=0;
 }
 
+// for a board whose state needs packing first (ResetExState clears these)
+void FCEUSS_SetSaveHooks(void (*PreSave)(void), void (*PostSave)(void))
+{
+	SPreSave = PreSave;
+	SPostSave = PostSave;
+}
+
 void AddExState(void *v, uint32 s, int type, const char *desc)
 {
 	//do not accept extra state information if a null pointer was provided for v, so list won't terminate early

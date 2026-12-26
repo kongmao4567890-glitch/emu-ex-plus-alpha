@@ -1,17 +1,22 @@
 #pragma once
 
-/* RC666 (NES 2.0 mapper 666) expansion audio: VRC6, FDS, VRC7, N163, Sunsoft 5B and
- * the V3 unit, as in the reference (the port's own JSNES-based player). Each clocks
- * in CPU cycles and gives its level averaged over them, where the 2A03's full scale is
- * about +-1. No emulator dependencies: tests/rc666_audio_test.cc plays them alone.
+/* RC666 (NES 2.0 mapper 666) expansion audio, ported from the author's own Mesen2 build
+ * (Mapper666Audio.h, M666AudioV3.h, M666Voice12.h and the Mesen2 VRC6 / FDS channels
+ * they use), clocked once per CPU cycle like there:
+ *   VRC6 (2 pulses + saw), FDS (wave + modulator), VRC7 (emu2413, VRC7 patches),
+ *   N163 (8 channels, extended wave pages), Sunsoft 5B (YM2149F), and the "MMC5" unit:
+ *   2 pulses, the 8-bit PCM / V3 sample channels and wavetable voices, IMA ADPCM speech.
+ * Each gives its output in Mesen2's units for its channel; mixed() weighs them the way
+ * Mesen2's NES mixer does (where the 2A03 tops out near 5000). The saved state (State) has
+ * no pointers, so it reads the same on 32 and 64-bit builds; the VRC7 is saved apart.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 2 of the License, or
- * (at your option) any later version. */
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version. (Mesen2 is GPL 3.) */
 
+#include "rc666opll.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 
@@ -23,1340 +28,1198 @@ using int8 = std::int8_t;
 using uint16 = std::uint16_t;
 using int16 = std::int16_t;
 using uint32 = std::uint32_t;
-using int64 = std::int64_t;
+using int32 = std::int32_t;
 using uint64 = std::uint64_t;
 
-struct Vrc6
+constexpr uint32 cpuHz = 1789773;
+
+struct Vrc6Pulse
 {
-	struct Pulse { int volume, duty, mode, period; bool enabled; int timer, pos; };
-	int vol, outEnable;
-	Pulse p[2];
-	int sawRate, sawPeriod, sawTimer, sawAccum, sawStep;
-	bool sawEnabled, sawPhase;
-	double accSum;
-	int accCycles;
+	uint8 volume, dutyCycle, ignoreDuty;
+	uint16 frequency;
+	uint8 enabled;
+	int32 timer;
+	uint8 step, frequencyShift;
 
-	void reset()
+	void reset() { *this = {}; frequency = 1; timer = 1; }
+	void writeReg(uint16 addr, uint8 value)
 	{
-		vol = 15;
-		outEnable = 3;
-		for(auto &q : p)
-			q = {0, 1, 0, 0, false, 0, 0};
-		sawRate = sawPeriod = sawTimer = sawAccum = sawStep = 0;
-		sawEnabled = sawPhase = false;
-		accSum = 0;
-		accCycles = 0;
-	}
-	void write(uint32 t, uint8 e)
-	{
-		static const uint16 map[9] = {0x9000, 0x9001, 0x9002, 0xA000, 0xA001, 0xA002, 0xB000, 0xB001, 0xB002};
-		if(t >= 0x41A0 && t <= 0x41A8)
-			t = map[t - 0x41A0];
-		uint32 i = t & 0xF003;
-		auto ctrl = [&](Pulse &q){ q.volume = e & 15; q.duty = ((e >> 4) & 7) + 1; q.mode = e >> 7; };
-		auto hi = [&](Pulse &q){ q.period = (q.period & 255) | ((e & 15) << 8); q.enabled = e & 0x80; if(!q.enabled) q.pos = 0; };
-		if(i == 0x9000) ctrl(p[0]);
-		else if(i == 0x9001) p[0].period = (p[0].period & 0xF00) | e;
-		else if(i == 0x9002) hi(p[0]);
-		else if(i == 0xA000) ctrl(p[1]);
-		else if(i == 0xA001) p[1].period = (p[1].period & 0xF00) | e;
-		else if(i == 0xA002) hi(p[1]);
-		else if(i == 0xB000) sawRate = e & 63;
-		else if(i == 0xB001) sawPeriod = (sawPeriod & 0xF00) | e;
-		else if(i == 0xB002)
+		switch(addr & 3)
 		{
-			sawPeriod = (sawPeriod & 255) | ((e & 15) << 8);
-			sawEnabled = e & 0x80;
-			if(!sawEnabled)
-				sawAccum = sawStep = 0;
-		}
-		else if(t == 0x41A9) outEnable = e;
-		else if(t == 0x41AA) vol = e & 15;
-	}
-	int raw() const
-	{
-		if(!(outEnable & 3))
-			return 0;
-		int t = 0;
-		for(auto &q : p)
-			if(q.enabled && (q.mode || q.pos < q.duty))
-				t += q.volume;
-		if(sawEnabled)
-			t += sawAccum >> 3;
-		return t;
-	}
-	void clock(int t)
-	{
-		if(t <= 0)
-			return;
-		for(auto &q : p)
-		{
-			if(!q.enabled)
-				continue;
-			q.timer -= t;
-			while(q.timer <= 0)
-			{
-				q.timer += q.period + 1;
-				q.pos = (q.pos + 1) & 15;
-			}
-		}
-		if(sawEnabled)
-		{
-			sawTimer -= t;
-			while(sawTimer <= 0)
-			{
-				sawTimer += sawPeriod + 1;
-				if(sawPhase)
-				{
-					sawAccum = (sawAccum + sawRate) & 255;
-					if(++sawStep >= 7)
-						sawAccum = sawStep = 0;
-				}
-				sawPhase = !sawPhase;
-			}
-		}
-		accSum += raw() * (double)t;
-		accCycles += t;
-	}
-	double level()
-	{
-		double t = accCycles > 0 ? accSum / accCycles : raw();
-		accSum = 0;
-		accCycles = 0;
-		return t / 61 * ((vol + 1) / 16.0) * .45;
-	}
-};
-
-struct Fds
-{
-	uint8 wave[64], modTable[32];
-	bool enabled, waveWriteEn, volEnvDisable, volEnvDir, modEnvDisable, modEnvDir, waveHalt, envHalt, modHalt;
-	int mixVol, masterVol, envSpeed, volEnvSpeed, volEnvTimer, volGain, modEnvSpeed, modEnvTimer, modGain;
-	int waveFreq, waveAccum, wavePos, waveOut, modFreq, modAccum, modPos, modCounter;
-	double accSum;
-	int accCycles;
-
-	void reset()
-	{
-		memset(wave, 0, sizeof(wave));
-		memset(modTable, 0, sizeof(modTable));
-		enabled = true;
-		mixVol = 15;
-		waveWriteEn = false;
-		masterVol = 0;
-		envSpeed = 232;
-		volEnvDisable = true;
-		volEnvDir = false;
-		volEnvSpeed = volEnvTimer = volGain = 0;
-		modEnvDisable = true;
-		modEnvDir = false;
-		modEnvSpeed = modEnvTimer = modGain = 0;
-		waveFreq = 0;
-		waveHalt = envHalt = true;
-		waveAccum = wavePos = waveOut = 0;
-		modFreq = 0;
-		modHalt = true;
-		modAccum = modPos = modCounter = 0;
-		accSum = 0;
-		accCycles = 0;
-	}
-	void write(uint32 t, uint8 e)
-	{
-		if(t == 0x41AB)
-		{
-			enabled = e & 0x80;
-			mixVol = e & 15;
-			return;
-		}
-		if(t >= 0x4040 && t <= 0x407F)
-		{
-			if(waveWriteEn)
-				wave[t - 0x4040] = e & 63;
-			return;
-		}
-		switch(t)
-		{
-			case 0x4080:
-				volEnvDisable = e & 0x80;
-				volEnvDir = e & 0x40;
-				volEnvSpeed = e & 63;
-				if(volEnvDisable)
-					volGain = e & 63;
-				volEnvTimer = 8 * (envSpeed + 1) * (volEnvSpeed + 1);
+			case 0:
+				volume = value & 0x0F;
+				dutyCycle = (value & 0x70) >> 4;
+				ignoreDuty = (value & 0x80) == 0x80;
 				break;
-			case 0x4082: waveFreq = (waveFreq & 0xF00) | e; break;
-			case 0x4083:
-				waveFreq = (waveFreq & 255) | ((e & 15) << 8);
-				waveHalt = e & 0x80;
-				envHalt = e & 0x40;
-				if(waveHalt)
-					waveAccum = wavePos = 0;
+			case 1: frequency = (frequency & 0x0F00) | value; break;
+			case 2:
+				frequency = (frequency & 0xFF) | ((value & 0x0F) << 8);
+				enabled = (value & 0x80) == 0x80;
+				if(!enabled)
+					step = 0;
 				break;
-			case 0x4084:
-				modEnvDisable = e & 0x80;
-				modEnvDir = e & 0x40;
-				modEnvSpeed = e & 63;
-				if(modEnvDisable)
-					modGain = e & 63;
-				modEnvTimer = 8 * (envSpeed + 1) * (modEnvSpeed + 1);
-				break;
-			case 0x4085:
-			{
-				int i = e & 127;
-				modCounter = i >= 64 ? i - 128 : i;
-				modPos = 0;
-				break;
-			}
-			case 0x4086: modFreq = (modFreq & 0xF00) | e; break;
-			case 0x4087:
-				modFreq = (modFreq & 255) | ((e & 15) << 8);
-				modHalt = e & 0x80;
-				if(modHalt)
-					modAccum = modPos = 0;
-				break;
-			case 0x4088:
-				if(modHalt)
-				{
-					modTable[modPos >> 1] = e & 7;
-					modPos = (modPos + 2) & 63;
-				}
-				break;
-			case 0x4089:
-				waveWriteEn = e & 0x80;
-				masterVol = e & 3;
-				break;
-			case 0x408A: envSpeed = e; break;
 		}
 	}
-	uint8 read(uint32 t) const
+	void clock()
 	{
-		if(t == 0x41AB)
-			return (enabled ? 0x80 : 0) | (mixVol & 15);
-		if(t >= 0x4040 && t <= 0x407F)
-			return 0x40 | (wave[t - 0x4040] & 63);
-		if(t == 0x4090)
-			return 0x40 | (volGain & 63);
-		if(t == 0x4092)
-			return 0x40 | (modGain & 63);
-		return 0x40;
+		if(enabled && --timer == 0)
+		{
+			step = (step + 1) & 0x0F;
+			timer = (frequency >> frequencyShift) + 1;
+		}
 	}
-	int pitchMod() const
+	uint8 getVolume() const
 	{
-		int t = modCounter * modGain, e = t & 15;
-		t >>= 4;
-		if(e > 0 && !(t & 128))
-			t += modCounter < 0 ? -1 : 2;
-		if(t >= 192)
-			t -= 256;
-		else if(t < -64)
-			t += 256;
-		t = (waveFreq * t) >> 6;
-		return waveFreq + t;
-	}
-	double raw() const
-	{
-		static const int B0[4] = {30, 20, 15, 12};
 		if(!enabled)
 			return 0;
-		int t = volGain > 32 ? 32 : volGain;
-		return waveOut * t * B0[masterVol] / 30.0;
-	}
-	void clock(int t)
-	{
-		static const int A0[8] = {0, 1, 2, 4, 0, -4, -2, -1};
-		if(t <= 0)
-			return;
-		if(!waveHalt && !envHalt && envSpeed != 0)
-		{
-			if(!volEnvDisable)
-			{
-				volEnvTimer -= t;
-				int e = 8 * (envSpeed + 1) * (volEnvSpeed + 1);
-				while(volEnvTimer <= 0)
-				{
-					volEnvTimer += e;
-					if(volEnvDir) { if(volGain < 32) volGain++; }
-					else if(volGain > 0) volGain--;
-				}
-			}
-			if(!modEnvDisable)
-			{
-				modEnvTimer -= t;
-				int e = 8 * (envSpeed + 1) * (modEnvSpeed + 1);
-				while(modEnvTimer <= 0)
-				{
-					modEnvTimer += e;
-					if(modEnvDir) { if(modGain < 32) modGain++; }
-					else if(modGain > 0) modGain--;
-				}
-			}
-		}
-		if(!modHalt && modFreq > 0)
-		{
-			modAccum += modFreq * t;
-			while(modAccum >= 65536)
-			{
-				modAccum -= 65536;
-				int e = modTable[modPos >> 1];
-				modPos = (modPos + 1) & 63;
-				if(e == 4)
-					modCounter = 0;
-				else
-				{
-					int i = modCounter + A0[e];
-					if(i > 63) i -= 128;
-					else if(i < -64) i += 128;
-					modCounter = i;
-				}
-			}
-		}
-		if(!waveHalt && !waveWriteEn)
-		{
-			int e = modGain != 0 ? pitchMod() : waveFreq;
-			if(e > 0)
-			{
-				waveAccum += e * t;
-				if(waveAccum >= 65536)
-				{
-					int i = waveAccum >> 16;
-					waveAccum &= 65535;
-					wavePos = (wavePos + i) & 63;
-				}
-			}
-			waveOut = wave[wavePos];
-		}
-		accSum += raw() * t;
-		accCycles += t;
-	}
-	double level()
-	{
-		double t = accCycles > 0 ? accSum / accCycles : raw();
-		accSum = 0;
-		accCycles = 0;
-		return t / 2016 * (mixVol / 15.0) * .42;
+		if(ignoreDuty)
+			return volume;
+		return step <= dutyCycle ? volume : 0;
 	}
 };
 
-const double twoPi = 6.283185307179586;
-
-struct Vrc7
+struct Vrc6Saw
 {
-	struct Ch
-	{
-		int fnum, block, inst, vol;
-		bool keyOn, sustain;
-		double modPhase, carPhase, modPrev, modPrev2;
-		int modStage, carStage;
-		double modLevel, carLevel;
-	};
-	uint8 regs[64];
-	Ch ch[6];
-	int regAddr, mixVol;
-	bool enabled;
-	double amPhase, pmPhase, cycleRem, accSum, lastOut;
-	int accSamples;
+	uint8 accumulatorRate, accumulator;
+	uint16 frequency;
+	uint8 enabled;
+	int32 timer;
+	uint8 step, frequencyShift;
 
-	static Ch makeCh() { return {0, 0, 0, 15, false, false, 0, 0, 0, 0, 3, 3, 127, 127}; }
-	void reset()
+	void reset() { *this = {}; frequency = 1; timer = 1; }
+	void writeReg(uint16 addr, uint8 value)
 	{
-		memset(regs, 0, sizeof(regs));
-		regAddr = 0;
-		enabled = true;
-		mixVol = 15;
-		amPhase = pmPhase = cycleRem = accSum = lastOut = 0;
-		accSamples = 0;
-		for(auto &c : ch)
-			c = makeCh();
-	}
-	void write(uint32 t, uint8 e)
-	{
-		if(t == 0x41AE)
+		switch(addr & 3)
 		{
-			enabled = e & 0x80;
-			mixVol = e & 15;
-			return;
-		}
-		if(t == 0x9010 || t == 0x41AC)
-		{
-			regAddr = e & 63;
-			return;
-		}
-		if(t == 0x9030 || t == 0x41AD)
-		{
-			int i = regAddr;
-			regs[i] = e;
-			if(i >= 16 && i <= 21)
-			{
-				auto &s = ch[i - 16];
-				s.fnum = (s.fnum & 256) | e;
-			}
-			else if(i >= 32 && i <= 37)
-			{
-				auto &s = ch[i - 32];
-				bool r = s.keyOn;
-				s.fnum = (s.fnum & 255) | ((e & 1) << 8);
-				s.block = (e >> 1) & 7;
-				s.keyOn = e & 16;
-				s.sustain = e & 32;
-				if(s.keyOn && !r)
-				{
-					s.modPhase = s.carPhase = s.modPrev = s.modPrev2 = 0;
-					s.modStage = s.carStage = 0;
-				}
-				else if(!s.keyOn && r)
-					s.modStage = s.carStage = 3;
-			}
-			else if(i >= 48 && i <= 53)
-			{
-				auto &s = ch[i - 48];
-				s.inst = (e >> 4) & 15;
-				s.vol = e & 15;
-			}
-		}
-	}
-	uint8 read(uint32 t) const { return t == 0x41AE ? ((enabled ? 0x80 : 0) | (mixVol & 15)) : 0xFF; }
-	const uint8 *patch(int t) const
-	{
-		static const uint8 F0[16][8] = {
-			{0, 0, 0, 0, 0, 0, 0, 0}, {3, 33, 5, 6, 232, 129, 66, 39}, {19, 65, 20, 13, 216, 246, 35, 18},
-			{17, 17, 8, 8, 250, 178, 32, 18}, {49, 97, 12, 7, 168, 100, 97, 39}, {50, 33, 30, 6, 225, 118, 1, 40},
-			{2, 1, 6, 0, 163, 226, 244, 244}, {33, 97, 29, 7, 130, 129, 17, 7}, {35, 33, 34, 23, 162, 114, 1, 23},
-			{53, 17, 37, 0, 64, 115, 114, 1}, {181, 1, 15, 15, 168, 165, 81, 2}, {23, 193, 36, 7, 248, 248, 34, 18},
-			{113, 35, 17, 6, 101, 116, 24, 22}, {1, 2, 211, 5, 201, 149, 3, 2}, {97, 99, 12, 0, 148, 192, 51, 246},
-			{33, 114, 13, 0, 193, 213, 86, 6}};
-		return t == 0 ? regs : F0[t];
-	}
-	static double rate(int a, bool attack)
-	{
-		return a <= 0 ? 0 : a >= 15 ? 1 : std::min(1.0, (attack ? 18e-5 : 45e-6) * std::pow(2.0, a - 1));
-	}
-	static double atten(double a) { return a >= 127 ? 0 : std::pow(10.0, -(a * .375) / 20); }
-	static void stepEg(double &t, int &e, int ar, int dr, int sl, int rr, bool decayAfterSustain, bool sustain, bool keyOn)
-	{
-		double p = sl * 8;
-		if(e == 0)
-		{
-			t -= rate(ar, true) * (12 + t * .85);
-			if(t <= 0) { t = 0; e = 1; }
-		}
-		else if(e == 1)
-		{
-			t += rate(dr, false) * 127;
-			if(t >= p) { t = p; e = 2; }
-		}
-		else if(e == 2)
-		{
-			if(decayAfterSustain)
-			{
-				t += rate(rr, false) * 127;
-				if(t >= 127) { t = 127; e = 3; }
-			}
-		}
-		else
-		{
-			t += rate(std::max(sustain && !keyOn ? 5 : rr, 1), false) * 127;
-			if(t >= 127)
-				t = 127;
-		}
-	}
-	double stepSample()
-	{
-		static const double Ws[16] = {.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 12, 12, 15, 15};
-		static const double M0[8] = {0, 1 / 16., 1 / 8., 1 / 4., 1 / 2., 1, 2, 4};
-		amPhase = std::fmod(amPhase + 3.7 / 49716, 1);
-		pmPhase = std::fmod(pmPhase + 6.4 / 49716, 1);
-		double am = (1 - std::cos(amPhase * twoPi)) * 1.2, pm = 1 + std::sin(pmPhase * twoPi) * .004, out = 0;
-		for(auto &r : ch)
-		{
-			if(!r.keyOn && r.carLevel >= 126.5)
-				continue;
-			const uint8 *h = patch(r.inst);
-			int n = h[0], c = h[1], l = h[2], p = h[3], o = h[4], x = h[5], f = h[6], u = h[7];
-			bool mAm = n & 128, mVib = n & 64, mEg = n & 32;
-			double mMul = Ws[n & 15];
-			bool cAm = c & 128, cVib = c & 64, cEg = c & 32;
-			double cMul = Ws[c & 15];
-			double tl = (l & 63) * 2;
-			int fb = p & 7;
-			bool mRect = p & 8, cRect = p & 16;
-			stepEg(r.modLevel, r.modStage, o >> 4, o & 15, f >> 4, f & 15, !mEg, r.sustain, r.keyOn);
-			stepEg(r.carLevel, r.carStage, x >> 4, x & 15, u >> 4, u & 15, !cEg, r.sustain, r.keyOn);
-			double ut = r.fnum * (double)(1 << r.block) / 524288;
-			r.modPhase = std::fmod(r.modPhase + ut * mMul * (mVib ? pm : 1), 1);
-			r.carPhase = std::fmod(r.carPhase + ut * cMul * (cVib ? pm : 1), 1);
-			double kt = fb ? (r.modPrev + r.modPrev2) * .5 * M0[fb] : 0;
-			double it = std::sin(r.modPhase * twoPi + kt);
-			if(mRect && it < 0)
-				it = 0;
-			double yt = it * atten(r.modLevel + tl + (mAm ? am : 0));
-			r.modPrev2 = r.modPrev;
-			r.modPrev = yt;
-			double g = std::sin(r.carPhase * twoPi + yt * twoPi);
-			if(cRect && g < 0)
-				g = 0;
-			out += g * atten(r.carLevel + r.vol * 8 + (cAm ? am : 0));
-		}
-		lastOut = out / 6;
-		return lastOut;
-	}
-	void clock(int t)
-	{
-		const double zs = 35.9999396572532;
-		if(t <= 0)
-			return;
-		cycleRem += t;
-		while(cycleRem >= zs)
-		{
-			cycleRem -= zs;
-			accSum += enabled ? stepSample() : 0;
-			accSamples++;
-		}
-	}
-	double level()
-	{
-		double t = accSamples > 0 ? accSum / accSamples : enabled ? lastOut : 0;
-		accSum = 0;
-		accSamples = 0;
-		return enabled ? t * (mixVol / 15.0) * .55 : 0;
-	}
-};
-
-struct N163
-{
-	uint8 ram[1024], chWpage[8];
-	uint16 subPhase[8];
-	int ramAddr, mixVol, wpageChSel, cpuExtPage, m2Div, classicCh;
-	bool autoInc, enabled, classicMode, extWaveEn, cpuExtMode;
-	double lastOut, accSum;
-	int accCycles;
-
-	void reset()
-	{
-		memset(ram, 0, sizeof(ram));
-		memset(subPhase, 0, sizeof(subPhase));
-		memset(chWpage, 0, sizeof(chWpage));
-		ramAddr = 0;
-		autoInc = false;
-		enabled = true;
-		classicMode = extWaveEn = cpuExtMode = false;
-		mixVol = 15;
-		wpageChSel = cpuExtPage = m2Div = 0;
-		classicCh = 7;
-		lastOut = accSum = 0;
-		accCycles = 0;
-	}
-	void write(uint32 t, uint8 e)
-	{
-		if(t == 0x41B0 || t == 0xF800)
-		{
-			autoInc = e & 0x80;
-			ramAddr = e & 127;
-			return;
-		}
-		if(t == 0x41B1)
-		{
-			int i = ramAddr & 127, s = cpuExtMode ? (cpuExtPage << 7) | i : i;
-			ram[s] = e;
-			if((!cpuExtMode || cpuExtPage == 0) && (i & 64))
-			{
-				int r = i & 7;
-				if(r == 1 || r == 3 || r == 5)
-					subPhase[(i >> 3) & 7] = 0;
-			}
-			if(autoInc)
-				ramAddr = (ramAddr + 1) & 127;
-			return;
-		}
-		if(t == 0x41B2)
-		{
-			enabled = e & 0x80;
-			classicMode = e & 0x40;
-			extWaveEn = e & 0x20;
-			mixVol = e & 15;
-			return;
-		}
-		if(t == 0x41B6)
-		{
-			cpuExtMode = e & 0x80;
-			wpageChSel = (e >> 4) & 7;
-			cpuExtPage = e & 7;
-			if(e & 8)
-				chWpage[wpageChSel] = cpuExtPage;
-		}
-	}
-	uint8 read(uint32 t)
-	{
-		if(t == 0x41B0)
-			return (autoInc ? 0x80 : 0) | (ramAddr & 127);
-		if(t == 0x41B1)
-		{
-			int e = ramAddr & 127, i = cpuExtMode ? (cpuExtPage << 7) | e : e;
-			uint8 s = ram[i];
-			if(autoInc)
-				ramAddr = (ramAddr + 1) & 127;
-			return s;
-		}
-		if(t == 0x41B2)
-			return (enabled ? 0x80 : 0) | (classicMode ? 0x40 : 0) | (extWaveEn ? 0x20 : 0) | (mixVol & 15);
-		if(t == 0x41B6)
-			return (cpuExtMode ? 0x80 : 0) | ((wpageChSel & 7) << 4) | (cpuExtPage & 7);
-		return 0xFF;
-	}
-	int stepChannel(int t, int e, bool classic)
-	{
-		int s = 64 + (t << 3);
-		uint32 r = ram[s] | (ram[s + 2] << 8) | ((ram[s + 4] & 3) << 16);
-		uint32 h = ram[s + 1] | (ram[s + 3] << 8) | (ram[s + 5] << 16);
-		uint32 c = 256 - (((ram[s + 4] >> 2) & 63) << 2);
-		int l = ram[s + 6], p = ram[s + 7] & 15;
-		uint32 o;
-		if(classic)
-		{
-			uint32 R = h + r, C = (R >> 16) & 511;
-			if(C >= c) C -= c;
-			if(C >= c) C = 0;
-			o = ((C & 255) << 16) | (R & 65535);
-			subPhase[t] = 0;
-		}
-		else
-		{
-			uint64 R = (uint64)r * e;
-			uint32 C = subPhase[t] + (uint32)(R & 16383), y = C >> 14;
-			subPhase[t] = C & 16383;
-			uint64 E = h + (R >> 14) + y;
-			uint64 k = E >> 16;
-			if(k >= c) k -= c;
-			if(k >= c) k = 0;
-			o = (uint32)(((k & 255) << 16) | (E & 65535));
-		}
-		ram[s + 1] = o & 255;
-		ram[s + 3] = (o >> 8) & 255;
-		ram[s + 5] = (o >> 16) & 255;
-		int x = (l + ((o >> 16) & 255)) & 255;
-		int f = extWaveEn ? chWpage[t] & 7 : 0;
-		int u = ram[(f << 7) | (x >> 1)];
-		return (((x & 1) ? (u >> 4) & 15 : u & 15) * 2 - 15) * p;
-	}
-	void tick15()
-	{
-		static const int v0[8] = {16384, 8192, 5461, 4096, 3277, 2731, 2341, 2048};
-		int t = (ram[127] >> 4) & 7, e = 7 - t, i = v0[t];
-		if(classicMode)
-		{
-			if(classicCh < e)
-				classicCh = e;
-			lastOut = stepChannel(classicCh, i, true) * 16;
-			classicCh = classicCh == 7 ? e : classicCh + 1;
-		}
-		else
-		{
-			int s = 0;
-			for(int r = e; r <= 7; r++)
-				s += stepChannel(r, i, false);
-			lastOut = std::floor(s * (double)i / 1024);
-		}
-	}
-	void clock(int t)
-	{
-		while(t > 0)
-		{
-			int i = 15 - m2Div, s = t < i ? t : i;
-			accSum += (enabled ? lastOut : 0) * s;
-			accCycles += s;
-			m2Div += s;
-			t -= s;
-			if(m2Div >= 15)
-			{
-				m2Div = 0;
-				tick15();
-			}
-		}
-	}
-	double level()
-	{
-		double t = accCycles > 0 ? accSum / accCycles : (enabled ? lastOut : 0);
-		accSum = 0;
-		accCycles = 0;
-		return t / 3600 * (mixVol / 15.0) * .35;
-	}
-};
-
-struct S5b
-{
-	uint8 regs[16];
-	uint16 toneCnt[3];
-	uint8 toneOut[3];
-	int selReg, mixVol, m2Div, noiseCnt, noiseOut, envCnt, envStep, envShape;
-	uint32 noiseLfsr;
-	bool enabled, envHolding, envAttack;
-	double lastOut, accSum;
-	int accCycles;
-
-	void reset()
-	{
-		memset(regs, 0, sizeof(regs));
-		regs[7] = 63;
-		selReg = 0;
-		enabled = true;
-		mixVol = 15;
-		m2Div = 0;
-		memset(toneCnt, 0, sizeof(toneCnt));
-		memset(toneOut, 0, sizeof(toneOut));
-		noiseCnt = 0;
-		noiseLfsr = 131071;
-		noiseOut = 1;
-		envCnt = envStep = 0;
-		envHolding = envAttack = false;
-		envShape = 0;
-		lastOut = accSum = 0;
-		accCycles = 0;
-	}
-	void write(uint32 t, uint8 e)
-	{
-		if(t == 0x41B3 || t == 0xC000)
-		{
-			selReg = e & 15;
-			return;
-		}
-		if(t == 0x41B4 || t == 0xE000)
-		{
-			int i = selReg & 15;
-			if(i <= 13)
-				regs[i] = e;
-			if(i == 13)
-			{
-				envShape = e & 15;
-				envCnt = envStep = 0;
-				envHolding = false;
-				envAttack = e & 4;
-			}
-			return;
-		}
-		if(t == 0x41B5)
-		{
-			enabled = e & 0x80;
-			mixVol = e & 15;
-		}
-	}
-	uint8 read(uint32 t) const
-	{
-		if(t == 0x41B3)
-			return selReg & 15;
-		if(t == 0x41B5)
-			return (enabled ? 0x80 : 0) | (mixVol & 15);
-		return 0xFF;
-	}
-	void evalOut()
-	{
-		static const uint8 I0[32] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 24, 28, 34, 40, 48, 57, 68, 80, 96, 114, 135, 161, 191, 227, 255};
-		int t = envAttack ? envStep & 31 : 31 - (envStep & 31), e = regs[7], i = 0;
-		for(int s = 0; s < 3; s++)
-		{
-			int r = regs[8 + s];
-			bool h = r & 16;
-			int n = h ? t : ((r & 15) << 1) | ((r & 15) ? 1 : 0);
-			bool c = (e >> s) & 1, l = (e >> (s + 3)) & 1;
-			bool p = (toneOut[s] || c) && (noiseOut || l);
-			int o = I0[n];
-			if(c && l)
-				i += h ? o - 128 : 0;
-			else
-				i += p ? o : -o;
-		}
-		lastOut = i;
-	}
-	void tick16()
-	{
-		for(int i = 0; i < 3; i++)
-		{
-			int s = regs[i * 2] | ((regs[i * 2 + 1] & 15) << 8);
-			if(s == 0)
-				s = 1;
-			if(toneCnt[i] + 1 >= s)
-			{
-				toneCnt[i] = 0;
-				toneOut[i] ^= 1;
-			}
-			else
-				toneCnt[i]++;
-		}
-		int t = (regs[6] & 31) << 1;
-		if(t == 0)
-			t = 2;
-		if(noiseCnt + 1 >= t)
-		{
-			noiseCnt = 0;
-			uint32 i = (noiseLfsr ^ (noiseLfsr >> 3)) & 1;
-			noiseLfsr = (noiseLfsr >> 1) | (i << 16);
-			noiseOut = noiseLfsr & 1;
-		}
-		else
-			noiseCnt++;
-		int e = regs[11] | (regs[12] << 8);
-		if(e == 0)
-			e = 1;
-		if(envCnt + 1 >= e)
-		{
-			envCnt = 0;
-			if(!envHolding)
-			{
-				if(envStep == 31)
-				{
-					bool i = envShape & 8, s = envShape & 2, r = envShape & 1;
-					if(i)
-					{
-						if(r)
-						{
-							if(s) envAttack = !envAttack;
-							envStep = 31;
-							envHolding = true;
-						}
-						else
-						{
-							if(s) envAttack = !envAttack;
-							envStep = 0;
-						}
-					}
-					else
-					{
-						envStep = 31;
-						envAttack = false;
-						envHolding = true;
-					}
-				}
-				else
-					envStep++;
-			}
-		}
-		else
-			envCnt++;
-		evalOut();
-	}
-	void clock(int t)
-	{
-		while(t > 0)
-		{
-			int i = 16 - m2Div, s = t < i ? t : i;
-			accSum += (enabled ? lastOut : 0) * s;
-			accCycles += s;
-			m2Div += s;
-			t -= s;
-			if(m2Div >= 16)
-			{
-				m2Div = 0;
-				tick16();
-			}
-		}
-	}
-	double level()
-	{
-		double t = accCycles > 0 ? accSum / accCycles : (enabled ? lastOut : 0);
-		accSum = 0;
-		accCycles = 0;
-		return t / 765 * (mixVol / 15.0) * .34;
-	}
-};
-
-const int Jt[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
-
-// a wavetable voice of the V3 unit
-struct WaveVoice
-{
-	int8 wave[256];
-	int step, modStep, ctrl, ad, sr, depth, wp, phase, modPhase, env, stage;
-
-	void init()
-	{
-		memset(wave, 0, sizeof(wave));
-		step = modStep = ctrl = ad = sr = depth = wp = 0;
-		off();
-	}
-	void off() { phase = modPhase = env = stage = 0; }
-	void write(int t, uint8 e)
-	{
-		switch(t)
-		{
-			case 0: step = (step & 0xFF00) | e; break;
-			case 1: step = (step & 255) | (e << 8); break;
+			case 0: accumulatorRate = value & 0x3F; break;
+			case 1: frequency = (frequency & 0x0F00) | value; break;
 			case 2:
-				if(e & 0x80)
+				frequency = (frequency & 0xFF) | ((value & 0x0F) << 8);
+				enabled = (value & 0x80) == 0x80;
+				if(!enabled)
 				{
-					if((e & 0x40) || !(ctrl & 0x80) || !stage)
+					accumulator = 0;
+					step = 0;
+				}
+				break;
+		}
+	}
+	void clock()
+	{
+		if(enabled && --timer == 0)
+		{
+			step = (step + 1) % 14;
+			timer = (frequency >> frequencyShift) + 1;
+			if(step == 0)
+				accumulator = 0;
+			else if((step & 1) == 0)
+				accumulator += accumulatorRate;
+		}
+	}
+	uint8 getVolume() const { return enabled ? accumulator >> 3 : 0; }
+};
+
+// Mesen2's BaseFdsChannel
+struct FdsChannel
+{
+	uint8 speed, gain, envelopeOff, volumeIncrease;
+	uint16 frequency;
+	uint32 timer;
+	uint8 masterSpeed;
+
+	void reset() { speed = gain = envelopeOff = volumeIncrease = 0; frequency = 0; timer = 0; masterSpeed = 0xE8; }
+	void setMasterEnvelopeSpeed(uint8 s) { masterSpeed = s; }
+	void resetTimer() { timer = 8 * (speed + 1) * masterSpeed; }
+	void writeBase(uint16 addr, uint8 value)
+	{
+		switch(addr & 3)
+		{
+			case 0:
+				speed = value & 0x3F;
+				volumeIncrease = (value & 0x40) == 0x40;
+				envelopeOff = (value & 0x80) == 0x80;
+				resetTimer();
+				if(envelopeOff)
+					gain = speed;
+				break;
+			case 2: frequency = (frequency & 0x0F00) | value; break;
+			case 3: frequency = (frequency & 0xFF) | ((value & 0x0F) << 8); break;
+		}
+	}
+	bool tickEnvelope()
+	{
+		if(!envelopeOff && masterSpeed > 0)
+		{
+			timer--;
+			if(timer == 0)
+			{
+				resetTimer();
+				if(volumeIncrease && gain < 32)
+					gain++;
+				else if(!volumeIncrease && gain > 0)
+					gain--;
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
+// Mesen2's ModChannel
+struct ModChannel: FdsChannel
+{
+	int8 counter;
+	uint8 modulationDisabled;
+	uint8 modTable[64];
+	uint8 modTablePosition;
+	uint16 overflowCounter;
+	int32 output;
+
+	void reset()
+	{
+		FdsChannel::reset();
+		counter = 0;
+		modulationDisabled = 0;
+		memset(modTable, 0, sizeof(modTable));
+		modTablePosition = 0;
+		overflowCounter = 0;
+		output = 0;
+	}
+	void writeReg(uint16 addr, uint8 value)
+	{
+		switch(addr)
+		{
+			case 0x4084: case 0x4086: writeBase(addr, value); break;
+			case 0x4085: updateCounter(value & 0x7F); break;
+			case 0x4087:
+				writeBase(addr, value);
+				modulationDisabled = (value & 0x80) == 0x80;
+				if(modulationDisabled)
+					overflowCounter = 0;
+				break;
+		}
+	}
+	void writeModTable(uint8 value)
+	{
+		if(modulationDisabled)
+		{
+			modTable[modTablePosition & 0x3F] = value & 7;
+			modTable[(modTablePosition + 1) & 0x3F] = value & 7;
+			modTablePosition = (modTablePosition + 2) & 0x3F;
+		}
+	}
+	void updateCounter(int v) // as Mesen2's: v taken as an int8, so it wraps
+	{
+		int c = (int8)v;
+		if(c >= 64)
+			c -= 128;
+		else if(c < -64)
+			c += 128;
+		counter = (int8)c;
+	}
+	bool isEnabled() const { return !modulationDisabled && frequency > 0; }
+	bool tickModulator()
+	{
+		static const int32 lut[8] = {0, 1, 2, 4, 0xFF, -4, -2, -1};
+		if(isEnabled())
+		{
+			overflowCounter += frequency;
+			if(overflowCounter < frequency)
+			{
+				int32 offset = lut[modTable[modTablePosition]];
+				updateCounter(offset == 0xFF ? 0 : counter + offset);
+				modTablePosition = (modTablePosition + 1) & 0x3F;
+				return true;
+			}
+		}
+		return false;
+	}
+	void updateOutput(uint16 volumePitch)
+	{
+		int32 temp = counter * gain;
+		int32 remainder = temp & 0xF;
+		temp >>= 4;
+		if(remainder > 0 && (temp & 0x80) == 0)
+			temp += counter < 0 ? -1 : 2;
+		if(temp >= 192)
+			temp -= 256;
+		else if(temp < -64)
+			temp += 256;
+		temp = volumePitch * temp;
+		remainder = temp & 0x3F;
+		temp >>= 6;
+		if(remainder >= 32)
+			temp += 1;
+		output = temp;
+	}
+};
+
+// the V3 sample channels and wavetable voices (M666AudioV3.h, as it is)
+struct V3
+{
+	struct Dpcm
+	{
+		uint32 bit, start, writePos;
+		uint16 left, length, wait, period;
+		uint8 level, gain, page, frac;
+		void stop() { wait = left = 0; level = 32; }
+		void trigger(uint8 n, uint16 fine)
+		{
+			start = bit = page * 512u;
+			left = length = n * 128 + 8;
+			level = 32;
+			wait = fine ? fine >> 7 : period;
+			frac = fine & 127;
+		}
+		void tick(const uint8 *mem, int mask, uint16 fine = 0, bool loop = false)
+		{
+			if(!wait || --wait)
+				return;
+			if(left)
+			{
+				if((mem[(bit >> 3) & mask] >> (bit & 7)) & 1)
+				{
+					if(level < 63)
+						++level;
+				}
+				else if(level)
+					--level;
+				++bit;
+				if(!--left && loop)
+				{
+					bit = start;
+					left = length;
+				}
+				wait = fine ? (fine + frac) >> 7 : period;
+				if(fine)
+					frac = (frac + fine) & 127;
+			}
+			else if(level != 32)
+			{
+				level += level < 32 ? 1 : -1;
+				wait = 54;
+			}
+		}
+		int output() const { return ((int(level) - 32) * gain) >> 2; }
+	};
+	struct Voice
+	{
+		int8 wave[256];
+		uint16 phase, step, modPhase, modStep;
+		uint8 ctrl, ad, sr, depth, wp, env, stage;
+		void off() { phase = modPhase = env = stage = 0; }
+		void put(uint8 r, uint8 v)
+		{
+			switch(r)
+			{
+				case 0: step = (step & 0xff00) | v; break;
+				case 1: step = (step & 255) | (v << 8); break;
+				case 2:
+					if(!(v & 128))
+						stage = 0;
+					else if((v & 64) || !(ctrl & 128) || !stage)
 					{
 						off();
 						stage = 1;
 					}
-				}
-				else
-					stage = 0;
-				ctrl = e;
-				break;
-			case 3: ad = e; break;
-			case 4: sr = e; break;
-			case 5: wp = e; break;
-			case 6: wave[wp] = (int8)e; wp = (wp + 1) & 255; break;
-			case 7: depth = e; break;
-			case 8: modStep = (modStep & 0xFF00) | e; break;
-			case 9: modStep = (modStep & 255) | (e << 8); break;
-		}
-	}
-	int tick(bool envTick)
-	{
-		int e = (wave[phase >> 8] * (ctrl & 15) * env) >> 12;
-		int i = modPhase >> 8;
-		if(i > 127)
-			i = 255 - i;
-		phase = (phase + step + (((2 * i - 127) * depth) >> 3)) & 65535;
-		modPhase = (modPhase + modStep) & 65535;
-		if(envTick)
-		{
-			int s = (sr >> 4) * 17;
-			switch(stage)
-			{
-				case 1:
-					env = std::min(255, env + (ad >> 4) + 1);
-					if(env == 255)
-						stage = 2;
+					ctrl = v;
 					break;
-				case 2:
-					env = std::max(s, env - (ad & 15) - 1);
-					if(env == s)
-						stage = 3;
-					break;
-				case 3: env = s; break;
-				default: env = std::max(0, env - (sr & 15) - 1);
+				case 3: ad = v; break;
+				case 4: sr = v; break;
+				case 5: wp = v; break;
+				case 6: wave[wp++] = int8(v); break;
+				case 7: depth = v; break;
+				case 8: modStep = (modStep & 0xff00) | v; break;
+				case 9: modStep = (modStep & 255) | (v << 8); break;
 			}
 		}
-		return e;
-	}
-};
-
-// the V3 unit (in the reference's "MMC5" slot): two pulses, 1-bit DMC sample
-// channels (effects, music, drums), two wavetable voices with echo, IMA ADPCM speech
-struct V3
-{
-	struct Pulse { bool en; int duty; bool halt, constVol; int volParam, period, timer, step, len; bool envStart; int envDiv, envDecay; };
-	const uint8 *pack;
-	uint32 packLen;
-	uint8 fxRam[4096], musicRam[16384], drumRam[4096];
+		int tick(bool slow)
+		{
+			int sample = (wave[phase >> 8] * (ctrl & 15) * env) >> 12;
+			int tri = modPhase >> 8;
+			if(tri > 127)
+				tri = 255 - tri;
+			phase += step + (((2 * tri - 127) * depth) >> 3);
+			modPhase += modStep;
+			if(slow)
+			{
+				int a = (ad >> 4) + 1, d = (ad & 15) + 1, s = (sr >> 4) * 17, r = (sr & 15) + 1;
+				switch(stage)
+				{
+					case 1: if(env + a >= 255) { env = 255; stage = 2; } else env += a; break;
+					case 2: if(env <= s + d) { env = uint8(s); stage = 3; } else env -= d; break;
+					case 3: env = uint8(s); break;
+					default: env = env <= r ? 0 : env - r;
+				}
+			}
+			return sample;
+		}
+	};
+	uint8 fxData[4096], musicData[16384], drumData[4096];
 	int16 ring[8192];
-	Pulse p[2];
-	WaveVoice voices[2];
-	int pcm, fxWrite, fxPage, fxBit, fxLeft, fxWait, fxDiv;
-	int musicWrite, musicPage, musicBit, musicLeft, musicWait, musicDiv, musicLevel, musicGain, musicStart, musicLength;
-	int v3, repeat, fine, frac, delay, echo, pos, divider, envDiv, held;
-	bool primed;
-	int drumWrite, drumPage, drumBit, drumGain, drumDiv, drumLevel, drumLeft, drumWait;
-	bool enabled, pcmEn;
-	int mixVol, m2Parity, frameCnt;
-	uint32 speechPos, speechEnd;
-	double speechPhase;
-	int speechLevel, speechIndex;
-	double lastOut, accSum;
-	int accCycles;
+	Dpcm fx, music, drum;
+	Voice wave[2];
+	uint16 fine, delay, pos;
+	int16 held;
+	uint8 enabled, repeat, primed, mix, divider, envDiv, fxActive;
 
 	void reset()
 	{
-		startSpeech(0);
-		memset(p, 0, sizeof(p));
-		pcm = 128;
-		fxWrite = fxPage = fxBit = fxLeft = fxWait = 0;
-		fxDiv = Jt[0];
-		musicWrite = musicPage = musicBit = musicLeft = musicWait = 0;
-		musicDiv = Jt[0];
-		musicLevel = 32;
-		musicGain = musicStart = musicLength = 0;
-		voices[0].init();
-		voices[1].init();
-		memset(drumRam, 0, sizeof(drumRam));
-		memset(ring, 0, sizeof(ring));
-		v3 = repeat = fine = frac = delay = echo = 0;
-		drumWrite = drumPage = drumBit = drumGain = 0;
-		drumDiv = Jt[0];
-		quietV3();
-		enabled = true;
-		pcmEn = false;
-		mixVol = 15;
-		m2Parity = frameCnt = 0;
-		lastOut = accSum = 0;
-		accCycles = 0;
+		memset(this, 0, sizeof(*this));
+		fx.stop();
+		music.stop();
+		drum.stop();
+		fx.period = music.period = drum.period = 428;
+		fx.gain = 16;
 	}
-	void quietV3()
+	void quiet()
 	{
-		for(auto &v : voices)
-			v.off();
-		drumLevel = 32;
-		drumLeft = drumWait = pos = divider = envDiv = held = 0;
-		primed = false;
+		wave[0].off();
+		wave[1].off();
+		drum.stop();
+		divider = envDiv = pos = primed = held = 0;
 	}
-	void writeV3(uint32 t, uint8 e)
+	void mute(uint8 &pcm)
 	{
-		if(t >= 0x41D0 && t <= 0x41DF)
-			voices[(t >> 3) & 1].write(t & 7, e);
-		else if(t >= 0x41E4 && t <= 0x41E7)
-			voices[(t >> 1) & 1].write(8 + (t & 1), e);
-		else
-			switch(t)
-			{
-				case 0x41CD: repeat = e & 1; break;
-				case 0x41CF:
-					v3 = e & 1;
-					if(!v3)
-						quietV3();
-					break;
-				case 0x41E0:
-					delay = std::min<int>(e, 128) * 64;
-					pos = 0;
-					primed = false;
-					break;
-				case 0x41E1: echo = e; break;
-				case 0x41E2: fine = (fine & 0xFF00) | e; break;
-				case 0x41E3: fine = (fine & 255) | (e << 8); break;
-				case 0x41E8:
-					drumWrite = (e & 63) << 6;
-					drumWait = drumLeft = 0;
-					drumLevel = 32;
-					break;
-				case 0x41E9: drumRam[drumWrite++ & 4095] = e; break;
-				case 0x41EA:
-					drumDiv = Jt[e & 15];
-					drumGain = e >> 4;
-					break;
-				case 0x41EB: drumPage = e & 63; break;
-				case 0x41EC:
-					if(v3 && pcmEn)
-					{
-						drumBit = drumPage << 9;
-						drumLeft = (e << 7) + 8;
-						drumWait = drumDiv;
-						drumLevel = 32;
-					}
-					break;
-			}
-		evalOut();
+		if(fxActive)
+			pcm = 128;
+		fxActive = 0;
+		fx.stop();
+		music.stop();
+		quiet();
 	}
-	void tickV3()
+	void tick(uint8 &pcm)
 	{
-		if(drumWait && --drumWait == 0)
+		if(fxActive)
 		{
-			if(drumLeft)
-			{
-				int r = (drumRam[drumBit >> 3] >> (drumBit & 7)) & 1;
-				drumLevel = r ? std::min(63, drumLevel + 1) : std::max(0, drumLevel - 1);
-				drumBit = (drumBit + 1) & 32767;
-				drumLeft--;
-				drumWait = drumDiv;
-			}
-			else if(drumLevel != 32)
-			{
-				drumLevel += drumLevel < 32 ? 1 : -1;
-				drumWait = 54;
-			}
+			fx.tick(fxData, 4095);
+			pcm = fx.level * 4;
+			if(!fx.wait)
+				fxActive = 0;
 		}
+		music.tick(musicData, 16383, enabled && fine >= 2048 ? fine : 0, enabled && repeat);
+		if(!enabled)
+			return;
+		drum.tick(drumData, 4095);
 		if(++divider != 56)
 			return;
 		divider = 0;
-		bool t = (++envDiv & 31) == 0;
-		int e = voices[0].tick(t), i = voices[1].tick(t);
-		int s = primed && delay ? ring[pos] : 0;
-		held = e + i + ((s * (echo & 15)) >> 4);
+		bool slow = (++envDiv & 31) == 0;
+		int a = wave[0].tick(slow), b = wave[1].tick(slow);
+		int tap = primed && delay ? ring[pos] : 0;
+		held = int16(a + b + ((tap * (mix & 15)) >> 4));
 		if(delay)
 		{
-			int r = ((voices[0].ctrl & 32) ? e : 0) + ((voices[1].ctrl & 32) ? i : 0);
-			ring[pos] = (int16)std::max(-2048, std::min(2047, r + ((s * (echo >> 4)) >> 4)));
-			if(++pos == delay)
+			int val = ((wave[0].ctrl & 32) ? a : 0) + ((wave[1].ctrl & 32) ? b : 0) + ((tap * (mix >> 4)) >> 4);
+			ring[pos] = int16(val > 2047 ? 2047 : val < -2048 ? -2048 : val);
+			if(++pos >= delay)
 			{
-				primed = true;
 				pos = 0;
+				primed = 1;
 			}
 		}
 	}
-	void startSpeech(int t)
+	int output() const { return music.output() + (enabled ? held + drum.output() : 0); }
+	void write(uint16 addr, uint8 v, bool pcmEn, uint8 &pcm)
 	{
-		speechPos = speechEnd = 0;
-		speechPhase = 0;
-		speechLevel = speechIndex = 0;
-		if(!pack || !t)
+		static const uint16 rate[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
+		if(addr >= 0x41d0 && addr <= 0x41df)
+		{
+			wave[(addr >> 3) & 1].put(addr & 7, v);
 			return;
-		uint32 i = t * 8;
-		if(i + 8 > packLen || pack[i + 6] != 102 || pack[i + 7] != 18)
+		}
+		if(addr >= 0x41e4 && addr <= 0x41e7)
+		{
+			wave[(addr >> 1) & 1].put(8 + (addr & 1), v);
 			return;
-		auto s = [&](uint32 n){ return (int64)(pack[n] | (pack[n + 1] << 8) | (pack[n + 2] << 16)); };
-		int64 r = s(i) - 2097152, h = r + s(i + 3);
-		if(r < 2048 || h > (int64)packLen || h <= r)
-			return;
-		speechPos = r * 2;
-		speechEnd = h * 2;
+		}
+		switch(addr)
+		{
+			case 0x41c0: fx.stop(); fxActive = 0; pcm = v; break;
+			case 0x41c2: if(!(v & 64)) mute(pcm); break;
+			case 0x41c3: fx.stop(); fxActive = 0; pcm = 128; fx.writePos = (v & 63) * 64; break;
+			case 0x41c4: fxData[fx.writePos++ & 4095] = v; break;
+			case 0x41c5: fx.period = rate[v & 15]; break;
+			case 0x41c6: fx.page = v & 63; break;
+			case 0x41c7: if(pcmEn) { fx.trigger(v, 0); pcm = 128; fxActive = 1; } break;
+			case 0x41c8: music.stop(); music.writePos = v * 64; enabled = repeat = fine = 0; quiet(); break;
+			case 0x41c9: musicData[music.writePos++ & 16383] = v; break;
+			case 0x41ca: music.period = rate[v & 15]; music.gain = v >> 4; break;
+			case 0x41cb: music.page = v; break;
+			case 0x41cc: if(pcmEn) music.trigger(v, enabled && fine >= 2048 ? fine : 0); break;
+			case 0x41cd: repeat = v & 1; break;
+			case 0x41cf: enabled = v & 1; if(!enabled) quiet(); break;
+			case 0x41e0: delay = v > 128 ? 8192 : v * 64; pos = primed = 0; break;
+			case 0x41e1: mix = v; break;
+			case 0x41e2: fine = (fine & 0xff00) | v; break;
+			case 0x41e3: fine = (fine & 255) | (v << 8); break;
+			case 0x41e8: drum.stop(); drum.writePos = (v & 63) * 64; break;
+			case 0x41e9: drumData[drum.writePos++ & 4095] = v; break;
+			case 0x41ea: drum.period = rate[v & 15]; drum.gain = v >> 4; break;
+			case 0x41eb: drum.page = v & 63; break;
+			case 0x41ec: if(enabled && pcmEn) drum.trigger(v, 0); break;
+		}
 	}
-	void speechTick()
+};
+
+// IMA ADPCM speech at 12 kHz (M666Voice12.h): the pack at 16 MiB in the file, its
+// directory's addresses relative to a 2 MiB base
+struct Voice12
+{
+	enum { PackOffset = 0x1000000, Base = 0x200000, Limit = 0xe00000 };
+	struct Playback { uint32 pos, end, phase; int32 level, index; };
+
+	static uint32 le24(const uint8 *p) { return p[0] | (p[1] << 8) | (p[2] << 16); }
+	static uint8 status(const uint8 *data, const Playback &st) { return !data ? 0xff : (st.pos < st.end ? 0xd5 : 0xd4); }
+	static void play(const uint8 *data, uint32 length, Playback &st, uint8 id)
 	{
-		static const int P0[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
-		if(speechPos >= speechEnd)
-		{
-			speechLevel = 0;
+		st = {};
+		if(!data || !id)
 			return;
-		}
-		uint32 t = speechPos++;
-		int e = pack[t >> 1], i = (t & 1) ? e & 15 : e >> 4;
-		int s = P0[speechIndex];
-		int r = (s >> 3) + ((i & 1) ? s >> 2 : 0) + ((i & 2) ? s >> 1 : 0) + ((i & 4) ? s : 0);
-		speechLevel = std::min(32767, std::max(-32768, speechLevel + ((i & 8) ? -r : r)));
-		speechIndex = std::min(88, std::max(0, speechIndex + ((i & 4) ? 2 + 2 * (i & 3) : -1)));
+		const uint8 *entry = data + id * 8;
+		uint32 offset = le24(entry) - Base, size = le24(entry + 3);
+		if(entry[6] != 0x66 || entry[7] != 0x12 || offset < 2048 || offset >= length || !size || size > length - offset)
+			return;
+		st.pos = offset * 2;
+		st.end = (offset + size) * 2;
 	}
-	void write(uint32 t, uint8 e)
+	static void tick(const uint8 *data, uint32 length, Playback &st)
 	{
-		static const uint8 N0[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
-		if(t == 0x41FE)
+		static const int16 steps[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+		if(!st.end && !st.level)
+			return;
+		if(!data || st.end > length * 2 || (uint32)st.index > 88 || st.level < -32768 || st.level > 32767)
 		{
-			startSpeech(e);
+			st = {};
 			return;
 		}
-		if(t >= 0x41CD && t <= 0x41EC)
+		st.phase += 12000;
+		if(st.phase < cpuHz)
+			return;
+		st.phase -= cpuHz;
+		if(st.pos >= st.end)
 		{
-			writeV3(t, e);
+			st = {};
 			return;
 		}
-		if(t >= 0x41B8 && t <= 0x41BF)
+		uint32 n = st.pos++;
+		int b = data[n >> 1];
+		int c = (n & 1) ? (b & 15) : (b >> 4);
+		int s = steps[st.index];
+		int d = (s >> 3) + ((c & 1) ? s >> 2 : 0) + ((c & 2) ? s >> 1 : 0) + ((c & 4) ? s : 0);
+		st.level += (c & 8) ? -d : d;
+		st.level = std::clamp(st.level, -32768, 32767);
+		st.index += (c & 4) ? 2 + 2 * (c & 3) : -1;
+		st.index = std::clamp(st.index, 0, 88);
+	}
+};
+
+// Mesen2 channels and their weights in its NES mixer
+enum Channel { chVrc6, chFds, chVrc7, chN163, chS5b, chMmc5, channels };
+constexpr int32 mixWeight[channels] = {5, 20, 1, 20, 15, 43};
+
+struct Mmc5Pulse
+{
+	uint8 en, duty, halt, constVol, volParam;
+	uint16 period, timer;
+	uint8 step, len, envStart, envDiv, envDecay;
+};
+
+// everything saved: no pointers
+struct State
+{
+	Vrc6Pulse pulse1, pulse2;
+	Vrc6Saw saw;
+	uint8 vrc6Ctrl, vrc6Vol;
+	uint8 fdsWaveTable[64];
+	uint8 fdsWaveWriteEnabled;
+	FdsChannel fdsVolume;
+	ModChannel fdsMod;
+	uint8 fdsDisableEnvelopes, fdsHaltWaveform, fdsMasterVolume;
+	uint16 fdsWaveOverflowCounter;
+	uint8 fdsWavePosition, fdsEnabled, fdsMixVol;
+	uint8 vrc7Reg;
+	int16 vrc7LastRaw;
+	double vrc7ClockTimer;
+	uint8 vrc7Enabled, vrc7MixVol;
+	uint8 n163Ram[1024];
+	uint16 n163SubPhase[8];
+	uint8 n163ChWpage[8];
+	uint8 n163RamAddr, n163AutoInc, n163Enabled, n163ClassicMode, n163ExtWaveEn, n163MixVol;
+	uint8 n163CpuExtMode, n163WpageChSel, n163CpuExtPage, n163M2Div, n163ClassicCh;
+	int16 n163LastRaw;
+	uint8 s5bRegs[16];
+	uint8 s5bSel, s5bEnabled, s5bMixVol, s5bM2Div;
+	uint16 s5bToneCnt[3];
+	uint8 s5bToneOut[3];
+	uint8 s5bNoiseCnt;
+	uint32 s5bNoiseLfsr;
+	uint8 s5bNoiseOut;
+	uint16 s5bEnvCnt;
+	uint8 s5bEnvStep, s5bEnvHolding, s5bEnvAttack, s5bEnvShape;
+	int16 s5bLastRaw;
+	Mmc5Pulse mmc5P[2];
+	V3 v3;
+	Voice12::Playback speech;
+	uint8 mmc5Pcm, mmc5Enabled, mmc5PcmEn, mmc5MixVol, mmc5M2Parity;
+	uint16 mmc5FrameCnt;
+	int16 out[channels]; // each channel's current output
+};
+
+class Unit
+{
+public:
+	State st;
+	RC666Opll::OPLL *opll{};
+	const uint8 *speechData{};
+	uint32 speechLength{};
+
+	Unit()
+	{
+		opll = RC666Opll::OPLL_new(49716 * 72, 49716);
+		RC666Opll::OPLL_setChipType(opll, 1);
+		RC666Opll::OPLL_resetPatch(opll, 1);
+		reset();
+	}
+	~Unit() { RC666Opll::OPLL_delete(opll); }
+	Unit(const Unit &) = delete;
+	Unit &operator=(const Unit &) = delete;
+
+	void loadSpeech(const uint8 *pack, uint32 length)
+	{
+		speechData = pack && length >= 2048 && !memcmp(pack, "RC12IMA1", 8) ? pack : nullptr;
+		speechLength = speechData ? std::min<uint32>(length, Voice12::Limit) : 0;
+		st.speech = {};
+	}
+
+	// Mesen2 mixer units (the 2A03's nonlinear mix reaches about 5000 there)
+	int32 mixed() const
+	{
+		int32 m = 0;
+		for(int i = 0; i < channels; i++)
+			m += st.out[i] * mixWeight[i];
+		return m;
+	}
+
+	void reset()
+	{
+		RC666Opll::OPLL *keepOpll = opll;
+		memset(&st, 0, sizeof(st));
+		opll = keepOpll;
+		st.pulse1.reset();
+		st.pulse2.reset();
+		st.saw.reset();
+		st.vrc6Ctrl = 0;
+		st.vrc6Vol = 0x0F;
+		st.fdsVolume.reset();
+		st.fdsMod.reset();
+		st.fdsEnabled = 1;
+		st.fdsMixVol = 0x0F;
+		st.vrc7Enabled = 1;
+		st.vrc7MixVol = 0x0F;
+		if(opll)
 		{
-			auto &i = p[t >= 0x41BC ? 1 : 0];
-			int s = t & 3;
-			if(s == 0)
+			RC666Opll::OPLL_reset(opll);
+			RC666Opll::OPLL_setChipType(opll, 1);
+			RC666Opll::OPLL_resetPatch(opll, 1);
+		}
+		st.n163Enabled = 1;
+		st.n163MixVol = 0x0F;
+		st.n163ClassicCh = 7;
+		st.s5bRegs[7] = 0x3F;
+		st.s5bEnabled = 1;
+		st.s5bMixVol = 0x0F;
+		st.s5bNoiseLfsr = 0x1FFFF;
+		st.s5bNoiseOut = 1;
+		st.v3.reset();
+		st.speech = {};
+		st.mmc5Pcm = 0x80;
+		st.mmc5Enabled = 1;
+		st.mmc5MixVol = 0x0F;
+	}
+
+	// --- outputs -------------------------------------------------------------------
+
+	void updateVrc6Output()
+	{
+		uint8 raw = st.pulse1.getVolume() + st.pulse2.getVolume() + st.saw.getVolume();
+		st.out[chVrc6] = (st.vrc6Ctrl & 3) ? (int16)((int32)raw * st.vrc6Vol) : 0;
+	}
+	void updateFdsOutput()
+	{
+		static const uint32 waveVolume[4] = {36, 24, 17, 14};
+		if(!st.fdsEnabled || st.fdsMixVol == 0)
+		{
+			st.out[chFds] = 0;
+			return;
+		}
+		if(st.fdsWaveWriteEnabled)
+			return;
+		uint32 level = std::min((int)st.fdsVolume.gain, 32) * waveVolume[st.fdsMasterVolume];
+		uint32 raw = (st.fdsWaveTable[st.fdsWavePosition] * level) / 1152;
+		st.out[chFds] = (int16)((raw * st.fdsMixVol) / 15);
+	}
+	void updateVrc7Output(int16 raw)
+	{
+		st.vrc7LastRaw = raw;
+		st.out[chVrc7] = st.vrc7Enabled ? (int16)(((int32)raw * st.vrc7MixVol) / 15) : 0;
+	}
+	int32 stepN163Channel(int ch, uint16 rcp14, bool classic)
+	{
+		uint8 base = (uint8)(0x40 + (ch << 3));
+		auto &ram = st.n163Ram;
+		uint32 freq = ram[base] | ((uint32)ram[base + 2] << 8) | ((uint32)(ram[base + 4] & 0x03) << 16);
+		uint32 phase = ram[base + 1] | ((uint32)ram[base + 3] << 8) | ((uint32)ram[base + 5] << 16);
+		uint32 lenSamp = 256u - (ram[base + 4] & 0xFCu);
+		uint8 waddr = ram[base + 6];
+		uint8 vol = ram[base + 7] & 0x0F;
+		uint32 nextPhase;
+		if(classic)
+		{
+			uint32 sum = phase + freq, phi = sum >> 16;
+			if(phi >= lenSamp) phi -= lenSamp;
+			if(phi >= lenSamp) phi = 0;
+			nextPhase = ((phi & 0xFFu) << 16) | (sum & 0xFFFFu);
+			st.n163SubPhase[ch] = 0;
+		}
+		else
+		{
+			uint64 ext = ((uint64)phase << 14) | (uint64)st.n163SubPhase[ch];
+			ext += (uint64)freq * (uint64)rcp14;
+			st.n163SubPhase[ch] = (uint16)(ext & 0x3FFFu);
+			uint32 p24 = (uint32)(ext >> 14), phi = p24 >> 16;
+			if(phi >= lenSamp) phi -= lenSamp;
+			if(phi >= lenSamp) phi = 0;
+			nextPhase = ((phi & 0xFFu) << 16) | (p24 & 0xFFFFu);
+		}
+		ram[base + 1] = (uint8)(nextPhase & 0xFFu);
+		ram[base + 3] = (uint8)((nextPhase >> 8) & 0xFFu);
+		ram[base + 5] = (uint8)((nextPhase >> 16) & 0xFFu);
+		uint8 sampIdx = (uint8)((waddr + ((nextPhase >> 16) & 0xFFu)) & 0xFFu);
+		uint16 wpage = st.n163ExtWaveEn ? (st.n163ChWpage[ch] & 7) : 0;
+		uint8 byteVal = ram[(wpage << 7) | (sampIdx >> 1)];
+		uint8 nib = (sampIdx & 1) ? ((byteVal >> 4) & 0x0F) : (byteVal & 0x0F);
+		return ((int32)nib * 2 - 15) * (int32)vol;
+	}
+	void updateN163Output(int16 raw)
+	{
+		st.n163LastRaw = raw;
+		st.out[chN163] = (st.n163Enabled && st.n163MixVol > 0) ? (int16)(((int32)raw * st.n163MixVol) / 15) : 0;
+	}
+	void tickN163()
+	{
+		static const uint16 rcp14Table[8] = {16384, 8192, 5461, 4096, 3277, 2731, 2341, 2048};
+		uint8 numChM1 = (st.n163Ram[0x7F] >> 4) & 7;
+		int firstCh = 7 - numChM1;
+		uint16 rcp14 = rcp14Table[numChM1];
+		int16 raw = 0;
+		if(st.n163ClassicMode)
+		{
+			if(st.n163ClassicCh < firstCh)
+				st.n163ClassicCh = (uint8)firstCh;
+			raw = (int16)(stepN163Channel(st.n163ClassicCh, rcp14, true) >> 1);
+			st.n163ClassicCh = st.n163ClassicCh == 7 ? (uint8)firstCh : (uint8)(st.n163ClassicCh + 1);
+		}
+		else
+		{
+			int32 sumAcc = 0;
+			for(int c = firstCh; c <= 7; c++)
+				sumAcc += stepN163Channel(c, rcp14, false);
+			raw = (int16)((sumAcc * (int32)rcp14) >> 15);
+		}
+		updateN163Output(raw);
+	}
+	void updateS5bOutput()
+	{
+		static const uint8 dac[32] = {0, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 24, 28, 34, 40, 48, 57, 68, 80, 96, 114, 135, 161, 191, 227, 255};
+		uint8 envLevel = st.s5bEnvAttack ? (st.s5bEnvStep & 31) : (31 - (st.s5bEnvStep & 31));
+		uint8 mix = st.s5bRegs[7];
+		int32 sum = 0;
+		for(int ch = 0; ch < 3; ch++)
+		{
+			uint8 volReg = st.s5bRegs[8 + ch];
+			bool useEnv = volReg & 0x10;
+			uint8 lvl5 = useEnv ? envLevel : (uint8)(((volReg & 0x0F) << 1) | ((volReg & 0x0F) ? 1 : 0));
+			bool toneDis = (mix >> ch) & 1, noiseDis = (mix >> (ch + 3)) & 1;
+			bool gate = (st.s5bToneOut[ch] != 0 || toneDis) && (st.s5bNoiseOut != 0 || noiseDis);
+			int32 amp = dac[lvl5];
+			if(toneDis && noiseDis)
+				sum += useEnv ? (amp - 128) : 0;
+			else
+				sum += gate ? amp : -amp;
+		}
+		st.s5bLastRaw = (int16)(sum >> 1);
+		st.out[chS5b] = (st.s5bEnabled && st.s5bMixVol > 0) ? (int16)(((int32)st.s5bLastRaw * st.s5bMixVol) / 15) : 0;
+	}
+	void tickS5b()
+	{
+		for(int ch = 0; ch < 3; ch++)
+		{
+			uint16 p = (uint16)(st.s5bRegs[ch * 2] | ((st.s5bRegs[ch * 2 + 1] & 0x0F) << 8));
+			if(p == 0)
+				p = 1;
+			if(st.s5bToneCnt[ch] + 1 >= p)
 			{
-				i.duty = (e >> 6) & 3;
-				i.halt = e & 0x20;
-				i.constVol = e & 0x10;
-				i.volParam = e & 15;
+				st.s5bToneCnt[ch] = 0;
+				st.s5bToneOut[ch] ^= 1;
 			}
-			else if(s == 2)
-				i.period = (i.period & 0x700) | e;
-			else if(s == 3)
+			else
+				st.s5bToneCnt[ch]++;
+		}
+		uint8 np = (uint8)((st.s5bRegs[6] & 0x1F) << 1);
+		if(np == 0)
+			np = 2;
+		if(st.s5bNoiseCnt + 1 >= np)
+		{
+			st.s5bNoiseCnt = 0;
+			uint32 fb = (st.s5bNoiseLfsr ^ (st.s5bNoiseLfsr >> 3)) & 1u;
+			st.s5bNoiseLfsr = (st.s5bNoiseLfsr >> 1) | (fb << 16);
+			st.s5bNoiseOut = (uint8)(st.s5bNoiseLfsr & 1u);
+		}
+		else
+			st.s5bNoiseCnt++;
+		uint16 ep = (uint16)(st.s5bRegs[11] | (st.s5bRegs[12] << 8));
+		if(ep == 0)
+			ep = 1;
+		if(st.s5bEnvCnt + 1 >= ep)
+		{
+			st.s5bEnvCnt = 0;
+			if(!st.s5bEnvHolding)
 			{
-				i.period = (i.period & 255) | ((e & 7) << 8);
-				if(i.en)
-					i.len = N0[(e >> 3) & 31];
-				i.step = 0;
-				i.envStart = true;
+				if(st.s5bEnvStep == 31)
+				{
+					bool cont = st.s5bEnvShape & 0x08, alt = st.s5bEnvShape & 0x02, hold = st.s5bEnvShape & 0x01;
+					if(!cont)
+					{
+						st.s5bEnvStep = 31;
+						st.s5bEnvAttack = 0;
+						st.s5bEnvHolding = 1;
+					}
+					else if(hold)
+					{
+						if(alt)
+							st.s5bEnvAttack = !st.s5bEnvAttack;
+						st.s5bEnvStep = 31;
+						st.s5bEnvHolding = 1;
+					}
+					else
+					{
+						if(alt)
+							st.s5bEnvAttack = !st.s5bEnvAttack;
+						st.s5bEnvStep = 0;
+					}
+				}
+				else
+					st.s5bEnvStep++;
 			}
-			evalOut();
-			return;
 		}
-		switch(t)
-		{
-			case 0x41C0:
-				fxWait = 0;
-				pcm = e;
-				evalOut();
-				break;
-			case 0x41C1:
-				p[0].en = e & 1;
-				p[1].en = e & 2;
-				if(!p[0].en) p[0].len = 0;
-				if(!p[1].en) p[1].len = 0;
-				evalOut();
-				break;
-			case 0x41C2:
-				enabled = e & 0x80;
-				pcmEn = e & 0x40;
-				if(!pcmEn)
-				{
-					quietV3();
-					musicLeft = musicWait = 0;
-					musicLevel = 32;
-				}
-				if(!pcmEn && fxWait)
-				{
-					fxWait = 0;
-					pcm = 128;
-				}
-				mixVol = e & 15;
-				evalOut();
-				break;
-			case 0x41C3:
-				fxWrite = (e & 63) << 6;
-				fxWait = 0;
-				pcm = 128;
-				evalOut();
-				break;
-			case 0x41C4: fxRam[fxWrite] = e; fxWrite = (fxWrite + 1) & 4095; break;
-			case 0x41C5: fxDiv = Jt[e & 15]; break;
-			case 0x41C6: fxPage = e & 63; break;
-			case 0x41C7:
-				if(pcmEn)
-				{
-					fxBit = fxPage << 9;
-					fxLeft = (e << 7) + 8;
-					fxWait = fxDiv;
-					pcm = 128;
-					evalOut();
-				}
-				break;
-			case 0x41C8:
-				v3 = repeat = fine = 0;
-				quietV3();
-				musicWrite = e << 6;
-				musicLeft = musicWait = 0;
-				musicLevel = 32;
-				evalOut();
-				break;
-			case 0x41C9: musicRam[musicWrite] = e; musicWrite = (musicWrite + 1) & 16383; break;
-			case 0x41CA:
-				musicDiv = Jt[e & 15];
-				musicGain = e >> 4;
-				evalOut();
-				break;
-			case 0x41CB: musicPage = e; break;
-			case 0x41CC:
-				if(pcmEn)
-				{
-					musicBit = musicPage << 9;
-					musicLeft = (e << 7) + 8;
-					musicStart = musicBit;
-					musicLength = musicLeft;
-					musicWait = v3 && fine >= 2048 ? fine >> 7 : musicDiv;
-					frac = fine & 127;
-					musicLevel = 32;
-					evalOut();
-				}
-				break;
-		}
+		else
+			st.s5bEnvCnt++;
+		updateS5bOutput();
 	}
-	uint8 read(uint32 t) const
+	void updateMmc5Output()
 	{
-		switch(t)
+		static const uint8 dutySeq[4] = {0x40, 0x60, 0x78, 0x9F};
+		int32 pSum = 0;
+		for(auto &ch : st.mmc5P)
+			if(ch.en && ch.len > 0 && ((dutySeq[ch.duty & 3] >> (7 - (ch.step & 7))) & 1))
+				pSum += ch.constVol ? ch.volParam : ch.envDecay;
+		int32 pcm = st.mmc5PcmEn ? (((int32)st.mmc5Pcm - 128 + st.v3.output()) >> 2) : 0;
+		int16 scaled = (st.mmc5Enabled && st.mmc5MixVol > 0) ? (int16)(((pSum + pcm) * (int32)st.mmc5MixVol) / 15) : 0;
+		scaled += (int16)(st.speech.level / 768);
+		st.out[chMmc5] = scaled;
+	}
+	void clockMmc5()
+	{
+		if(st.speech.end)
+			Voice12::tick(speechData, speechLength, st.speech);
+		if(st.mmc5PcmEn)
+			st.v3.tick(st.mmc5Pcm);
+		st.mmc5M2Parity ^= 1;
+		if(st.mmc5M2Parity == 0)
 		{
-			case 0x41FE: return pack ? 0xD4 | (speechPos < speechEnd ? 1 : 0) : 0xFF;
-			case 0x41C0: return pcm;
+			for(auto &ch : st.mmc5P)
+			{
+				if(ch.timer == 0)
+				{
+					ch.timer = ch.period;
+					ch.step = (ch.step + 1) & 7;
+				}
+				else
+					ch.timer--;
+			}
+		}
+		if(++st.mmc5FrameCnt >= 7457)
+		{
+			st.mmc5FrameCnt = 0;
+			for(auto &ch : st.mmc5P)
+			{
+				if(!ch.halt && ch.len > 0)
+					ch.len--;
+				if(ch.envStart)
+				{
+					ch.envStart = 0;
+					ch.envDecay = 15;
+					ch.envDiv = ch.volParam;
+				}
+				else if(ch.envDiv == 0)
+				{
+					ch.envDiv = ch.volParam;
+					if(ch.envDecay > 0)
+						ch.envDecay--;
+					else if(ch.halt)
+						ch.envDecay = 15;
+				}
+				else
+					ch.envDiv--;
+			}
+		}
+		updateMmc5Output();
+	}
+
+	// one CPU cycle (ClockAudio)
+	void clock()
+	{
+		st.pulse1.clock();
+		st.pulse2.clock();
+		st.saw.clock();
+		updateVrc6Output();
+
+		int frequency = st.fdsVolume.frequency;
+		if(!st.fdsHaltWaveform && !st.fdsDisableEnvelopes)
+		{
+			st.fdsVolume.tickEnvelope();
+			if(st.fdsMod.tickEnvelope())
+				st.fdsMod.updateOutput(frequency);
+		}
+		if(st.fdsMod.tickModulator())
+			st.fdsMod.updateOutput(frequency);
+		updateFdsOutput();
+		int modOut = st.fdsMod.output;
+		if(!st.fdsHaltWaveform && frequency + modOut > 0)
+		{
+			st.fdsWaveOverflowCounter += (uint16)(frequency + modOut);
+			if(st.fdsWaveOverflowCounter < (uint16)(frequency + modOut))
+				st.fdsWavePosition = (st.fdsWavePosition + 1) & 0x3F;
+		}
+
+		if(st.vrc7ClockTimer <= 0)
+			st.vrc7ClockTimer = (double)cpuHz / 49716;
+		st.vrc7ClockTimer -= 1.0;
+		if(st.vrc7ClockTimer <= 0)
+		{
+			updateVrc7Output(RC666Opll::OPLL_calc(opll));
+			st.vrc7ClockTimer += (double)cpuHz / 49716;
+		}
+
+		if(++st.n163M2Div >= 15)
+		{
+			st.n163M2Div = 0;
+			tickN163();
+		}
+		if(++st.s5bM2Div >= 16)
+		{
+			st.s5bM2Div = 0;
+			tickS5b();
+		}
+		clockMmc5();
+	}
+
+	// --- registers -----------------------------------------------------------------------
+
+	uint8 readRegister(uint16 addr, uint8 openBus)
+	{
+		switch(addr)
+		{
+			case 0x41FE: return Voice12::status(speechData, st.speech);
+			case 0x41A9: return st.vrc6Ctrl;
+			case 0x41AA: return st.vrc6Vol;
+			case 0x41AB: return (st.fdsEnabled ? 0x80 : 0) | (st.fdsMixVol & 0x0F);
+			case 0x41AE: return (st.vrc7Enabled ? 0x80 : 0) | (st.vrc7MixVol & 0x0F);
+			case 0x41B0: return (st.n163AutoInc ? 0x80 : 0) | (st.n163RamAddr & 0x7F);
+			case 0x41B1:
+			{
+				uint8 a = st.n163RamAddr & 0x7F;
+				uint16 fullAddr = st.n163CpuExtMode ? (((uint16)st.n163CpuExtPage << 7) | a) : a;
+				uint8 v = st.n163Ram[fullAddr];
+				if(st.n163AutoInc)
+					st.n163RamAddr = (st.n163RamAddr + 1) & 0x7F;
+				return v;
+			}
+			case 0x41B2: return (st.n163Enabled ? 0x80 : 0) | (st.n163ClassicMode ? 0x40 : 0) | (st.n163ExtWaveEn ? 0x20 : 0) | (st.n163MixVol & 0x0F);
+			case 0x41B3: return st.s5bSel & 0x0F;
+			case 0x41B5: return (st.s5bEnabled ? 0x80 : 0) | (st.s5bMixVol & 0x0F);
+			case 0x41B6: return (st.n163CpuExtMode ? 0x80 : 0) | ((st.n163WpageChSel & 7) << 4) | (st.n163CpuExtPage & 7);
 			case 0x41C3: return 0xD6;
 			case 0x41C8: return 0x6D;
 			case 0x41CE: return 0xA3;
-			case 0x41C1: return (p[0].len > 0 ? 1 : 0) | (p[1].len > 0 ? 2 : 0);
-			case 0x41C2: return (enabled ? 0x80 : 0) | (pcmEn ? 0x40 : 0) | (mixVol & 15);
+			case 0x41C0: return st.mmc5Pcm;
+			case 0x41C1: return (st.mmc5P[0].len > 0 ? 1 : 0) | (st.mmc5P[1].len > 0 ? 2 : 0);
+			case 0x41C2: return (st.mmc5Enabled ? 0x80 : 0) | (st.mmc5PcmEn ? 0x40 : 0) | (st.mmc5MixVol & 0x0F);
 		}
-		return 0xFF;
+		uint8 value = openBus;
+		if(addr >= 0x4040 && addr <= 0x407F)
+			return (value & 0xC0) | (st.fdsWaveWriteEnabled ? st.fdsWaveTable[addr & 0x3F] : st.fdsWaveTable[st.fdsWavePosition]);
+		if(addr == 0x4090)
+			return (value & 0xC0) | (st.fdsVolume.gain & 0x3F);
+		if(addr == 0x4092)
+			return (value & 0xC0) | (st.fdsMod.gain & 0x3F);
+		return value;
 	}
-	void evalOut()
+
+	void writeVrc6Mirror(uint16 addr, uint8 value)
 	{
-		static const uint8 O0[4] = {64, 96, 120, 159};
-		int t = 0;
-		for(auto &h : p)
-			if(h.en && h.len > 0 && ((O0[h.duty] >> (7 - (h.step & 7))) & 1))
-				t += h.constVol ? h.volParam : h.envDecay;
-		int e = pcmEn ? (pcm - 128) * (fxWait ? 5 : 2) : 0;
-		int i = pcmEn ? ((musicLevel - 32) * musicGain) >> 2 : 0;
-		int s = v3 && pcmEn ? held + (((drumLevel - 32) * drumGain) >> 2) : 0;
-		lastOut = t * 8 + e + (i + s) * 2;
-	}
-	void clockFrame240()
-	{
-		for(auto &e : p)
-		{
-			if(!e.halt && e.len > 0)
-				e.len--;
-			if(e.envStart)
-			{
-				e.envStart = false;
-				e.envDecay = 15;
-				e.envDiv = e.volParam;
-			}
-			else if(e.envDiv == 0)
-			{
-				e.envDiv = e.volParam;
-				if(e.envDecay > 0)
-					e.envDecay--;
-				else if(e.halt)
-					e.envDecay = 15;
-			}
-			else
-				e.envDiv--;
-		}
-	}
-	void clock(int t)
-	{
-		if(t <= 0)
+		uint8 reg = addr & 3;
+		if(reg > 2)
 			return;
-		if(speechPos < speechEnd || speechLevel)
+		switch(addr & 0xF000)
 		{
-			for(speechPhase += t * 12e3; speechPhase >= 1789773; )
-			{
-				speechPhase -= 1789773;
-				speechTick();
-			}
-		}
-		for(int e = 0; e < t; e++)
-		{
-			accSum += enabled ? lastOut : 0;
-			accCycles++;
-			if(fxWait && --fxWait == 0)
-			{
-				if(fxLeft)
-				{
-					int i = (fxRam[fxBit >> 3] >> (fxBit & 7)) & 1;
-					pcm = i ? std::min(252, pcm + 4) : std::max(0, pcm - 4);
-					fxBit = (fxBit + 1) & 32767;
-					fxLeft--;
-					fxWait = fxDiv;
-				}
-				else if(pcm != 128)
-				{
-					pcm += pcm < 128 ? 4 : -4;
-					fxWait = 54;
-				}
-			}
-			if(musicWait && --musicWait == 0)
-			{
-				if(musicLeft)
-				{
-					int i = (musicRam[musicBit >> 3] >> (musicBit & 7)) & 1;
-					musicLevel = i ? std::min(63, musicLevel + 1) : std::max(0, musicLevel - 1);
-					musicBit = (musicBit + 1) & 131071;
-					musicLeft--;
-					if(!musicLeft && v3 && repeat)
-					{
-						musicBit = musicStart;
-						musicLeft = musicLength;
-					}
-					if(v3 && fine >= 2048)
-					{
-						musicWait = (fine + frac) >> 7;
-						frac = (frac + fine) & 127;
-					}
-					else
-						musicWait = musicDiv;
-				}
-				else if(musicLevel != 32)
-				{
-					musicLevel += musicLevel < 32 ? 1 : -1;
-					musicWait = 54;
-				}
-			}
-			if(v3 && pcmEn)
-				tickV3();
-			m2Parity ^= 1;
-			if(m2Parity == 0)
-				for(auto &s : p)
-				{
-					if(s.timer == 0)
-					{
-						s.timer = s.period;
-						s.step = (s.step + 1) & 7;
-					}
-					else
-						s.timer--;
-				}
-			if(++frameCnt >= 7457)
-			{
-				frameCnt = 0;
-				clockFrame240();
-			}
-			evalOut();
+			case 0x9000: st.pulse1.writeReg(reg, value); break;
+			case 0xA000: st.pulse2.writeReg(reg, value); break;
+			case 0xB000: st.saw.writeReg(reg, value); break;
 		}
 	}
-	double level()
+	void writeVrc7RegSelect(uint8 value) { st.vrc7Reg = value; }
+	void writeVrc7RegData(uint8 value) { RC666Opll::OPLL_writeReg(opll, st.vrc7Reg, value); }
+
+	void writeFdsRegister(uint16 addr, uint8 value)
 	{
-		double t = accCycles > 0 ? accSum / accCycles : (enabled ? lastOut : 0);
-		accSum = 0;
-		accCycles = 0;
-		return t / 256 * (mixVol / 15.0) * .3 + speechLevel / 96e3;
+		if(addr == 0x4023)
+			return;
+		if(addr >= 0x4040 && addr <= 0x407F)
+		{
+			if(st.fdsWaveWriteEnabled)
+				st.fdsWaveTable[addr & 0x3F] = value & 0x3F;
+			return;
+		}
+		switch(addr)
+		{
+			case 0x4080:
+			case 0x4082:
+				st.fdsVolume.writeBase(addr, value);
+				st.fdsMod.updateOutput(st.fdsVolume.frequency);
+				break;
+			case 0x4083:
+				st.fdsDisableEnvelopes = (value & 0x40) != 0;
+				st.fdsHaltWaveform = (value & 0x80) != 0;
+				if(st.fdsHaltWaveform)
+					st.fdsWavePosition = 0;
+				if(st.fdsDisableEnvelopes)
+				{
+					st.fdsVolume.resetTimer();
+					st.fdsMod.resetTimer();
+				}
+				st.fdsVolume.writeBase(addr, value);
+				st.fdsMod.updateOutput(st.fdsVolume.frequency);
+				break;
+			case 0x4084:
+			case 0x4085:
+				st.fdsMod.writeReg(addr, value);
+				st.fdsMod.updateOutput(st.fdsVolume.frequency);
+				break;
+			case 0x4086:
+			case 0x4087:
+				st.fdsMod.writeReg(addr, value);
+				break;
+			case 0x4088: st.fdsMod.writeModTable(value); break;
+			case 0x4089:
+				st.fdsMasterVolume = value & 3;
+				st.fdsWaveWriteEnabled = (value & 0x80) != 0;
+				break;
+			case 0x408A:
+				st.fdsVolume.setMasterEnvelopeSpeed(value);
+				st.fdsMod.setMasterEnvelopeSpeed(value);
+				break;
+		}
+	}
+
+	void writeMapperAudioRegister(uint16 addr, uint8 value)
+	{
+		if(addr == 0x41FE)
+		{
+			Voice12::play(speechData, speechLength, st.speech, value);
+			return;
+		}
+		if(addr >= 0x41C0 && addr <= 0x41EC)
+			st.v3.write(addr, value, st.mmc5PcmEn, st.mmc5Pcm);
+		switch(addr)
+		{
+			case 0x41A0: case 0x41A1: case 0x41A2: st.pulse1.writeReg(addr - 0x41A0, value); break;
+			case 0x41A3: case 0x41A4: case 0x41A5: st.pulse2.writeReg(addr - 0x41A3, value); break;
+			case 0x41A6: case 0x41A7: case 0x41A8: st.saw.writeReg(addr - 0x41A6, value); break;
+			case 0x41A9: st.vrc6Ctrl = value & 7; updateVrc6Output(); break;
+			case 0x41AA: st.vrc6Vol = value & 0x0F; updateVrc6Output(); break;
+			case 0x41AB:
+				st.fdsEnabled = (value & 0x80) != 0;
+				st.fdsMixVol = value & 0x0F;
+				updateFdsOutput();
+				break;
+			case 0x41AC: writeVrc7RegSelect(value); break;
+			case 0x41AD: writeVrc7RegData(value); break;
+			case 0x41AE:
+				st.vrc7Enabled = (value & 0x80) != 0;
+				st.vrc7MixVol = value & 0x0F;
+				updateVrc7Output(st.vrc7LastRaw);
+				break;
+			case 0x41B0:
+			case 0xF800:
+				st.n163AutoInc = (value & 0x80) != 0;
+				st.n163RamAddr = value & 0x7F;
+				break;
+			case 0x41B1:
+			{
+				uint8 a = st.n163RamAddr & 0x7F;
+				uint16 fullAddr = st.n163CpuExtMode ? (((uint16)st.n163CpuExtPage << 7) | a) : a;
+				st.n163Ram[fullAddr] = value;
+				if((!st.n163CpuExtMode || st.n163CpuExtPage == 0) && (a & 0x40))
+				{
+					uint8 reg = a & 7;
+					if(reg == 1 || reg == 3 || reg == 5)
+						st.n163SubPhase[(a >> 3) & 7] = 0;
+				}
+				if(st.n163AutoInc)
+					st.n163RamAddr = (st.n163RamAddr + 1) & 0x7F;
+				break;
+			}
+			case 0x41B2:
+				st.n163Enabled = (value & 0x80) != 0;
+				st.n163ClassicMode = (value & 0x40) != 0;
+				st.n163ExtWaveEn = (value & 0x20) != 0;
+				st.n163MixVol = value & 0x0F;
+				updateN163Output(st.n163LastRaw);
+				break;
+			case 0x41B3:
+			case 0xC000:
+				st.s5bSel = value & 0x0F;
+				break;
+			case 0x41B4:
+			case 0xE000:
+			{
+				uint8 r = st.s5bSel & 0x0F;
+				if(r <= 13)
+					st.s5bRegs[r] = value;
+				if(r == 13)
+				{
+					st.s5bEnvShape = value & 0x0F;
+					st.s5bEnvCnt = 0;
+					st.s5bEnvStep = 0;
+					st.s5bEnvHolding = 0;
+					st.s5bEnvAttack = (value & 0x04) != 0;
+				}
+				updateS5bOutput();
+				break;
+			}
+			case 0x41B5:
+				st.s5bEnabled = (value & 0x80) != 0;
+				st.s5bMixVol = value & 0x0F;
+				updateS5bOutput();
+				break;
+			case 0x41B6:
+				st.n163CpuExtMode = (value & 0x80) != 0;
+				st.n163WpageChSel = (value >> 4) & 7;
+				st.n163CpuExtPage = value & 7;
+				if(value & 0x08)
+					st.n163ChWpage[st.n163WpageChSel] = st.n163CpuExtPage;
+				break;
+			case 0x41B8: case 0x41B9: case 0x41BA: case 0x41BB:
+			case 0x41BC: case 0x41BD: case 0x41BE: case 0x41BF:
+			{
+				auto &ch = st.mmc5P[addr >= 0x41BC ? 1 : 0];
+				static const uint8 lenTable[32] = {10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30};
+				uint8 reg = addr & 3;
+				if(reg == 0)
+				{
+					ch.duty = (value >> 6) & 3;
+					ch.halt = (value & 0x20) != 0;
+					ch.constVol = (value & 0x10) != 0;
+					ch.volParam = value & 0x0F;
+				}
+				else if(reg == 2)
+					ch.period = (ch.period & 0x700) | value;
+				else if(reg == 3)
+				{
+					ch.period = (ch.period & 0x0FF) | ((uint16)(value & 7) << 8);
+					if(ch.en)
+						ch.len = lenTable[(value >> 3) & 0x1F];
+					ch.step = 0;
+					ch.envStart = 1;
+				}
+				updateMmc5Output();
+				break;
+			}
+			case 0x41C0:
+				st.mmc5Pcm = value;
+				updateMmc5Output();
+				break;
+			case 0x41C1:
+				st.mmc5P[0].en = (value & 1) != 0;
+				st.mmc5P[1].en = (value & 2) != 0;
+				if(!st.mmc5P[0].en) st.mmc5P[0].len = 0;
+				if(!st.mmc5P[1].en) st.mmc5P[1].len = 0;
+				updateMmc5Output();
+				break;
+			case 0x41C2:
+				st.mmc5Enabled = (value & 0x80) != 0;
+				st.mmc5PcmEn = (value & 0x40) != 0;
+				st.mmc5MixVol = value & 0x0F;
+				updateMmc5Output();
+				break;
+		}
+	}
+};
+
+// the VRC7's state, packed field by field (no pointers): for save states
+struct OpllSave
+{
+	static constexpr size_t size = 4096;
+	static void pack(const RC666Opll::OPLL *o, uint8 *buf)
+	{
+		size_t p = 0;
+		auto put = [&](const void *v, size_t n){ if(p + n <= size) { memcpy(buf + p, v, n); } p += n; };
+		put(&o->clk, 4); put(&o->rate, 4); put(&o->chip_type, 1); put(&o->adr, 4);
+		put(&o->inp_step, 8); put(&o->out_step, 8); put(&o->out_time, 8);
+		put(o->reg, 0x40); put(&o->test_flag, 1); put(&o->slot_key_status, 4); put(&o->rhythm_mode, 1);
+		put(&o->eg_counter, 4); put(&o->pm_phase, 4); put(&o->am_phase, 4); put(&o->lfo_am, 1);
+		put(&o->noise, 4); put(&o->short_noise, 1); put(o->patch_number, sizeof(o->patch_number));
+		for(auto &s : o->slot)
+		{
+			put(&s.number, 1); put(&s.type, 1); put(s.output, 8); put(&s.pg_phase, 4); put(&s.pg_out, 4);
+			put(&s.pg_keep, 1); put(&s.blk_fnum, 2); put(&s.fnum, 2); put(&s.blk, 1); put(&s.eg_state, 1);
+			put(&s.volume, 4); put(&s.key_flag, 1); put(&s.sus_flag, 1); put(&s.tll, 2); put(&s.rks, 1);
+			put(&s.eg_rate_h, 1); put(&s.eg_rate_l, 1); put(&s.eg_shift, 4); put(&s.eg_out, 4); put(&s.update_requests, 4);
+		}
+		put(&o->mask, 4); put(o->ch_out, sizeof(o->ch_out)); put(o->mix_out, sizeof(o->mix_out));
+		put(o->patch, sizeof(RC666Opll::OPLL_PATCH) * 2); // the custom patch (all uint32)
+	}
+	// a state from before there was one (or not from this board) leaves the VRC7 as it is
+	static bool valid(const uint8 *buf)
+	{
+		uint32 clk, rate;
+		memcpy(&clk, buf, 4);
+		memcpy(&rate, buf + 4, 4);
+		return clk == 49716 * 72 && rate == 49716;
+	}
+	static void unpack(RC666Opll::OPLL *o, const uint8 *buf)
+	{
+		if(!valid(buf))
+			return;
+		size_t p = 0;
+		auto get = [&](void *v, size_t n){ if(p + n <= size) { memcpy(v, buf + p, n); } p += n; };
+		get(&o->clk, 4); get(&o->rate, 4); get(&o->chip_type, 1); get(&o->adr, 4);
+		get(&o->inp_step, 8); get(&o->out_step, 8); get(&o->out_time, 8);
+		get(o->reg, 0x40); get(&o->test_flag, 1); get(&o->slot_key_status, 4); get(&o->rhythm_mode, 1);
+		get(&o->eg_counter, 4); get(&o->pm_phase, 4); get(&o->am_phase, 4); get(&o->lfo_am, 1);
+		get(&o->noise, 4); get(&o->short_noise, 1); get(o->patch_number, sizeof(o->patch_number));
+		for(auto &s : o->slot)
+		{
+			get(&s.number, 1); get(&s.type, 1); get(s.output, 8); get(&s.pg_phase, 4); get(&s.pg_out, 4);
+			get(&s.pg_keep, 1); get(&s.blk_fnum, 2); get(&s.fnum, 2); get(&s.blk, 1); get(&s.eg_state, 1);
+			get(&s.volume, 4); get(&s.key_flag, 1); get(&s.sus_flag, 1); get(&s.tll, 2); get(&s.rks, 1);
+			get(&s.eg_rate_h, 1); get(&s.eg_rate_l, 1); get(&s.eg_shift, 4); get(&s.eg_out, 4); get(&s.update_requests, 4);
+		}
+		get(&o->mask, 4); get(o->ch_out, sizeof(o->ch_out)); get(o->mix_out, sizeof(o->mix_out));
+		get(o->patch, sizeof(RC666Opll::OPLL_PATCH) * 2);
+		RC666Opll::rc666OpllAfterLoad(o);
 	}
 };
 
